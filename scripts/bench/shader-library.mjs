@@ -154,8 +154,9 @@ try {
   })
   await page.goto(url, { waitUntil: 'domcontentloaded' })
   const library = '[data-canvas-tool-rail] button[aria-label="着色器"]'
-  await page.waitForSelector(library, { timeout: 45000 })
-  await page.locator(library).click()
+  const libraryButton = await page.waitForSelector(library, { timeout: 45000 })
+  await libraryButton.focus()
+  await page.keyboard.press('Enter')
   await page.waitForFunction(() => {
     const images = [...globalThis.document.querySelectorAll('[data-shader-tile] img')]
     return images.length === 30 && images.every((image) => image.naturalWidth)
@@ -173,7 +174,12 @@ try {
     })),
   )
   await page.screenshot({ path: path.join(output, '01-doop-gallery.png') })
-  await page.locator('[aria-label="关闭着色器库"]').click()
+  await page.waitForFunction(
+    () => globalThis.document.activeElement?.getAttribute('data-shader-tile') === 'paper-texture',
+  )
+  await page.keyboard.press('Escape')
+  await page.waitForFunction((selector) => globalThis.document.activeElement?.matches(selector), {}, library)
+  evidence.operations.libraryFocus = { firstTile: true, restoredTrigger: true }
 
   for (const [index, id] of effects.entries()) {
     try {
@@ -192,6 +198,40 @@ try {
       assert.deepEqual(dimensions, [800, 600])
       await image(frame, id, `${id}-default.png`)
       if (key) await page.screenshot({ path: path.join(output, `${id}-editor.png`) })
+      if (id === 'paper-texture') {
+        const folds = '[data-shader-range="folds"]'
+        await page.locator('button[aria-label="关闭 褶皱"]').click()
+        await waitForValue(frame, id, 'folds', 0)
+        await page.waitForSelector(folds, { hidden: true })
+        await page.locator('button[aria-label="启用 褶皱"]').click()
+        await waitForValue(frame, id, 'folds', 0.4)
+        await page.waitForSelector(folds)
+        await page.locator('[data-shader-inspector="paper-texture"] button[title="折痕"]').click()
+        await page.waitForSelector('[data-shader-range="crumples"]')
+        assert.equal(await page.$(folds), null)
+        await page.screenshot({ path: path.join(output, 'paper-texture-optional-controls.png') })
+        await page.locator('[data-shader-inspector="paper-texture"] button[title="默认"]').click()
+        await waitForValue(frame, id, 'folds', 0.5)
+        evidence.operations.paperTextureSections = { disabled: 0, enabled: 0.4, creasedHidesFolds: true }
+      }
+      if (id === 'halftone-cmyk') {
+        const sections = await page.$$eval(
+          '[data-shader-inspector="halftone-cmyk"] [data-property-section]',
+          (panels) =>
+            panels.map((panel) => [
+              panel.querySelector('h3')?.textContent,
+              panel.querySelectorAll('input[type="range"]').length,
+            ]),
+        )
+        assert.deepEqual(
+          sections.filter(([title]) => ['增益', '填充量'].includes(title)),
+          [
+            ['增益', 4],
+            ['填充量', 4],
+          ],
+        )
+        evidence.operations.cmykSections = { gain: 4, flood: 4 }
+      }
       if (id === 'mesh-gradient') {
         const inspector = '[data-shader-inspector="mesh-gradient"]'
         const scale = await page.$(`${inspector} [data-shader-range="scale"] + label input`)
@@ -222,6 +262,66 @@ try {
           'Tab from the distortion slider did not focus its numeric value',
         )
         evidence.operations.keyboardFocus = { slider: true, number: true }
+        const picker = `${inspector} button[aria-label="选择前景色 1"]`
+        await page.locator(picker).click()
+        const hex = await page.waitForSelector('[data-slot="popover-content"] input[aria-label="十六进制颜色"]')
+        await hex.focus()
+        await hex.evaluate(
+          (el) =>
+            new Promise((resolve) =>
+              globalThis.requestAnimationFrame(() => {
+                el.select()
+                resolve(undefined)
+              }),
+            ),
+        )
+        await page.keyboard.type('#2074d6')
+        await page.keyboard.press('Enter')
+        await frame.waitForFunction(
+          (selector) =>
+            JSON.parse(globalThis.document.querySelector(selector)?.getAttribute('data-doop-shader-settings') ?? '{}')
+              .values?.colors?.at(-1)
+              ?.toLowerCase()
+              .startsWith('#2074d6'),
+          { timeout: 12000 },
+          layerSelector(id),
+        )
+        await page.screenshot({ path: path.join(output, 'mesh-gradient-color-picker.png') })
+        await page.keyboard.press('Escape')
+        await page.waitForFunction((selector) => globalThis.document.activeElement?.matches(selector), {}, picker)
+        await page.locator(`${inspector} button[aria-label="添加颜色"]`).click()
+        const beforeSample = await frame.waitForFunction(
+          (selector) => {
+            const colors = JSON.parse(
+              globalThis.document.querySelector(selector)?.getAttribute('data-doop-shader-settings') ?? '{}',
+            ).values?.colors
+            return colors?.length === 5 && colors[4] === colors[3] ? colors.length : 0
+          },
+          { timeout: 12000 },
+          layerSelector(id),
+        )
+        await page.locator(`${inspector} button[aria-label="从着色器提取色板"]`).click()
+        await frame.waitForFunction(
+          (selector, length) =>
+            JSON.parse(globalThis.document.querySelector(selector)?.getAttribute('data-doop-shader-settings') ?? '{}')
+              .values?.colors?.length > length,
+          { timeout: 16000 },
+          layerSelector(id),
+          await beforeSample.jsonValue(),
+        )
+        evidence.operations.shaderPalette = {
+          pickerWritesColor: true,
+          escapeRestoresFocus: true,
+          sampled: (await inputAttribute(frame, id)).values.colors.length,
+        }
+        await page.locator(`${inspector} button[title="默认"]`).click()
+        await frame.waitForFunction(
+          (selector) =>
+            JSON.parse(globalThis.document.querySelector(selector)?.getAttribute('data-doop-shader-settings') ?? '{}')
+              .preset === 'Default',
+          { timeout: 12000 },
+          layerSelector(id),
+        )
       }
 
       const [property, changed] = variation[id]
@@ -364,6 +464,22 @@ try {
           delta: change,
           ...(originalMaskPreview ? { originalMaskPreview } : {}),
         }
+      }
+      if (id === 'gem-smoke') {
+        const inspector = '[data-shader-inspector="gem-smoke"]'
+        const shape = `${inspector} select[aria-label="形状"]`
+        await page.waitForSelector(shape)
+        const mask = path.join(output, 'liquid-metal-replacement.png')
+        const file = await page.$(`${inspector} input[type="file"]`)
+        await file.uploadFile(mask)
+        await page.waitForSelector(`${inspector} button[aria-label="替换遮罩"]`)
+        assert.equal(await page.$(shape), null)
+        await artboard(page, id)
+        await page.screenshot({ path: path.join(output, 'gem-smoke-uploaded.png') })
+        await page.locator(`${inspector} button[aria-label="移除遮罩"]`).click()
+        await page.waitForSelector(shape)
+        await artboard(page, id)
+        evidence.operations.gemSmokeShape = { customMaskHidesShape: true, removingMaskRestoresShape: true }
       }
 
       // Keep every saved object exportable. Park previous objects out of view to
