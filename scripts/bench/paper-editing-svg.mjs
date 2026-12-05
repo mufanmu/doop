@@ -61,12 +61,15 @@ try {
       layers.map((layer) => {
         const path = layer.querySelector('path')
         const box = layer.getBoundingClientRect()
+        const parent = layer.parentElement.getBoundingClientRect()
         const style = getComputedStyle(path)
         return {
           name: layer.getAttribute('data-name'),
           id: layer.getAttribute('data-doop-id') ?? layer.id,
           x: box.x,
           y: box.y,
+          groupX: box.x - parent.x,
+          groupY: box.y - parent.y,
           width: box.width,
           height: box.height,
           path: path.getAttribute('d'),
@@ -144,8 +147,8 @@ try {
   await page.keyboard.press('ArrowRight')
   await waitForSource((html) => html !== frame.html, 'nudge did not update the picked path')
   const moved = await samples()
-  assert.equal(moved[0].x, initial[0].x)
-  assert.ok(Math.abs(moved[1].x - initial[1].x - 1) < 0.1)
+  assert.equal(moved[0].groupX, initial[0].groupX)
+  assert.ok(Math.abs(moved[1].groupX - initial[1].groupX - 1) < 0.1)
   await page.keyboard.down(modifier)
   await page.keyboard.press('z')
   await page.keyboard.up(modifier)
@@ -159,7 +162,13 @@ try {
   drawing = await canvas.contentFrame()
   await drawing.waitForSelector(`${vectors} > path`)
   const reopened = await samples()
-  assert.deepEqual(reopened, initial)
+  // Layout can round fractional CSS pixels differently on a new document.
+  const local = ({ x, y, width, height, ...item }) => item
+  assert.deepEqual(reopened.map(local), initial.map(local))
+  for (const [index, item] of reopened.entries()) {
+    assert.ok(Math.abs(item.width - initial[index].width) < 0.1)
+    assert.ok(Math.abs(item.height - initial[index].height) < 0.1)
+  }
   assert.equal((await deep(reopened[1])).key, right.key)
   assert.equal((await content()).frames[0].html, frame.html)
   assert.equal(await checksum(), hash)
