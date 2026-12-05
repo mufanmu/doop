@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { frameDesignPoint, rotatedBounds } from '../../shared/frameRotation'
 import type { Frame } from '../../shared/types'
 import { clientToWorld, frameAtPoint } from '@/lib/commentMove'
@@ -19,6 +19,9 @@ import { pickedSelectors, useStore } from '@/lib/store'
 const GRIP_REACH = 12
 
 const HAIRLINE = 'calc(1px / var(--zoom, 1))'
+const DASH = 'calc(2px / var(--zoom, 1))'
+const DASH_PERIOD = 'calc(4px / var(--zoom, 1))'
+const HALF_STROKE_OFFSET = 'calc(-0.5px / var(--zoom, 1))'
 
 interface Shown {
   /** the frame whose design px the measurement is in; the world's when null */
@@ -64,18 +67,33 @@ function measureAt(pointer: MeasurePointer | null): Promise<Shown | null> | Show
   return useStore.getState().selectedElement ? measureElementAt(world) : measureFramesAt(world)
 }
 
-function Line({ line, dashed }: { line: MeasureLine; dashed?: boolean }) {
+function Line({ line, kind = 'distance' }: { line: MeasureLine; kind?: 'distance' | 'extension' | 'position' }) {
   const length = lineLength(line)
-  const stroke = dashed ? 'dashed' : 'solid'
+  const horizontal = line.axis === 'x'
+  const bounds = horizontal
+    ? { left: line.from, top: line.at, width: length }
+    : { left: line.at, top: line.from, height: length }
+  const stroke = kind === 'extension' ? 'dashed' : 'solid'
+  const style: CSSProperties =
+    kind === 'position'
+      ? {
+          ...bounds,
+          ...(horizontal ? { height: HAIRLINE } : { width: HAIRLINE }),
+          transform: horizontal ? `translateY(${HALF_STROKE_OFFSET})` : `translateX(${HALF_STROKE_OFFSET})`,
+          backgroundImage: `repeating-linear-gradient(to ${horizontal ? 'right' : 'bottom'}, #3c82f6 0 ${DASH}, transparent ${DASH} ${DASH_PERIOD})`,
+        }
+      : {
+          ...bounds,
+          ...(horizontal
+            ? { borderTopWidth: HAIRLINE, borderTopStyle: stroke }
+            : { borderLeftWidth: HAIRLINE, borderLeftStyle: stroke }),
+        }
   return (
     <div
-      data-measure-guide={dashed ? '' : undefined}
+      data-measure-guide={kind === 'extension' ? '' : undefined}
+      data-position-guide={kind === 'position' ? line.axis : undefined}
       className="absolute border-accent-ink"
-      style={
-        line.axis === 'x'
-          ? { left: line.from, top: line.at, width: length, borderTopWidth: HAIRLINE, borderTopStyle: stroke }
-          : { left: line.at, top: line.from, height: length, borderLeftWidth: HAIRLINE, borderLeftStyle: stroke }
-      }
+      style={style}
     />
   )
 }
@@ -161,13 +179,26 @@ function Measuring() {
       }
     >
       {measurement.guides.map((line, i) => (
-        <Line key={`guide-${i}`} line={line} dashed />
+        <Line key={`guide-${i}`} line={line} kind="extension" />
       ))}
       {measurement.lines.map((line, i) => (
         <Line key={`line-${i}`} line={line} />
       ))}
       {measurement.lines.map((line, i) => (
         <Label key={`label-${i}`} line={line} turned={within?.rotation ?? 0} />
+      ))}
+    </div>
+  )
+}
+
+/** An absolute pick's parent offsets, hidden while the distance tool owns Alt. */
+export function ParentPositionGuides({ lines }: { lines: MeasureLine[] }) {
+  const measuring = useMeasureKey()
+  if (measuring) return null
+  return (
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[2]">
+      {lines.map((line, i) => (
+        <Line key={i} line={line} kind="position" />
       ))}
     </div>
   )

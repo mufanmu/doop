@@ -140,8 +140,7 @@ export function renderedBox(el: Element, rect: Rect): Size {
   return { width: w * s.x, height: h * s.y }
 }
 
-export function parentBounds(el: Element): Rect {
-  const p = el.parentElement
+export function parentBounds(el: Element, p: Element | null = el.parentElement): Rect {
   // The body's containing canvas is the viewport, even when all children are absolute.
   return p === document.body || !p || p === document.documentElement
     ? { x: 0, y: 0, width: frameWidth(), height: frameHeight() }

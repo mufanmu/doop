@@ -19,6 +19,8 @@ export interface MeasureLine {
   at: number
 }
 
+export type PositionEdge = 'left' | 'right' | 'top' | 'bottom'
+
 export interface Measurement {
   /** the measured distances, each labelled with its length */
   lines: MeasureLine[]
@@ -53,6 +55,23 @@ function line(axis: 'x' | 'y', one: number, other: number, at: number): MeasureL
 
 export function lineLength(l: MeasureLine): number {
   return l.to - l.from
+}
+
+/** Project a positioned layer's edges to its containing box, through the layer's center. */
+export function positionGuideLines(
+  selection: MeasureRect,
+  parent: MeasureRect,
+  edges: readonly PositionEdge[],
+): MeasureLine[] {
+  const cx = selection.x + selection.width / 2
+  const cy = selection.y + selection.height / 2
+  const lines = {
+    left: line('x', parent.x, selection.x, cy),
+    right: line('x', selection.x + selection.width, parent.x + parent.width, cy),
+    top: line('y', parent.y, selection.y, cx),
+    bottom: line('y', selection.y + selection.height, parent.y + parent.height, cx),
+  }
+  return edges.map((edge) => lines[edge]).filter((guide) => lineLength(guide) > EPSILON)
 }
 
 /** The distances from `selection` to `target`. Boxes that overlap (one

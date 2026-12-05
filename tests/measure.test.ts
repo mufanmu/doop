@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatDistance, lineLength, measureBetween } from '../src/lib/measure'
+import { formatDistance, lineLength, measureBetween, positionGuideLines } from '../src/lib/measure'
 
 const rect = (x: number, y: number, width: number, height: number) => ({ x, y, width, height })
 
@@ -81,5 +81,26 @@ describe('formatDistance', () => {
     expect(formatDistance(12)).toBe('12')
     expect(formatDistance(5.836)).toBe('5.84')
     expect(formatDistance(1.5)).toBe('1.5')
+  })
+})
+
+describe('positionGuideLines', () => {
+  it('projects the positioned layer to its parent along the center of each axis', () => {
+    const parent = rect(345, 66, 300, 238)
+    const child = rect(421, 150, 56, 40)
+    expect(positionGuideLines(child, parent, ['left', 'top'])).toEqual([
+      { axis: 'x', from: 345, to: 421, at: 170 },
+      { axis: 'y', from: 66, to: 150, at: 449 },
+    ])
+    expect(positionGuideLines(child, parent, ['right', 'bottom'])).toEqual([
+      { axis: 'x', from: 477, to: 645, at: 170 },
+      { axis: 'y', from: 190, to: 304, at: 449 },
+    ])
+  })
+
+  it('skips edges that touch and keeps the guide when the layer is outside its parent', () => {
+    expect(positionGuideLines(rect(0, -20, 30, 20), rect(0, 0, 100, 90), ['left', 'top'])).toEqual([
+      { axis: 'y', from: -20, to: 0, at: 15 },
+    ])
   })
 })
