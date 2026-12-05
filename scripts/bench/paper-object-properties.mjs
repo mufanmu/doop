@@ -231,6 +231,13 @@ try {
   await page.waitForSelector(field('宽度'))
   await capture('02-frame', '02-frame')
   checks.frameWidth = await dimensions(field('宽度'))
+  assert.deepEqual(
+    [checks.frameWidth.x, checks.frameWidth.y, checks.frameWidth.width, checks.frameWidth.height],
+    [1435, 117, 80, 24],
+  )
+  await page.focus(field('宽度'))
+  checks.frameWidthFocus = await dimensions(field('宽度'))
+  await capture('02-frame-width-focus')
   await page.click(button('将画板调整到内容尺寸'))
   await capture('03-width-options', '03-width-options')
   await page.keyboard.press('Escape')
@@ -315,6 +322,10 @@ try {
   const inner = await pick(board.name, '#heading', true)
   await page.waitForSelector(field('行高'))
   checks.fontSize = await dimensions(field('字号'))
+  assert.deepEqual(
+    [checks.fontSize.x, checks.fontSize.y, checks.fontSize.width, checks.fontSize.height],
+    [1435, 492, 80, 24],
+  )
   checks.spacingBefore = await inner.$eval('#heading', (el) => {
     const css = globalThis.getComputedStyle(el)
     return [css.fontSize, css.lineHeight, css.letterSpacing, css.fontWeight]
@@ -323,6 +334,9 @@ try {
   assert(['normal', '0px'].includes(zeroSpacing))
   assert.deepEqual(checks.spacingBefore, ['28px', '42px', zeroSpacing, '600'])
   await capture('07-text', '07-text')
+  await page.focus(field('字号'))
+  checks.fontSizeFocus = await dimensions(field('字号'))
+  await capture('07-font-focus')
   await page.click(button('排版设置'))
   await capture('08-text-settings', '08-text-settings')
   await page.keyboard.press('Escape')
