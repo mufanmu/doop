@@ -266,6 +266,33 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
     await expect.poll(async () => (await visibleDrawing('Layers', '#rect')).x).toBeCloseTo(moved.x, 0)
   })
 
+  it('drags the original overflowing rectangle through a locked layer without moving the frame', async () => {
+    const source = {
+      ...layerFrame(`<div id="rect" data-doop-drawing="rectangle"
+        style="position:absolute;left:160px;top:30px;width:110px;height:70px;background:coral"></div>
+        <div data-doop-drawing="rectangle" data-doop-locked
+        style="position:absolute;z-index:1;left:215px;top:40px;width:70px;height:70px;background:navy"></div>`),
+      width: 220,
+      height: 150,
+    }
+    await seedFrames([source])
+    await page.evaluate(() => window.drawingHarness.viewport({ x: 40, y: 20, zoom: 1 }))
+    await page.waitForSelector('[data-artboard-overflow]')
+    const before = await visibleDrawing('Layers', '#rect')
+
+    await drag([before.x + 80, before.y + 30], [before.x + 80, before.y + 50])
+    await expect.poll(() => patchRequests).toBe(1)
+    expect(saved).toHaveLength(1)
+    expect(saved[0]).toMatchObject({ x: source.x, y: source.y, width: source.width, height: source.height })
+    expect(await page.evaluate(() => window.drawingHarness.state().selectedElement)).toEqual({
+      frameId: source.id,
+      selector: '#rect',
+    })
+    expect((await visibleDrawing('Layers', '#rect')).y - before.y).toBeCloseTo(20, 0)
+    await page.evaluate(() => window.drawingHarness.undo())
+    await expect.poll(() => saved[0]?.html).toBe(source.html)
+  })
+
   it('drags every picked layer together, as one save and one undo step, from a press inside one of them', async () => {
     const source = layerFrame(
       rectangle +

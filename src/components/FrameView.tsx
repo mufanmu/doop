@@ -86,7 +86,9 @@ import { FrameResizeHandles } from './FrameResizeHandles'
 import { keepAnchorTurned, keepRatioAfterSnap, resizeFrameRect } from '../lib/frameResize'
 import { fixedOnResize, useArtboardFit } from '../lib/artboardFit'
 import type { ArtboardPaint } from '../../shared/artboardShadows'
+import { isOverflowImage, type ArtboardOverflow } from '../../shared/artboardOverflow'
 import { ArtboardShadows } from './ArtboardShadows'
+import { ArtboardOverflowLayers } from './ArtboardOverflowLayers'
 import {
   pointerAngle,
   rotateVector,
@@ -137,7 +139,12 @@ function designPoint(e: React.MouseEvent, el: Element, rotation = 0): { x: numbe
 /** Where a press landed on its target, as `offsetX` measured it; `offsetX`
  *  itself counts zoomed px in Chromium under the world's CSS zoom. */
 function designOffset(e: React.PointerEvent<HTMLElement>, rotation = 0): { x: number; y: number } {
-  return designPoint(e, e.target instanceof HTMLElement ? e.target : e.currentTarget, rotation)
+  const target = e.target instanceof HTMLElement && !isOverflowTarget(e.target) ? e.target : e.currentTarget
+  return designPoint(e, target, rotation)
+}
+
+function isOverflowTarget(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest('[data-artboard-overflow]') !== null
 }
 
 interface ModifierState {
@@ -521,6 +528,7 @@ export const FrameView = memo(function FrameView({
     handle: ResizeHandle = 'se',
   ): { move: (event: PointerEvent) => void; up: () => void } | undefined {
     if ((pathEdit || cropEdit) && probeOnClick) return
+    const overflowPress = probeOnClick && isOverflowTarget(e.target)
     const s = useStore.getState()
     const action = resolvePointerAction({
       tool: s.tool,
@@ -569,6 +577,11 @@ export const FrameView = memo(function FrameView({
       elementMove.start(
         e,
         (press, move, released) => {
+          if (overflowPress) {
+            // An overflow hit that is no longer valid must never start moving the frame.
+            if (released && !move && press.shiftKey) enqueueToggle(designOffset(press, frame.rotation))
+            return
+          }
           const drag = startDrag(press, mode, probeOnClick, panelOnClick, true)
           if (move) drag?.move(move)
           if (released) drag?.up()
@@ -590,6 +603,7 @@ export const FrameView = memo(function FrameView({
       return
     e.stopPropagation()
     e.preventDefault()
+    if (overflowPress) return
     /* ⌥-drag duplicates, Figma-style, read live through the gesture: while
        ⌥ is held a copy of every dragged frame shows at its origin, and the
        chord at release decides — held: the originals stay put and new frames
@@ -1214,6 +1228,7 @@ export const FrameView = memo(function FrameView({
     shadows: [],
     clipsCorners: { html: true, body: true },
   })
+  const [overflowPaint, setOverflowPaint] = useState<ArtboardOverflow | null>(null)
   /* Private to the bootstrap runtime, established before the first design renders. */
   const runtimePort = useRef<MessagePort | null>(null)
   /* saves a document the runtime serialized after an edit (set below) */
@@ -1246,6 +1261,17 @@ export const FrameView = memo(function FrameView({
       if (!iframe?.contentWindow) return
       /* only the runtime holds the other end of the port */
       const relay = ev.data as RuntimePortMessage | undefined
+      if (relay?.event === 'artboard-overflow') {
+        const { paint } = relay
+        if (paint && Number.isFinite(paint.width) && Number.isFinite(paint.height) && Array.isArray(paint.layers)) {
+          const origin = location.origin
+          // Keep the entire snapshot together so host paint and runtime picks agree.
+          setOverflowPaint(
+            paint.layers.every((layer) => !layer.image || isOverflowImage(layer.image.src, origin)) ? paint : null,
+          )
+        }
+        return
+      }
       /* Inspector edits arrive while the panel holds focus. Only keys need
          the iframe to be focused. */
       if (relay?.event === 'edited') {
@@ -1842,6 +1868,18 @@ export const FrameView = memo(function FrameView({
     [frame.html],
   )
   const clipSurfaceCorners = surfaceCorners && (imageShown || artboardPaint.clipsCorners[surfaceCorners.root])
+  const visibleOverflow =
+    overflowPaint?.layers.length &&
+    overflowPaint.width === Math.round(frame.width) &&
+    overflowPaint.height === Math.round(frame.height) &&
+    !clipSurfaceCorners &&
+    !isCanvasElement(frame.html) &&
+    !imageShown &&
+    !editing &&
+    !pathEdit &&
+    !cropEdit
+      ? overflowPaint
+      : null
   const shellPicked = !!wantedSel && wantedSel === shellSel
   /* the shape's own layer lock holds the shell's grips too: a resize of the
      shell is a resize of the locked shape */
@@ -2565,7 +2603,7 @@ export const FrameView = memo(function FrameView({
             className={cn(
               /* a standalone shape's stroke spills past its box */
               'absolute inset-0',
-              (!isCanvasElement(frame.html) || imageShown) && 'overflow-hidden',
+              !visibleOverflow && (!isCanvasElement(frame.html) || imageShown) && 'overflow-hidden',
               /* Select keeps the arrow, like Figma: the frame is a thing to
                  point at, not a handle. The Hand tool's grab and the Comment
                  tool's bubble come from the Stage, which overrides every
@@ -2657,6 +2695,13 @@ export const FrameView = memo(function FrameView({
                 canEditOpenCanvas(before) &&
                 runtimeDocument?.html === frame.html &&
                 runtimeDocument.request === htmlRequest.current
+              const coversOverflow =
+                pick &&
+                at.x >= 0 &&
+                at.y >= 0 &&
+                at.x < frame.width &&
+                at.y < frame.height &&
+                document.elementsFromPoint(e.clientX, e.clientY).some(isOverflowTarget)
               void requestFrame(frame.id, 'doop:link-hit', { ...at, pick }).then((reply) => {
                 if (linkPress.current !== press || press.pointerPress !== gesture.pointerPress) return
                 linkPress.current = null
@@ -2665,12 +2710,13 @@ export const FrameView = memo(function FrameView({
                   return
                 }
                 const hit = reply?.hit
+                const selector = typeof hit?.selector === 'string' ? hit.selector : null
                 const now = useStore.getState()
                 const live = now.canvas?.frames.find((f) => f.id === frame.id)
                 if (
                   !pick ||
-                  !hit ||
-                  typeof hit.selector !== 'string' ||
+                  !reply ||
+                  (!selector && !coversOverflow) ||
                   now.canvas?.id !== frame.canvasId ||
                   now.activePageId !== before.activePageId ||
                   now.selectedIds !== before.selectedIds ||
@@ -2686,8 +2732,9 @@ export const FrameView = memo(function FrameView({
                 select(frame.id)
                 closeElementPopovers()
                 clearHover()
-                now.pickElement({ frameId: frame.id, selector: hit.selector }, true)
-                setProbe({ ...hit, point: at })
+                // A blank artboard above an overflowing layer still owns the click.
+                now.pickElement(selector ? { frameId: frame.id, selector } : null, true)
+                setProbe(hit && selector ? { ...hit, point: at } : null)
               })
             }}
             onDoubleClick={(e) => {
@@ -2794,6 +2841,9 @@ export const FrameView = memo(function FrameView({
             </div>
             {/* a standalone element is see-through: the paper's grid shows */}
             {!isCanvasElement(frame.html) && <PixelGrid layoutZoom={layoutZoom} />}
+            {visibleOverflow && (
+              <ArtboardOverflowLayers paint={visibleOverflow} interactive={!readOnly && !frame.locked} />
+            )}
             {!frame.html && (
               <div className="absolute inset-0 grid place-items-center bg-[repeating-linear-gradient(45deg,transparent_0_10px,rgba(28,26,21,0.025)_10px_20px)] text-body text-ink-faint">
                 empty frame — add HTML
