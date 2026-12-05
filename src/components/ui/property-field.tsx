@@ -516,12 +516,14 @@ export function TextField({
 /** A CSS length keeps its unit while dragging; keywords remain editable text. */
 export function LengthField({
   label,
+  prefix,
   value,
   onCommit,
   placeholder,
   min = 0,
 }: {
   label?: string
+  prefix?: ReactNode
   value: string | null
   onCommit: (v: string) => void | boolean
   placeholder?: string
@@ -532,6 +534,7 @@ export function LengthField({
   return (
     <TextField
       label={label}
+      prefix={prefix}
       value={length?.[1] ?? value ?? ''}
       mixed={value === null}
       unit={unit}
