@@ -346,7 +346,11 @@ export function NumberField({
         </span>
       )}
       {/* over the value's tail, left of the unit, so a scrub on the unit still finds it */}
-      {trailing && <span className="absolute inset-y-0 right-7 flex items-center">{trailing}</span>}
+      {trailing && (
+        <span className={cn('absolute inset-y-0 flex items-center', u || !iconHandle ? 'right-7' : 'right-1')}>
+          {trailing}
+        </span>
+      )}
     </label>
   )
 }

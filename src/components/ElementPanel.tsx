@@ -2095,7 +2095,7 @@ function DesignTab({
               prefix={<TextSizeIcon size="rail" />}
               value={textMixed('fontSize') ? null : info.fontSize}
               placeholder={t('inspector.mixed')}
-              unit="px"
+              unit=""
               token={chip('font-size', sizeLiteral)}
               trailing={menu('font-size', ['fontSize'], sizeLiteral)}
               onCommit={(v) => apply({ 'font-size': `${v}px` })}

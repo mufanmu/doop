@@ -170,6 +170,11 @@ try {
       const rect = field.getBoundingClientRect()
       const text = globalThis.getComputedStyle(element)
       const css = globalThis.getComputedStyle(field)
+      const token = field.ownerDocument.createElement('span')
+      token.style.cssText = 'display:none;outline:2px solid var(--personal-focus)'
+      field.append(token)
+      const themeOutline = globalThis.getComputedStyle(token).outline
+      token.remove()
       return {
         x: rect.x,
         y: rect.y,
@@ -178,6 +183,11 @@ try {
         fontSize: text.fontSize,
         radius: css.borderRadius,
         focus: css.outline,
+        outlineOffset: css.outlineOffset,
+        themeCorner: css.getPropertyValue('--personal-input-corner').trim(),
+        themeOutlineOffset: css.getPropertyValue('--personal-input-outline-offset').trim(),
+        themeFocus: css.getPropertyValue('--personal-focus').trim(),
+        themeOutline,
         border: css.border,
         value: element.value,
       }
@@ -228,6 +238,41 @@ try {
       zoom: +globalThis.getComputedStyle(globalThis.document.querySelector('.stage')).getPropertyValue('--zoom') || 1,
     }))
 
+  async function focusProof(label, key, captureName) {
+    const selector = field(label)
+    const [x, y] = await page.$eval(selector, (input) => {
+      const box = input.getBoundingClientRect()
+      // The trailing token button can appear under the pointer on hover.
+      return [box.x + Math.min(6, box.width / 4), box.y + box.height / 2]
+    })
+    await page.mouse.click(x, y)
+    await page.waitForFunction(
+      (name) => globalThis.document.activeElement?.getAttribute('aria-label') === name,
+      {},
+      label,
+    )
+    await page.mouse.move(width - 292, 70)
+    checks[`${key}Focus`] = await dimensions(selector)
+    await capture(`${captureName}-focus`)
+    await page.keyboard.press('Tab')
+    await page.keyboard.down('Shift')
+    await page.keyboard.press('Tab')
+    await page.keyboard.up('Shift')
+    await page.waitForFunction(
+      (name) => globalThis.document.activeElement?.getAttribute('aria-label') === name,
+      {},
+      label,
+    )
+    const keyboard = (checks[`${key}KeyboardFocus`] = await dimensions(selector))
+    if (keyboard.themeCorner && keyboard.themeOutlineOffset) {
+      assert.equal(keyboard.radius, keyboard.themeCorner)
+      assert.equal(keyboard.outlineOffset, keyboard.themeOutlineOffset)
+      assert.equal(keyboard.focus, keyboard.themeOutline)
+      assert.match(keyboard.focus, /solid 2px$/)
+    }
+    await capture(`${captureName}-keyboard-focus`)
+  }
+
   await panToPaper()
   checks.viewport = await metric()
   await page.click('.stage [data-frame-title]')
@@ -238,9 +283,7 @@ try {
     [checks.frameWidth.x, checks.frameWidth.y, checks.frameWidth.width, checks.frameWidth.height],
     [1435, 117, 80, 24],
   )
-  await page.focus(field('宽度'))
-  checks.frameWidthFocus = await dimensions(field('宽度'))
-  await capture('02-frame-width-focus')
+  await focusProof('宽度', 'frameWidth', '02-frame-width')
   await page.click(button('将画板调整到内容尺寸'))
   await capture('03-width-options', '03-width-options')
   await page.keyboard.press('Escape')
@@ -337,9 +380,7 @@ try {
   assert(['normal', '0px'].includes(zeroSpacing))
   assert.deepEqual(checks.spacingBefore, ['28px', '42px', zeroSpacing, '600'])
   await capture('07-text', '07-text')
-  await page.focus(field('字号'))
-  checks.fontSizeFocus = await dimensions(field('字号'))
-  await capture('07-font-focus')
+  await focusProof('字号', 'fontSize', '07-font')
   await page.click(button('排版设置'))
   await capture('08-text-settings', '08-text-settings')
   await page.keyboard.press('Escape')
@@ -460,13 +501,23 @@ try {
   assert.deepEqual(changed[0], original[0])
   await persist(async () => (await live(imported.id)).html.includes('stroke-width: 6px'), 'Stroke edit did not save')
   await capture('svg-import-selected')
-  await shortcut('z')
+  async function undoPaint() {
+    const response = page.waitForResponse(
+      (result) =>
+        result.request().method() === 'PATCH' &&
+        new URL(result.url()).pathname === `/api/frames/${imported.id}` &&
+        result.ok(),
+    )
+    await shortcut('z')
+    await (await response).json()
+  }
+  await undoPaint()
   await svg.waitForFunction(
     (selector) => globalThis.getComputedStyle(globalThis.document.querySelector(selector)).strokeWidth === '4px',
     {},
     selectedPath,
   )
-  await shortcut('z')
+  await undoPaint()
   await svg.waitForFunction(
     (selector, fill) => globalThis.getComputedStyle(globalThis.document.querySelector(selector)).fill === fill,
     {},
