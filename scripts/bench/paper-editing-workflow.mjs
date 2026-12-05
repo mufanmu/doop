@@ -445,7 +445,8 @@ try {
   )
   await page.click(`[data-row-key="${authored.id}|#checklist-card"]`)
 
-  await control(['添加渐变', 'Add gradient'])
+  await page.locator('button[aria-label="添加填充"], button[aria-label="Add fill"]').click()
+  await control(['线性渐变', 'Linear gradient'], '[role="dialog"] button')
   await waitFor(async () => (await readBoard()).html.includes('linear-gradient'), 'card gradient did not save')
   await page.click(`[data-row-key="${authored.id}|#checklist-card"]`)
   await chooseGradient()
@@ -460,7 +461,7 @@ try {
 
   const rect = '[data-doop-drawing="rectangle"]'
   await pickLayer(rect, { deep: true })
-  const tokenPicker = await page.waitForSelector(
+  const tokenPicker = page.locator(
     'label:has(input[aria-label="填充颜色"]) button[aria-label="绑定变量"], label:has(input[aria-label="Fill color"]) button[aria-label="Use a token"]',
   )
   await tokenPicker.click()

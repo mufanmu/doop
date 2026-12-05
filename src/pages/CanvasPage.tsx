@@ -155,11 +155,9 @@ const DOCKED_STAGE_MIN = 320
 const PANEL_WIDTH_KEY = 'doop:canvas-panel-widths'
 const PERSONAL_PANEL_WIDTH_KEY = 'doop:personal-layers-width'
 const PERSONAL_LAYERS_W = 240
-const PERSONAL_LAYERS_LIMITS = { min: 180, max: 600 }
-const PERSONAL_STAGE_MIN = 64
+const PERSONAL_LAYERS_LIMITS = { min: 180, max: 640 }
 const PERSONAL_TOOLS_W = 42
 const PERSONAL_PROPERTIES_W = 281
-const PERSONAL_COMPACT_PROPERTIES_W = 108
 
 function readLayersWidth(personal: boolean): number {
   try {
@@ -189,7 +187,6 @@ function chromeLayout(
   layersWidth: number,
   docked: boolean,
   personalDesktop: boolean,
-  dockPersonalProperties = true,
 ) {
   if (personalDesktop) {
     const toolRail = layersOpen ? layersWidth : RAIL_W
@@ -198,7 +195,7 @@ function chromeLayout(
       properties: 0,
       island: 0,
       left: toolRail + PERSONAL_TOOLS_W,
-      right: dockPersonalProperties ? PERSONAL_PROPERTIES_W : 0,
+      right: PERSONAL_PROPERTIES_W,
     }
   }
   if (docked) {
@@ -266,7 +263,6 @@ export function CanvasPage({
   useCanvasAppBanner(personal ? undefined : canvasId)
   const prototypeMode = useStore((s) => s.prototypeMode)
   const [savedLayersWidth, setLayersWidth] = useState(() => readLayersWidth(personal))
-  const [openFloatingProperties, setOpenFloatingProperties] = useState(false)
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth)
   /* a day spent editing a canvas counts toward Home's GitHub star ask (StarCard) */
   useEffect(() => {
@@ -864,18 +860,19 @@ export function CanvasPage({
   const rulerInset = rulersShown && !docked ? RULER_PX : 0
   const hasSelection = useStore((s) => s.selectedIds.length > 0)
 
-  const fixedChrome = chromeLayout(layersOpen, propertiesShown, 0, docked, personalDesktop, false)
-  const stageMinimum = personalDesktop ? PERSONAL_STAGE_MIN : DOCKED_STAGE_MIN
-  const layers = fitLayersWidth(
-    savedLayersWidth,
-    viewportWidth,
-    fixedChrome.left + fixedChrome.right + rulerInset + (docked ? stageMinimum : 0),
-    personalDesktop ? PERSONAL_LAYERS_LIMITS : undefined,
-  )
-  const toolsEnd = (layersOpen ? layers.width : RAIL_W) + PERSONAL_TOOLS_W
-  const propertiesFloat = personalDesktop && viewportWidth < toolsEnd + PERSONAL_PROPERTIES_W + PERSONAL_STAGE_MIN
-  const personalPropertiesVisible = !propertiesFloat || openFloatingProperties || presetsShown
-  const chrome = chromeLayout(layersOpen, propertiesShown, layers.width, docked, personalDesktop, !propertiesFloat)
+  const fixedChrome = chromeLayout(layersOpen, propertiesShown, 0, docked, personalDesktop)
+  const layers = personalDesktop
+    ? {
+        width: Math.max(PERSONAL_LAYERS_LIMITS.min, Math.min(savedLayersWidth, PERSONAL_LAYERS_LIMITS.max)),
+        max: PERSONAL_LAYERS_LIMITS.max,
+      }
+    : fitLayersWidth(
+        savedLayersWidth,
+        viewportWidth,
+        fixedChrome.left + fixedChrome.right + rulerInset + (docked ? DOCKED_STAGE_MIN : 0),
+      )
+  const chrome = chromeLayout(layersOpen, propertiesShown, layers.width, docked, personalDesktop)
+  const coveredLayers = personalDesktop ? Math.max(0, layers.width + chrome.right - viewportWidth) : 0
   const activityOnWindow =
     isMobile ||
     (personalDesktop && viewportWidth - chrome.left - chrome.right < PERSONAL_ACTIVITY_WIDTH + FLOAT_GAP * 2)
@@ -917,8 +914,6 @@ export function CanvasPage({
     '--chrome-top': personalDesktop || isMobile ? '0px' : `${(docked ? DOCKED_BAR_H : BAR_H) + rulerInset}px`,
     '--rail-left': `${chrome.toolRail + rulerInset}px`,
     '--personal-properties-width': `${PERSONAL_PROPERTIES_W}px`,
-    '--personal-compact-properties-width': `${PERSONAL_COMPACT_PROPERTIES_W}px`,
-    '--personal-stage-min': `${PERSONAL_STAGE_MIN}px`,
     /* what floats over the canvas (the zoom pill, toasts) keeps clear of a
        docked column's edge */
     '--chrome-left': `${chrome.left + (docked ? FLOAT_GAP : 0)}px`,
@@ -926,17 +921,17 @@ export function CanvasPage({
   } as CSSProperties
   /* what the bar and the floating chrome cover of the stage, which spans the
      whole window; phones open their panels as sheets over everything */
-  const stageInsets: StageInsets =
-    personal && isMobile && !uiHidden
-      ? { top: 54, right: 0, bottom: 105, left: 0 }
-      : isMobile || uiHidden || docked
-        ? NO_INSETS
-        : { top: BAR_H + rulerInset, right: chrome.right, bottom: 0, left: chrome.left + rulerInset }
-  /* docked, the stage is the gap between the bar and the columns; ⌘. gives
-     it the whole window back */
+  function visibleStageInsets(): StageInsets {
+    if (uiHidden) return NO_INSETS
+    if (personalDesktop) return { top: 0, right: chrome.right, bottom: 0, left: chrome.left }
+    if (personal && isMobile) return { top: 54, right: 0, bottom: 105, left: 0 }
+    if (isMobile || docked) return NO_INSETS
+    return { top: BAR_H + rulerInset, right: chrome.right, bottom: 0, left: chrome.left + rulerInset }
+  }
+  /* Personal panels cover the stage and can cross when the Layers pane widens. */
   const stageBounds: StageInsets | undefined =
-    docked && !uiHidden
-      ? { top: personalDesktop ? 0 : DOCKED_BAR_H, right: chrome.right, bottom: 0, left: chrome.left }
+    docked && !personalDesktop && !uiHidden
+      ? { top: DOCKED_BAR_H, right: chrome.right, bottom: 0, left: chrome.left }
       : undefined
   const meFace = {
     name: me.name,
@@ -1165,7 +1160,7 @@ export function CanvasPage({
         {find && !presenting && !uiHidden && <FindBar mode={find} step={findStep} onClose={() => setFind(null)} />}
         <Stage
           onAddFrame={addFrame}
-          insets={stageInsets}
+          insets={visibleStageInsets()}
           bounds={stageBounds}
           docked={docked}
           personalDesktop={personalDesktop}
@@ -1254,6 +1249,7 @@ export function CanvasPage({
                     width: layers.width,
                     min: personalDesktop ? PERSONAL_LAYERS_LIMITS.min : LAYERS_MIN,
                     max: layers.max,
+                    coveredEdge: coveredLayers,
                     onResize: setLayersWidth,
                   }}
                 />
@@ -1272,79 +1268,44 @@ export function CanvasPage({
             {personalDesktop && (
               <header
                 data-personal-inspector-bar
-                data-collapsed={personalPropertiesVisible ? undefined : ''}
-                data-stack-controls={
-                  !personalPropertiesVisible && viewportWidth - chrome.left < PERSONAL_COMPACT_PROPERTIES_W
-                    ? ''
-                    : undefined
-                }
                 className="pointer-events-auto absolute top-0 right-0 z-[38] flex items-center gap-1 px-3"
               >
-                {propertiesFloat && (
+                <CanvasIdMenu canvasId={canvasId} onCopied={showToast} />
+                <ToolbarButton
+                  title={t('canvas.exportTitle')}
+                  aria-label={t('canvas.exportTitle')}
+                  onClick={openExport}
+                >
+                  <ExportIcon />
+                </ToolbarButton>
+                <ToolbarButton aria-label={presentLabel} title={presentLabel} disabled={!playFrom} onClick={present}>
+                  <PlayIcon />
+                </ToolbarButton>
+                {!propertiesShown && selectedFrame && (
                   <ToolbarButton
-                    aria-label={t(personalPropertiesVisible ? 'personal.hideProperties' : 'personal.showProperties')}
-                    title={t(personalPropertiesVisible ? 'personal.hideProperties' : 'personal.showProperties')}
-                    aria-expanded={personalPropertiesVisible}
-                    onClick={() => {
-                      if (presetsShown) useStore.getState().setTool('select')
-                      setOpenFloatingProperties(!personalPropertiesVisible)
-                    }}
+                    aria-label={t('canvas.inspectFrame')}
+                    title={t('canvas.inspectFrame')}
+                    onClick={toggleInspector}
                   >
                     <SlidersIcon />
                   </ToolbarButton>
                 )}
-                {personalPropertiesVisible && (
-                  <>
-                    <CanvasIdMenu canvasId={canvasId} onCopied={showToast} />
-                    <ToolbarButton
-                      title={t('canvas.exportTitle')}
-                      aria-label={t('canvas.exportTitle')}
-                      onClick={openExport}
-                    >
-                      <ExportIcon />
-                    </ToolbarButton>
-                    <ToolbarButton
-                      aria-label={presentLabel}
-                      title={presentLabel}
-                      disabled={!playFrom}
-                      onClick={present}
-                    >
-                      <PlayIcon />
-                    </ToolbarButton>
-                    {!propertiesShown && selectedFrame && (
-                      <ToolbarButton
-                        aria-label={t('canvas.inspectFrame')}
-                        title={t('canvas.inspectFrame')}
-                        onClick={toggleInspector}
-                      >
-                        <SlidersIcon />
-                      </ToolbarButton>
-                    )}
-                  </>
-                )}
               </header>
             )}
             {personalDesktop && presetsShown && <FramePresetsPanel surface="docked" />}
-            {!isMobile &&
-              personalPropertiesVisible &&
-              !presetsShown &&
-              !readOnly &&
-              selectedFrame &&
-              panelElement &&
-              !deferPanel && (
-                <ElementPanel
-                  /* never keyed: picking the next element, in this frame or
+            {!isMobile && !presetsShown && !readOnly && selectedFrame && panelElement && !deferPanel && (
+              <ElementPanel
+                /* never keyed: picking the next element, in this frame or
                    another, swaps the values in place instead of remounting */
-                  frame={selectedFrame}
-                  selector={panelElement.selector}
-                  canvasPicks={canvasPicks}
-                  surface={panelSurface}
-                  style={{ right: chrome.properties }}
-                  className={personalDesktop ? 'personal-properties' : undefined}
-                />
-              )}
+                frame={selectedFrame}
+                selector={panelElement.selector}
+                canvasPicks={canvasPicks}
+                surface={panelSurface}
+                style={{ right: chrome.properties }}
+                className={personalDesktop ? 'personal-properties' : undefined}
+              />
+            )}
             {!isMobile &&
-              personalPropertiesVisible &&
               !presetsShown &&
               !readOnly &&
               selectedFrame &&
@@ -1359,7 +1320,7 @@ export function CanvasPage({
                   className={personalDesktop ? 'personal-properties' : undefined}
                 />
               )}
-            {!isMobile && personalPropertiesVisible && !presetsShown && pageShown && (
+            {!isMobile && !presetsShown && pageShown && (
               <PagePanel
                 surface={panelSurface}
                 style={{ right: chrome.properties }}

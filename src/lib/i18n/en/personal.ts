@@ -3,8 +3,6 @@ export const personal = {
   files: 'Local files',
   searchFiles: 'Search files',
   noMatchingFiles: 'No files match your search.',
-  showProperties: 'Show properties',
-  hideProperties: 'Hide properties',
   commentHistory: 'Comments',
   variables: 'Variables',
   framePresets: 'Frame presets',

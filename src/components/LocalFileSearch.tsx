@@ -46,11 +46,16 @@ export function LocalFileSearch({
     onOpen(file)
   }
 
+  function dismissSearch() {
+    setExpanded(false)
+    input.current?.blur()
+  }
+
   function navigateResults(e: KeyboardEvent<HTMLInputElement>) {
     if (e.nativeEvent.isComposing) return
     if (e.key === 'Escape' && expanded) {
       e.preventDefault()
-      setExpanded(false)
+      dismissSearch()
     } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
       if (!expanded) setExpanded(true)
@@ -85,16 +90,23 @@ export function LocalFileSearch({
             onFocus={() => setExpanded(true)}
             onClick={() => setExpanded(true)}
             onKeyDown={navigateResults}
+            inputClassName="text-label/4 md:text-label/4"
           />
         </div>
       </PopoverAnchor>
       <PopoverContent
         data-local-file-search-results
         align="start"
-        sideOffset={10}
-        className="w-[min(300px,calc(100vw-24px))] p-1"
+        alignOffset={-4}
+        sideOffset={6}
+        collisionPadding={8}
+        className="w-[min(300px,calc(100vw-16px))] py-1"
         onOpenAutoFocus={(e) => e.preventDefault()}
         onCloseAutoFocus={(e) => e.preventDefault()}
+        onEscapeKeyDown={(e) => {
+          e.preventDefault()
+          if (!e.isComposing) dismissSearch()
+        }}
         onInteractOutside={(e) => {
           if (anchor.current?.contains(e.target as Node)) e.preventDefault()
         }}
@@ -109,12 +121,12 @@ export function LocalFileSearch({
               tabIndex={-1}
               onMouseEnter={() => setCursor(i)}
               onClick={() => openFile(file)}
-              className="flex min-h-12 items-center gap-2 rounded-row px-2 text-left hover:bg-paper-deep aria-selected:bg-paper-deep"
+              className="relative z-0 flex min-h-12 items-center gap-2.5 px-3 pt-[3.5px] pb-[4.5px] text-left"
             >
-              <FrameThumb frameId={file.previewFrameId} />
+              <FrameThumb frameId={file.previewFrameId} size="xs" className="size-8 rounded-tag" />
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-label">{file.name}</span>
-                <span className="block truncate text-caption text-ink-faint">
+                <span className="block truncate text-label/4">{file.name}</span>
+                <span className="mt-1 block truncate text-micro/2.5 text-ink-faint">
                   {t('rail.edited', { time: timeAgo(file.updatedAt) })}
                 </span>
               </span>
