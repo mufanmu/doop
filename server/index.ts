@@ -915,6 +915,7 @@ app.get('/i/:id.:ext', async (req, res) => {
       quality: Math.min(100, Math.max(1, Number(req.query.quality) || 90)),
       /* ?preview — the dashboard-card variant; see previews.ts */
       preview,
+      freshPreview: personalLocal && preview,
       layer: layer ? layerSelector(layer) : undefined,
       ip: req.ip ?? 'unknown',
       /* the render limit targets anonymous hotlink abuse — a logged-in user
@@ -935,7 +936,7 @@ app.get('/i/:id.:ext', async (req, res) => {
   const { buf } = result
 
   res.set('Content-Type', ext === 'jpg' ? 'image/jpeg' : 'image/png')
-  res.set('Cache-Control', 'public, max-age=60')
+  res.set('Cache-Control', personalLocal && preview ? 'private, no-cache' : 'public, max-age=60')
   if (req.query.download !== undefined) {
     const safe = frame.name.replace(/[^\w\- ]+/g, '').trim() || 'frame'
     const part = layer ? ` ${'elementId' in layer ? layer.elementId : 'layer'}` : ''

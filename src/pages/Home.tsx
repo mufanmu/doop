@@ -532,7 +532,7 @@ export function Home() {
                   <Tile key={c.id}>
                     <Pressable onClick={() => open(c.id, c.name)}>
                       <TileCover aspect={personal ? '16/9' : '5/3'}>
-                        <FramePreview frameId={c.previewFrameId} />
+                        <FramePreview frameId={c.previewFrameId} revision={personal ? c.updatedAt : undefined} />
                         {!personal && <AgentStack canvas={c} />}
                       </TileCover>
                       <TileBody className="flex items-center gap-2.5">
@@ -585,7 +585,7 @@ export function Home() {
                       className="flex min-w-0 flex-1 items-center gap-2.5 px-3 py-2.5 md:gap-[13px] md:px-3.5 md:py-[9px]"
                       onClick={() => open(c.id, c.name)}
                     >
-                      <FrameThumb frameId={c.previewFrameId} />
+                      <FrameThumb frameId={c.previewFrameId} revision={personal ? c.updatedAt : undefined} />
                       <span className="min-w-0 flex-1 truncate text-body font-medium">{c.name}</span>
                       <span className="hidden w-[82px] flex-none text-caption text-ink-faint sm:block">
                         {t('home.frames', { count: c.frameCount })}
