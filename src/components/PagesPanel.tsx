@@ -31,9 +31,8 @@ import { isPersonalLocal } from '../lib/personalLocal'
 export const sectionHeading = 'text-caption font-normal text-ink-faint'
 const sectionBtn = 'size-5 rounded-tag text-ink-faint hover:bg-paper-deep hover:text-ink'
 
-export function PagesPanel({ canvasId, defaultPct = null }: { canvasId: string; defaultPct?: number | null }) {
+export function PagesPanel({ canvasId }: { canvasId: string }) {
   const [pagesPct, setPagesPct] = usePagesPct(canvasId)
-  const heightPct = pagesPct ?? defaultPct
   const personal = isPersonalLocal()
   const canvas = useStore((s) => s.canvas)
   const activePageId = useStore((s) => s.activePageId)
@@ -340,7 +339,7 @@ export function PagesPanel({ canvasId, defaultPct = null }: { canvasId: string; 
       data-slot="pages-panel"
       className="relative flex flex-none flex-col border-b border-line-soft"
       style={
-        heightPct === null ? { maxHeight: pagesHeightCss(100, minPx) } : { height: pagesHeightCss(heightPct, minPx) }
+        pagesPct === null ? { maxHeight: pagesHeightCss(100, minPx) } : { height: pagesHeightCss(pagesPct, minPx) }
       }
     >
       <div className={cn('mt-1.5 flex h-6 flex-none items-center justify-between pr-2.5 pl-3.5', sectionHeading)}>
@@ -349,7 +348,7 @@ export function PagesPanel({ canvasId, defaultPct = null }: { canvasId: string; 
         </span>
         {!readOnly && addPage}
       </div>
-      <div className={cn('min-h-0 overflow-y-auto px-2 pb-1', heightPct === null && 'max-h-[30vh]')}>{list}</div>
+      <div className={cn('min-h-0 overflow-y-auto px-2 pb-1', pagesPct === null && 'max-h-[30vh]')}>{list}</div>
       {showMovePicker && (
         /* the canvas shortcuts listen on window: ⌫ would delete the frames
            being moved and typed letters would switch tools, so the picker's
