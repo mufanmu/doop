@@ -1,4 +1,4 @@
-import { lstatSync, writeFileSync } from 'node:fs'
+import { lstatSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { resolveToken, tokensCss } from '../../shared/designTokens.ts'
 import { HANDOFF_FORMAT, HANDOFF_MARKER, HANDOFF_SCHEMA, HANDOFF_WIDTHS } from '../../shared/developerHandoff.ts'
@@ -26,6 +26,8 @@ import { inspectPreview, type HandoffObject } from './handoffPreview.ts'
 import { hashOf } from './project.ts'
 
 declare const DOOP_RUNTIME_LICENSE: string
+declare const DOOP_PAPER_SHADERS_LICENSE: string
+declare const DOOP_PAPER_SHADERS_NOTICE: string
 
 const EXPORT_USAGE =
   'doop handoff export --canvas <id> -o <new-dir> [--base <package>] [--font-licenses <json>] [--project-backup <file>]'
@@ -91,6 +93,7 @@ async function exportHandoff(context: Context): Promise<Outcome> {
   const screens: BrowserFrame[] = []
   const generated: { id: string; stylesheet: string; instances: HandoffObject[] }[] = []
   const shaderResources = new Map<string, Record<string, unknown>>()
+  let usesPaperShaders = false
   const ready = new Set(snapshot.frames.map((frame) => frame.id))
   const usedBy = (name: string, key: 'tokens' | 'components') =>
     snapshot.frames
@@ -108,18 +111,21 @@ async function exportHandoff(context: Context): Promise<Outcome> {
     payload.set(source, `${HANDOFF_MARKER}\n${frame.source}`)
     payload.set(previewFile, preview.html)
     payload.set(css, `/* ${HANDOFF_MARKER} */\n${preview.css}\n`)
-    for (const { entry, modules } of preview.shaders) {
+    for (const { entry, modules, vertexEntry, scope, effect } of preview.shaders) {
+      usesPaperShaders ||= Boolean(effect)
       for (const [id, text] of Object.entries(modules)) {
-        const file = `shaders/${key}-${fileKey(id)}.glsl`
+        const scoped = scope ? `-${hashOf(scope).slice(0, 14)}` : ''
+        const file = `shaders/${key}${scoped}-${fileKey(id)}.glsl`
         payload.set(file, text)
-        if (id === entry || !shaderResources.has(file))
+        if (id === entry || id === vertexEntry || !shaderResources.has(file))
           shaderResources.set(file, {
-            kind: id === entry ? 'shader-source' : 'shader-module',
-            source: `${frame.id}#${id}`,
+            kind: id === entry ? 'shader-source' : id === vertexEntry ? 'shader-vertex' : 'shader-module',
+            source: scope ? `${frame.id}:${scope}#${id}` : `${frame.id}#${id}`,
             file,
             sha256: hashOf(text),
             status: 'bundled',
             frames: [frame.id],
+            ...(effect ? { effect, license: 'shaders/PAPER-LICENSE.txt' } : {}),
           })
       }
     }
@@ -240,13 +246,25 @@ async function exportHandoff(context: Context): Promise<Outcome> {
     if (license) payload.set(license, DOOP_RUNTIME_LICENSE)
     shaderResources.set(file, {
       kind: 'shader-runtime',
-      source: 'doop-webgl1',
+      source: usesPaperShaders ? 'doop-webgl' : 'doop-webgl1',
       file,
       sha256: hashOf(text),
       status: 'bundled',
       frames: shaderFrames,
       license,
     })
+  }
+  if (usesPaperShaders) {
+    const license =
+      typeof DOOP_PAPER_SHADERS_LICENSE === 'string'
+        ? DOOP_PAPER_SHADERS_LICENSE
+        : readFileSync(new URL('../../public/shaders/LICENSE', import.meta.url), 'utf8')
+    const notice =
+      typeof DOOP_PAPER_SHADERS_NOTICE === 'string'
+        ? DOOP_PAPER_SHADERS_NOTICE
+        : readFileSync(new URL('../../public/shaders/NOTICE', import.meta.url), 'utf8')
+    payload.set('shaders/PAPER-LICENSE.txt', license)
+    payload.set('shaders/PAPER-NOTICE.txt', notice)
   }
   const inventory = [...assets.inventory(), ...shaderResources.values()]
   payload.set('source/tokens.json', json({ tokens, themes }))

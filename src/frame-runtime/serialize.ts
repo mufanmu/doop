@@ -1,3 +1,4 @@
+import { DOOP_ATTR } from '../../shared/doopAttrs'
 import { bleedSheet } from './bleed'
 import { restoreCropBgInClone } from './images'
 import { replayScript } from './replay'
@@ -22,6 +23,21 @@ function cleanClone(root: HTMLElement): HTMLElement {
   if (es && es.parentNode) es.parentNode.removeChild(es)
   for (const ran of root.querySelectorAll('[data-v-ran]')) ran.removeAttribute('data-v-ran')
   for (const shader of root.querySelectorAll('[data-v-shader-status]')) shader.removeAttribute('data-v-shader-status')
+  for (const shader of root.querySelectorAll('[data-v-shader-size]')) {
+    const original = shader.getAttribute('data-v-shader-size')
+    shader.removeAttribute('data-v-shader-size')
+    try {
+      const dimensions: unknown = JSON.parse(original ?? 'null')
+      if (!Array.isArray(dimensions) || dimensions.length !== 2) continue
+      for (const [i, attr] of ['width', 'height'].entries()) {
+        const value: unknown = dimensions[i]
+        if (value === null) shader.removeAttribute(attr)
+        else if (typeof value === 'string') shader.setAttribute(attr, value)
+      }
+    } catch {
+      // A design can carry its own malformed runtime attribute.
+    }
+  }
   for (const marked of root.querySelectorAll('[data-v-active],[data-v-hover]')) {
     marked.removeAttribute('contenteditable')
     marked.removeAttribute('data-v-active')
@@ -112,6 +128,8 @@ function imagesSettled(): Promise<unknown> {
 
 function snapshotNow(): Promise<string | null> {
   const live = document.documentElement
+  if (live.querySelector(`canvas[${DOOP_ATTR.shader}]:not([data-v-shader-status="ready"])`))
+    return Promise.resolve(null)
   const root = live.cloneNode(true) as HTMLElement
   const reads: Promise<void>[] = []
   const imgs = live.querySelectorAll('img')

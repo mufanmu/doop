@@ -50,6 +50,7 @@
     "@electric-sql/pglite-tools": "^0.5.1",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@orshot/colorshot": "0.2.0",
+    "@paper-design/shaders": "0.0.84",
     "@radix-ui/react-alert-dialog": "^1.2.1",
     "@radix-ui/react-collapsible": "^1.2.1",
     "@radix-ui/react-context-menu": "^2.4.1",

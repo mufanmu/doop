@@ -1,4 +1,6 @@
 import { shadersForDocument } from '../../shared/shaderRuntime'
+import { DOOP_ATTR } from '../../shared/doopAttrs'
+import { GLSL_TYPE } from '../../shared/shaderDefinition'
 import { syncCropVisibility } from './images'
 import { syncPathVisibility } from './paths'
 import { replayScript } from './replay'
@@ -9,15 +11,25 @@ import { rebaseStyleEdits } from './styles'
    only changed elements are touched, so updates render in place with no
    white reload flash. */
 
-const shaders = shadersForDocument(document, URL.parse(document.referrer)?.origin)
+const shaders = shadersForDocument(document, URL.parse(document.referrer)?.origin, false, true)
+
+export function shaderPreview(canvas: HTMLCanvasElement, edit?: { uniforms: string; speed: string; time: string }) {
+  if (edit) void shaders.refresh(canvas, edit)
+  return { phase: shaders.phase(canvas), status: canvas.getAttribute('data-v-shader-status') }
+}
 
 function syncAttrs(from: Element, to: Element): void {
+  const sized = from.hasAttribute('data-v-shader-size') && to.hasAttribute(DOOP_ATTR.shaderVertex)
+  if (sized)
+    from.setAttribute('data-v-shader-size', JSON.stringify([to.getAttribute('width'), to.getAttribute('height')]))
   for (let i = from.attributes.length - 1; i >= 0; i--) {
     const name = from.attributes[i]!.name
     if (name === 'data-v-ran' || name === 'data-v-shader-status') continue
+    if (sized && ['width', 'height', 'data-v-shader-size'].includes(name)) continue
     if (!to.hasAttribute(name)) from.removeAttribute(name)
   }
   for (const a of to.attributes) {
+    if (sized && (a.name === 'width' || a.name === 'height')) continue
     if (from.getAttribute(a.name) !== a.value) from.setAttribute(a.name, a.value)
   }
 }
@@ -67,7 +79,7 @@ function morphChildren(from: Node, to: Node): void {
 /* cloned/imported script nodes never execute — swap in fresh ones */
 function activateScripts(): void {
   for (const old of document.querySelectorAll('script:not([data-v-ran]):not([data-v-boot])')) {
-    if (old === replayScript) continue
+    if (old === replayScript || old.getAttribute('type') === GLSL_TYPE) continue
     const s = document.createElement('script')
     for (const attr of old.attributes) s.setAttribute(attr.name, attr.value)
     s.textContent = old.textContent

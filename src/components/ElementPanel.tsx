@@ -128,6 +128,8 @@ import {
 } from './ui/property-field'
 import { useT, type PlainMessageKey } from '../lib/i18n'
 import { LayerExportSection } from './LayerExportSection'
+import { ShaderProperties } from './ShaderProperties'
+import { findShader } from '../lib/shaders/document'
 
 const TAB_KEY = 'doop:element-panel-tab'
 /* Only refreshes wait for streaming chunks to settle; a new selection is
@@ -1654,6 +1656,10 @@ function DesignTab({
     selection.some((el) => el.textMixed?.[key] || el[key] !== info[key])
   const t = useT()
   const multiple = !!picked
+  const shader = useMemo(
+    () => !multiple && findShader(new DOMParser().parseFromString(frame.html, 'text/html'), selector),
+    [frame.html, multiple, selector],
+  )
   const common = <V,>(read: (el: ElementInfo) => V) => commonValue(selection, read)
   const canvasValue = (key: keyof FramePatch) => commonValue(canvasBoxes ?? [frame], (box) => box[key] ?? 0)
   const placeholder = multiple ? t('inspector.mixed') : undefined
@@ -2005,6 +2011,7 @@ function DesignTab({
           />
         </PropertySection>
       )}
+      {shader && <ShaderProperties frame={frame} selector={selector} effect={shader} />}
       {paintMatches && (
         <FillSection frame={frame} selector={selector} info={info} selection={picked} apply={apply} applyEach={apply} />
       )}

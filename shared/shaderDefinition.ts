@@ -2,22 +2,27 @@ export const GLSL_TYPE = 'text/x-glsl'
 
 interface ShaderAttributes {
   source: string
+  vertex?: string | null
   uniforms?: string | null
   textures?: string | null
   time?: string | null
   speed?: string | null
+  mipmaps?: string | null
 }
 
-type ShaderUniform = number | number[]
+type ShaderUniform = number | boolean | number[] | number[][]
 
 export interface ShaderDefinition {
   entry: string
   source: string
+  vertexEntry?: string
+  vertex?: string
   modules: Record<string, string>
   uniforms: Record<string, ShaderUniform>
   textures: Record<string, string>
   time: number
   speed: number
+  mipmaps?: string[]
 }
 
 /** Also serialized into Doop's offline preview. Keep dependencies inside this function. */
@@ -49,20 +54,37 @@ export function readShaderDefinition(attributes: ShaderAttributes, lookup: (id: 
     const result = Object.entries(value)
     if (
       result.length > limit ||
-      result.some(([key]) => !uniformName.test(key) || key === 'u_time' || key === 'u_resolution')
+      result.some(
+        ([key]) =>
+          !uniformName.test(key) ||
+          key === 'u_time' ||
+          key === 'u_resolution' ||
+          (attributes.vertex && key === 'u_pixelRatio'),
+      )
     )
       throw new Error('invalid-shader-uniform-name-or-limit')
     return result
   }
 
   const float = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(Math.fround(value))
+  const vector = (value: unknown): value is number[] =>
+    Array.isArray(value) && value.length >= 2 && value.length <= 4 && value.every(float)
   const entry = attributes.source.trim()
+  const vertexEntry = attributes.vertex?.trim()
   try {
     const source = include(entry, [])
+    const vertex = vertexEntry ? include(vertexEntry, []) : undefined
     const uniforms = Object.fromEntries(
-      entries(attributes.uniforms, 32).map(([key, value]): [string, ShaderUniform] => {
-        if (float(value)) return [key, value]
-        if (Array.isArray(value) && value.length >= 2 && value.length <= 4 && value.every(float)) return [key, value]
+      entries(attributes.uniforms, vertex ? 64 : 32).map(([key, value]): [string, ShaderUniform] => {
+        if (float(value) || typeof value === 'boolean' || vector(value)) return [key, value]
+        if (
+          Array.isArray(value) &&
+          value.length >= 1 &&
+          value.length <= 40 &&
+          value.every(vector) &&
+          value.every((v) => v.length === value[0]?.length)
+        )
+          return [key, value]
         throw new Error(`invalid-shader-uniform:${key}`)
       }),
     )
@@ -75,15 +97,19 @@ export function readShaderDefinition(attributes: ShaderAttributes, lookup: (id: 
     )
     const time = Number(attributes.time ?? 0)
     const speed = Number(attributes.speed ?? 0)
+    const mipmaps = attributes.mipmaps?.trim().split(/\s+/).filter(Boolean)
     if (!float(time) || !float(speed)) throw new Error('invalid-shader-time-or-speed')
+    if (mipmaps?.some((key) => !Object.hasOwn(textures, key))) throw new Error('missing-shader-mipmap-texture')
     const definition: ShaderDefinition = {
       entry,
       source,
+      ...(vertex ? { vertexEntry, vertex } : {}),
       modules: Object.fromEntries(modules),
       uniforms,
       textures,
       time,
       speed,
+      ...(mipmaps?.length ? { mipmaps } : {}),
     }
     return { definition }
   } catch (error) {

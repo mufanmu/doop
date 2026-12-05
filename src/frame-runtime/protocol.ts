@@ -50,6 +50,10 @@ export interface FrameRequests {
   /** the element summary the Design panel shows */
   'doop:inspect': { send: { selector: string }; reply: { info: ElementInfo | null } }
   'doop:flex-spacing': { send: { selector: string }; reply: { spacing: FlexSpacing | null } }
+  'doop:shader-preview': {
+    send: { selector: string; edit?: { uniforms: string; speed: string; time: string } }
+    reply: { phase?: number; status: string | null }
+  }
   /** the frame's own fill: what its root paints */
   'doop:root-fill': { send: NoFields; reply: { fill: FrameFill | null } }
   'doop:fit-content': { send: { axis: 'width' | 'height' }; reply: { size: number | null } }

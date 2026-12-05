@@ -41,7 +41,7 @@ import {
 import { imageCropTarget, replaceImage, setCropEditing } from './images'
 import { fitContentSize, inspect, rootFill } from './inspect'
 import { flexSpacing } from './flexSpacing'
-import { render } from './morph'
+import { render, shaderPreview } from './morph'
 import { editGeometry } from './move'
 import { pathInfo, setMovingDrawing, setPathEditing } from './paths'
 import { protoHtmlChanged, type ProtoMessageType } from './proto'
@@ -236,6 +236,14 @@ const handlers: { [T in CommandType]: (d: EditorMessageOf<T>, ev: MessageEvent) 
   },
   'doop:inspect': (d) => answer('doop:inspect-result', d.reqId, { info: inspect(d.selector) }),
   'doop:flex-spacing': (d) => answer('doop:flex-spacing-result', d.reqId, { spacing: flexSpacing(d.selector) }),
+  'doop:shader-preview': (d) => {
+    const canvas = styleTarget(d.selector)
+    const value =
+      canvas instanceof HTMLCanvasElement && canvas.hasAttribute(DOOP_ATTR.shader) && !isLocked(canvas)
+        ? shaderPreview(canvas, d.edit)
+        : { status: null }
+    answer('doop:shader-preview-result', d.reqId, value)
+  },
   'doop:design-selection': (d) => {
     const selectors = d.targets.map((target) => target.selector)
     if (d.phase === 'begin' || d.phase === 'apply') beginPanelEdit(selectors)

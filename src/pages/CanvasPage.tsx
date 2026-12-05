@@ -26,6 +26,7 @@ import {
 import { LivePresence } from '../components/LivePresence'
 import { claimNewCanvas, ensureTab, openExternal } from '../lib/desktop'
 import { Stage } from '../components/Stage'
+import { ShaderLibrary } from '../components/ShaderLibrary'
 import {
   COMPONENT_DRAG_TYPE,
   LIBRARY_COMPONENT_DRAG_TYPE,
@@ -1144,6 +1145,7 @@ export function CanvasPage({
           bounds={stageBounds}
           docked={docked}
           personalDesktop={personalDesktop}
+          extraTools={personalDesktop && !readOnly ? <ShaderLibrary /> : undefined}
           hideTools={mobileGuest && !!loadedCanvasId && guestSheetExpanded}
         />
         <div

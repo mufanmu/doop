@@ -37,6 +37,15 @@ export const DOOP_ATTR = {
   /* --- WebGL artboard effects --- */
   /** a canvas's fragment source ID, stored in an inert text/x-glsl script element */
   shader: 'data-doop-shader',
+  /** optional GLSL 300 ES vertex entry for responsive, high-DPI WebGL2 layers */
+  shaderVertex: 'data-doop-shader-vertex',
+  /** name of an inert GLSL block inside its canvas, scoped to the layer */
+  shaderSource: 'data-doop-shader-source',
+  /** JSON editing data and catalogue identity for a built-in shader layer */
+  shaderEffect: 'data-doop-shader-effect',
+  shaderSettings: 'data-doop-shader-settings',
+  /** space-separated sampler names whose textures use mipmaps */
+  shaderMipmaps: 'data-doop-shader-mipmaps',
   /** float and vector uniform values, as JSON keyed by GLSL name */
   shaderUniforms: 'data-doop-shader-uniforms',
   /** raster texture URLs, as JSON keyed by sampler2D name */

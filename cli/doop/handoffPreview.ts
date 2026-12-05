@@ -21,7 +21,7 @@ export interface PreviewFrame {
   layout: { source: string; selector?: string; conditions: string[]; property: string; value: string }[]
   interactions: { anchor: string; interactions: Interaction[] }[]
   losses: { reason: string; at: string }[]
-  shaders: ShaderDefinition[]
+  shaders: (ShaderDefinition & { scope?: string; effect?: string })[]
   hasShaderCanvas: boolean
 }
 
@@ -156,6 +156,7 @@ export function inspectPreview(frame: HandoffFrame, rewrite: Rewrite, symbols: r
   const stableIds = new Set<string>()
   const sources = new Map<string, string | undefined>()
   const usedSources = new Map<string, string>()
+  const usedLocalSources = new Map<Tree.Element, Map<string, string>>()
   const vectorIds = new Set<string>()
   const documentedInstances = new Map(frame.instances.map((instance) => [instance.id, instance]))
   let styleIndex = 0
@@ -193,31 +194,50 @@ export function inspectPreview(frame: HandoffFrame, rewrite: Rewrite, symbols: r
       return
     }
     result.hasShaderCanvas = true
+    const local = new Map<string, string | undefined>()
+    for (const child of node.childNodes) {
+      if (!element(child) || !inertSource(child)) continue
+      const name = attr(child, DOOP_ATTR.shaderSource)
+      if (!name) continue
+      const text = child.childNodes.map((item) => ('value' in item ? item.value : '')).join('')
+      local.set(name, local.has(name) ? undefined : text)
+    }
     const { definition, reason } = readShaderDefinition(
       {
         source,
+        vertex: attr(node, DOOP_ATTR.shaderVertex),
         uniforms: attr(node, DOOP_ATTR.shaderUniforms),
         textures: attr(node, DOOP_ATTR.shaderTextures),
         time: attr(node, DOOP_ATTR.shaderTime),
         speed: attr(node, DOOP_ATTR.shaderSpeed),
+        mipmaps: attr(node, DOOP_ATTR.shaderMipmaps),
       },
-      (id) => sources.get(id),
+      (id) => (local.has(id) ? local.get(id) : sources.get(id)),
     )
     if (!definition) {
       lose(reason, locator)
       return
     }
-    result.shaders.push(definition)
-    const { entry, modules, uniforms, textures, time, speed } = definition
-    for (const [id, text] of Object.entries(modules)) usedSources.set(id, text)
+    const effect = attr(node, DOOP_ATTR.shaderEffect)
+    result.shaders.push({ ...definition, ...(local.size ? { scope: locator } : {}), ...(effect ? { effect } : {}) })
+    const { entry, modules, uniforms, textures, time, speed, vertexEntry, mipmaps } = definition
+    const scoped = new Map<string, string>()
+    for (const [id, text] of Object.entries(modules)) {
+      if (local.has(id)) scoped.set(id, text)
+      else usedSources.set(id, text)
+    }
+    if (scoped.size) usedLocalSources.set(node, scoped)
     add('shader', locator, {
       entry,
       modules: Object.keys(modules),
+      ...(vertexEntry ? { vertex: vertexEntry } : {}),
+      ...(mipmaps ? { mipmaps } : {}),
+      ...(effect ? { effect } : {}),
       uniforms,
       textures,
       time,
       speed,
-      renderer: 'doop-webgl1',
+      renderer: vertexEntry ? 'doop-webgl2' : 'doop-webgl1',
       browserValidation: 'runtime',
     })
     const rewritten = Object.entries(textures).map(([key, ref]): [string, string] => {
@@ -397,12 +417,16 @@ export function inspectPreview(frame: HandoffFrame, rewrite: Rewrite, symbols: r
   const html = doc.childNodes.find((node) => element(node) && node.tagName === 'html') as Tree.Element
   const head = html.childNodes.find((node) => element(node) && node.tagName === 'head') as Tree.Element
   const body = html.childNodes.find((node) => element(node) && node.tagName === 'body') as Tree.Element
-  for (const [id, text] of usedSources) {
-    const script = parseFragment(`<script type="${GLSL_TYPE}" id="${id}"></script>`).childNodes[0] as Tree.Element
+  function appendSource(parent: Tree.Element, attribute: string, id: string, text: string): void {
+    const script = parseFragment(`<script type="${GLSL_TYPE}" ${attribute}="${id}"></script>`)
+      .childNodes[0] as Tree.Element
     script.childNodes.push({ nodeName: '#text', value: text, parentNode: script })
-    script.parentNode = head
-    head.childNodes.push(script)
+    script.parentNode = parent
+    parent.childNodes.push(script)
   }
+  for (const [id, text] of usedSources) appendSource(head, 'id', id, text)
+  for (const [node, programs] of usedLocalSources)
+    for (const [id, text] of programs) appendSource(node, DOOP_ATTR.shaderSource, id, text)
   for (const symbol of symbols) body.childNodes.push(...parseFragment(symbol).childNodes)
   head.childNodes.unshift(...parseFragment(SAFE_META).childNodes)
   head.childNodes.unshift({ nodeName: '#comment', data: HANDOFF_MARKER.slice(4, -3), parentNode: head })
