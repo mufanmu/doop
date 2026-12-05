@@ -102,6 +102,8 @@ import { canvasFonts } from '../lib/customFonts'
 import { t as translate, useT } from '../lib/i18n'
 import { isPersonalLocal } from '../lib/personalLocal'
 import { McpFrameActivity } from './McpFrameActivity'
+import { GradientCanvasHandles } from './GradientCanvasHandles'
+import { useCanvasGradientTarget } from '../lib/canvasGradientTarget'
 
 /** ?comment=<rootId> — the link in a comment email. The thread opens once
  *  Stage has selected the linked frame (deselection closes popovers, and on
@@ -1798,6 +1800,21 @@ export const FrameView = memo(function FrameView({
   )
   const picked = JSON.parse(pickedKey) as string[]
   const multiPick = picked.length > 1
+  const gradientTarget = useCanvasGradientTarget((state) => (state.target?.frameId === frame.id ? state.target : null))
+  const gradientShown =
+    gradientTarget &&
+    selected &&
+    !multiPick &&
+    !editing &&
+    !pathEdit &&
+    !cropEdit &&
+    !dragging &&
+    !elementMove.moving &&
+    !frame.locked &&
+    !probe?.locked &&
+    !readOnly &&
+    !stream &&
+    tool === 'select'
   /* the picked element's grips and rotate zones: only where a drag can
      change the box, and never on a locked layer or frame, or under the
      Comment tool — nor on a multi-element pick, where a drag would size
@@ -2864,6 +2881,13 @@ export const FrameView = memo(function FrameView({
                     if (on) clearHover()
                     setResizing(on)
                   }}
+                />
+              )}
+              {gradientShown && (
+                <GradientCanvasHandles
+                  key={`${gradientTarget.selector}:${gradientTarget.index}`}
+                  frame={frame}
+                  target={gradientTarget}
                 />
               )}
             </div>

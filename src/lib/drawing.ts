@@ -3,8 +3,9 @@ import { api, errorMessage } from './api'
 import { recordCreate, recordFrameAround, recordUpdates, trackSave } from './history'
 import { framedShapesDocument, saveWrappedShells, shapesInside } from './canvasGroups'
 import { currentPageCanvas } from './pages'
-import { useStore } from './store'
+import { canEditOpenCanvas, useStore } from './store'
 import { bodyPlacementOrigin } from './frameBridge'
+import { frameCenterPosition, stageViewportSize } from './framePlacement'
 import { currentPaper } from './paper'
 import type { ResolvedTheme } from './theme'
 import type { DrawingTool } from './tools'
@@ -200,11 +201,25 @@ export function drawingDocument(drawing: Drawing, ink = DRAWING_INK): string {
   return '<!doctype html>\n' + doc.documentElement.outerHTML
 }
 
+/** @public A preset creates one board on the active page, at the current view's centre. */
+export function placeFramePreset(name: string, width: number, height: number): Promise<void> {
+  const state = useStore.getState()
+  const canvas = state.canvas
+  if (!canvas || !canEditOpenCanvas(state)) return Promise.resolve()
+  const bounds = { width, height, ...frameCenterPosition(state.viewport, stageViewportSize(), { width, height }) }
+  state.setTool('select')
+  return saveDrawing({ tool: 'frame', ...bounds }, { canvasId: canvas.id, pageId: state.activePageId }, { name })
+}
+
 /** Read the current document when committing, so edits received during the
  *  gesture survive. Use the normal API for collaboration and tracked history.
  *  `wrap` (frames dragged out, not the click-placed one) takes in the
  *  standalone shapes the new frame encloses, where they showed. */
-export function saveDrawing(drawing: Drawing, target: DrawingTarget, options?: { wrap?: boolean }): Promise<void> {
+export function saveDrawing(
+  drawing: Drawing,
+  target: DrawingTarget,
+  options?: { wrap?: boolean; name?: string },
+): Promise<void> {
   // Read now, not when the queue reaches this save: the ink matches the paper the person drew on.
   const ink = drawingInk(target, currentPaper(target.pageId).tone)
   const save = async () => {
@@ -270,7 +285,7 @@ export function saveDrawing(drawing: Drawing, target: DrawingTarget, options?: {
         }
       }
       const frame: Frame = await api.createFrame(target.canvasId, {
-        name: names[drawing.tool],
+        name: options?.name ?? names[drawing.tool],
         pageId: target.pageId ?? undefined,
         ...bounds,
         html,
