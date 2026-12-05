@@ -22,7 +22,7 @@ import { renderStamp, stampCurrent, type RenderStamp } from './styleVersion.ts'
  *  supplied to it (styleVersion.ts); absent = unknown */
 const written = new Map<string, RenderStamp>()
 /** in-flight render+persist per frame — concurrent callers share it */
-const pending = new Map<string, Promise<Buffer>>()
+const pending = new Map<string, { buffer: Promise<Buffer>; stamp: RenderStamp }>()
 /** background revalidation throttle: an agent saving every few seconds
  *  must not turn each dashboard poll into a Chromium render */
 const lastAttempt = new Map<string, number>()
@@ -70,9 +70,13 @@ async function render(frame: Frame, stamp: RenderStamp): Promise<Buffer> {
 
 /** Render now, persist, and return the bytes. Deduped per frame; rejects on
  *  render failure (the caller decides what a failed render means). */
-export function create(frame: Frame, stamp = renderStamp(frame)): Promise<Buffer> {
+export function create(frame: Frame, stamp = renderStamp(frame), requireCurrent = false): Promise<Buffer> {
   const inflight = pending.get(frame.id)
-  if (inflight) return inflight
+  if (inflight) {
+    if (!requireCurrent || stampCurrent(frame, inflight.stamp)) return inflight.buffer
+    /* Serialize writes while letting a post-save request render its own version. */
+    return inflight.buffer.catch(() => {}).then(() => create(frame, stamp, requireCurrent))
+  }
   lastAttempt.set(frame.id, Date.now())
   /* the frame's version is read before the render, what it is supplied as the render reads
      its HTML: a change landing while it runs leaves the thumb stale */
@@ -92,17 +96,23 @@ export function create(frame: Frame, stamp = renderStamp(frame)): Promise<Buffer
     }
     return buf
   })
-  pending.set(frame.id, p)
-  p.catch(() => {}).finally(() => pending.delete(frame.id))
+  const job = { buffer: p, stamp }
+  pending.set(frame.id, job)
+  const finish = () => {
+    if (pending.get(frame.id) === job) pending.delete(frame.id)
+  }
+  void p.then(finish, finish)
   return p
 }
 
 /** The stored thumbnail, if there is one. When it is stale — or its
  *  freshness is unknown after a restart — a background re-render is kicked
  *  off (throttled, deduped, errors logged and swallowed) and the stored
- *  bytes are returned anyway: stale beats blank. Returns null when nothing
- *  is stored yet. */
-export async function getStored(frame: Frame): Promise<Buffer | null> {
+ *  bytes are returned anyway: stale beats blank. A current-only caller can
+ *  render synchronously when the stored thumbnail cannot be verified. */
+export async function getStored(frame: Frame, requireCurrent = false): Promise<Buffer | null> {
+  const stamp = written.get(frame.id)
+  if (requireCurrent && (!stampCurrent(frame, stamp) || pending.has(frame.id))) return null
   let buf: Buffer | null
   try {
     buf = await storage.getObject(keyFor(frame.id))
@@ -113,8 +123,11 @@ export async function getStored(frame: Frame): Promise<Buffer | null> {
   if (!buf) {
     /* the map claimed fresh but the object is gone (manual purge, new
        bucket) — forget, so the caller falls through to a live render */
-    written.delete(frame.id)
+    if (written.get(frame.id) === stamp) written.delete(frame.id)
     return null
+  }
+  if (requireCurrent) {
+    return written.get(frame.id) === stamp && stampCurrent(frame, stamp) && !pending.has(frame.id) ? buf : null
   }
   const fresh = stampCurrent(frame, written.get(frame.id))
   const throttled = Date.now() - (lastAttempt.get(frame.id) ?? 0) < MIN_REVALIDATE_MS

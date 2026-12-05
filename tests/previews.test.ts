@@ -83,6 +83,50 @@ describe('getImage', () => {
     expect(mocks.putObject).toHaveBeenCalledWith(`thumb/${f.id}.jpg`, expect.anything(), 'image/jpeg')
   })
 
+  it('shows the saved frame on the first current preview request even with a stored old thumbnail', async () => {
+    const f = frame()
+    const request = req({ preview: true, freshPreview: true })
+    mocks.renderFrame.mockResolvedValueOnce(Buffer.from('before')).mockResolvedValueOnce(Buffer.from('saved'))
+    await expect(getImage(f, request)).resolves.toMatchObject({ buf: Buffer.from('before') })
+    mocks.getObject.mockResolvedValue(Buffer.from('before'))
+
+    const saved = { ...f, updatedAt: 2 }
+    await expect(getImage(saved, request)).resolves.toMatchObject({ buf: Buffer.from('saved') })
+    await expect(getImage(saved, request)).resolves.toMatchObject({ buf: Buffer.from('saved') })
+    expect(mocks.renderFrame).toHaveBeenCalledTimes(2)
+  })
+
+  it('waits for an in-flight older thumbnail before rendering the saved version', async () => {
+    let finishOld!: (bytes: Buffer) => void
+    const oldRender = new Promise<Buffer>((resolve) => (finishOld = resolve))
+    mocks.renderFrame.mockReturnValueOnce(oldRender).mockResolvedValueOnce(Buffer.from('saved'))
+
+    const f = frame()
+    const request = req({ preview: true, freshPreview: true })
+    const before = getImage(f, request)
+    await new Promise((resolve) => setImmediate(resolve))
+    const after = getImage({ ...f, updatedAt: 2 }, request)
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(mocks.renderFrame).toHaveBeenCalledTimes(1)
+    finishOld(Buffer.from('before'))
+
+    await expect(before).resolves.toMatchObject({ buf: Buffer.from('before') })
+    await expect(after).resolves.toMatchObject({ buf: Buffer.from('saved') })
+    expect(mocks.renderFrame).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the stored card visible if a current render fails and retries on the next request', async () => {
+    const saved = frame({ updatedAt: 2 })
+    const request = req({ preview: true, freshPreview: true })
+    mocks.getObject.mockResolvedValue(Buffer.from('stored'))
+    mocks.renderFrame
+      .mockRejectedValueOnce(new Error('chromium unavailable'))
+      .mockResolvedValueOnce(Buffer.from('saved'))
+
+    await expect(getImage(saved, request)).resolves.toMatchObject({ buf: Buffer.from('stored') })
+    await expect(getImage(saved, request)).resolves.toMatchObject({ buf: Buffer.from('saved') })
+  })
+
   it('caches per frame version — one render serves repeat requests, an update re-renders', async () => {
     const f = frame()
     const r = req()

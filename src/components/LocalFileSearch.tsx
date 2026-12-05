@@ -123,7 +123,12 @@ export function LocalFileSearch({
               onClick={() => openFile(file)}
               className="relative z-0 flex min-h-12 items-center gap-2.5 px-3 pt-[3.5px] pb-[4.5px] text-left"
             >
-              <FrameThumb frameId={file.previewFrameId} size="xs" className="size-8 rounded-tag" />
+              <FrameThumb
+                frameId={file.previewFrameId}
+                revision={file.updatedAt}
+                size="xs"
+                className="size-8 rounded-tag"
+              />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-label/4">{file.name}</span>
                 <span className="mt-1 block truncate text-micro/2.5 text-ink-faint">

@@ -618,7 +618,8 @@ html[data-doop-personal]
 }
 
 [data-personal-file-grid] [data-slot='tile-cover'] img {
-  padding: 14px;
+  /* The cover's 1px border contributes to the inset of 8px per 512px. */
+  padding: max(0px, calc(1.5625% - 1px));
   object-fit: contain;
   object-position: center;
 }

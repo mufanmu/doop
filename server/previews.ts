@@ -46,6 +46,8 @@ export interface ImageRequest {
    *  meaningful for jpg — a png?preview would serve jpeg bytes under an
    *  image/png content-type, so the flag is ignored there. */
   preview: boolean
+  /** Personal file cards read the saved version when they return to the dashboard. */
+  freshPreview?: boolean
   /** a layer export: the CSS selector of the element to cut the render to */
   layer?: string
   ip: string
@@ -58,19 +60,27 @@ export type ImageResult = { status: 'ok'; buf: Buffer } | { status: 'rate-limite
 /** May reject when the render itself fails — the caller owns the 500. */
 export async function getImage(frame: Frame, req: ImageRequest): Promise<ImageResult> {
   const preview = req.preview && req.ext === 'jpg'
-  const key = imageKey(frame.id, req.ext, req.scale, req.ext === 'jpg' ? req.quality : '', preview, req.layer)
+  const freshPreview = preview && !!req.freshPreview
+  const key = imageKey(
+    frame.id,
+    req.ext,
+    req.scale,
+    req.ext === 'jpg' ? req.quality : '',
+    preview,
+    req.layer,
+    freshPreview,
+  )
   const cached = imgCache.get(key)
   let pending = cached && stampCurrent(frame, cached.stamp) && Date.now() - cached.at < IMG_CACHE_MS ? cached.buf : null
 
-  /* previews first try the persisted thumbnail: survives redeploys, serves
-     instantly even when stale (thumbs revalidates in the background), and
-     costs no Chromium boot — so it isn't metered either */
+  /* Reuse a stored thumbnail when it meets the caller's freshness requirement. */
   if (!pending && preview) {
-    const stored = await thumbs.getStored(frame)
-    if (stored) {
+    const stored = await thumbs.getStored(frame, freshPreview)
+    const stamp = stored ? thumbs.stampOf(frame) : undefined
+    if (stored && (stamp || !freshPreview)) {
       pending = Promise.resolve(stored)
       /* as current as the thumb is known to be; unknown after a restart */
-      remember(key, pending, thumbs.stampOf(frame) ?? renderStamp(frame))
+      remember(key, pending, stamp ?? renderStamp(frame))
     }
   }
 
@@ -81,7 +91,7 @@ export async function getImage(frame: Frame, req: ImageRequest): Promise<ImageRe
     const stamp = renderStamp(frame)
     pending = preview
       ? /* renders AND persists — the next cold start serves from storage */
-        thumbs.create(frame, stamp)
+        thumbs.create(frame, stamp, freshPreview)
       : loadScreenshot().then(async ({ renderFrame }) => {
           const source = await store.renderSource(frame)
           stampRender(stamp, source)
@@ -94,7 +104,14 @@ export async function getImage(frame: Frame, req: ImageRequest): Promise<ImageRe
     remember(key, pending, stamp)
   }
 
-  return { status: 'ok', buf: await pending }
+  try {
+    return { status: 'ok', buf: await pending }
+  } catch (error) {
+    /* Keep an existing card visible when rendering fails. The failed cache entry is retried. */
+    const stored = freshPreview ? await thumbs.getStored(frame) : null
+    if (stored) return { status: 'ok', buf: stored }
+    throw error
+  }
 }
 
 function imageKey(
@@ -104,8 +121,10 @@ function imageKey(
   quality: number | '',
   preview: boolean,
   layer = '',
+  freshPreview = false,
 ): string {
-  return `${id}:${ext}:${scale}:${quality}:${preview ? 'p' : ''}:${layer}`
+  const variant = freshPreview ? 'current' : preview ? 'p' : ''
+  return `${id}:${ext}:${scale}:${quality}:${variant}:${layer}`
 }
 
 /** Seeds the cache with a render another path already paid for. The MCP
