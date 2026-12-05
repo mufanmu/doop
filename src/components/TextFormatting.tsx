@@ -28,20 +28,30 @@ function percentSpacing(value: string) {
 }
 
 const percentageLineHeight = /^\+?(?:\d*\.)?\d+(?:e[+-]?\d+)?%$/i
+const pixelLineHeight = /^(\+?(?:\d*\.)?\d+(?:e[+-]?\d+)?)px$/i
+const automaticLineHeight = 'round(up, 1.2em, 2px)'
 
 function readableLineHeight(value: string) {
+  if (value === automaticLineHeight) return ''
   const rounded = /^round\(\s*up\s*,\s*([^,]+),\s*1px\s*\)$/i.exec(value)?.[1]?.trim()
   if (rounded && percentageLineHeight.test(rounded)) return rounded
+  const pixels = rounded?.match(/^0%\s*\+\s*(.+)$/)?.[1]
+  if (pixels && pixelLineHeight.test(pixels)) return pixels
   return /^\d*\.?\d+$/.test(value) ? `${Math.round(Number(value) * 10000) / 100}%` : value
 }
 
 function lineHeightInput(input: string) {
   const value = cssInput('line-height', input, '')
-  if (!value || !isPersonalLocal() || !percentageLineHeight.test(value)) return value
+  if (value === undefined || !isPersonalLocal()) return value
+  if (value === null) return CSS.supports('line-height', automaticLineHeight) ? automaticLineHeight : value
 
-  // Keep the percentage responsive to the font size. Only an inspector edit
-  // writes this rule, so authored HTML keeps its original line-height semantics.
-  const rounded = `round(up, ${value}, 1px)`
+  const pixels = pixelLineHeight.exec(value)?.[1]
+  const fraction = pixels !== undefined && !Number.isInteger(Number(pixels))
+  if (!fraction && !percentageLineHeight.test(value)) return value
+
+  // The zero percentage defers rounding until layout, so CSSOM keeps the
+  // entered fractional length when the inspector reads the document again.
+  const rounded = `round(up, ${fraction ? `0% + ${value}` : value}, 1px)`
   return CSS.supports('line-height', rounded) ? rounded : value
 }
 
@@ -62,6 +72,10 @@ export function TextSpacing({ selection, apply, children }: Controls & { childre
               const text = el.inline[property] || el.properties[property] || 'normal'
               return key === 'letterSpacing' ? percentSpacing(text) : readableLineHeight(text)
             })
+        const autoHeight =
+          key === 'lineHeight' && value === ''
+            ? commonValue(selection, (el) => el.properties[property])?.replace(/px$/, '')
+            : undefined
         return (
           <TextField
             key={property}
@@ -69,7 +83,7 @@ export function TextSpacing({ selection, apply, children }: Controls & { childre
             prefix={key === 'lineHeight' ? <VerticalPaddingIcon size="rail" /> : <HorizontalPaddingIcon size="rail" />}
             value={value ?? ''}
             mixed={value === null}
-            placeholder={value === null ? t('inspector.mixed') : t(label)}
+            placeholder={value === null ? t('inspector.mixed') : (autoHeight ?? t(label))}
             step={1}
             min={key === 'lineHeight' ? 0 : undefined}
             selectOnFocus
