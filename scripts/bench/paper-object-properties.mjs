@@ -133,8 +133,6 @@ try {
   }
   async function pick(name, target, deep = false) {
     const element = await workFrame(name)
-    const box = await element.boundingBox()
-    assert(box, `Frame ${name} is off-screen`)
     const inner = await element.contentFrame()
     await inner.waitForSelector(target)
     const bounds = await inner.$eval(target, (el) => {
@@ -142,7 +140,10 @@ try {
       if (el instanceof SVGGeometryElement) {
         const transform = el.getScreenCTM()
         if (transform) {
-          const point = el.getPointAtLength(el.getTotalLength() * 0.25).matrixTransform(transform)
+          const center = new DOMPoint(r.x + r.width / 2, r.y + r.height / 2)
+          const filled =
+            getComputedStyle(el).fill !== 'none' && el.isPointInFill(center.matrixTransform(transform.inverse()))
+          const point = filled ? center : el.getPointAtLength(el.getTotalLength() * 0.25).matrixTransform(transform)
           return { x: point.x, y: point.y, width: innerWidth, height: innerHeight }
         }
       }
@@ -153,6 +154,8 @@ try {
         height: innerHeight,
       }
     })
+    const box = await element.boundingBox()
+    assert(box, `Frame ${name} is off-screen`)
     if (deep) await page.keyboard.down(modifier)
     await page.mouse.click(
       box.x + (bounds.x * box.width) / bounds.width,
