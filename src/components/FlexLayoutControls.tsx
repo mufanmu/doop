@@ -1,8 +1,9 @@
 import { useId, useState } from 'react'
 import type { ElementInfo, StylePatch } from '../lib/frameBridge'
 import { commonValue } from '../lib/cssValues'
-import { flexAlignmentAt, flexAxes } from '../lib/flexLayout'
+import { flexAlignmentAt, flexAlignmentValues, flexAxes, reorientFlexAlignment } from '../lib/flexLayout'
 import { cssInput } from '../lib/objectProperties'
+import { isPersonalLocal } from '../lib/personalLocal'
 import { cn } from '../lib/utils'
 import { useT, type PlainMessageKey } from '../lib/i18n'
 import { Button } from './ui/button'
@@ -149,10 +150,17 @@ export function FlexLayoutControls({
   function changeGap(axis: 'gap' | 'crossGap', draft: string) {
     const value = cssInput('row-gap', draft)
     if (value === undefined) return false
-    apply((el) => ({ [flexAxes(el)[axis]]: value }))
+    apply((el) => {
+      const shared =
+        isPersonalLocal() &&
+        axis === 'gap' &&
+        el.flexWrap === 'nowrap' &&
+        readGap(el, 'gap') === readGap(el, 'crossGap')
+      return { [shared ? 'gap' : flexAxes(el)[axis]]: value }
+    })
     return true
   }
-  const align = common((el) => (el.alignItems === 'normal' ? 'stretch' : el.alignItems))
+  const align = common((el) => flexAlignmentValues(el).align)
   const crossOptions = crossAlignments.map(({ value, label }) => ({ value, label: t(label) }))
   const keptKey = spacing.find(([value]) => value === mode)?.[1]
   const keptSpacing = keptKey ? t(keptKey).toLowerCase() : (mode?.replace('space-', 'space ') ?? '')
@@ -182,7 +190,13 @@ export function FlexLayoutControls({
           aria-label={t('inspector.flexDirection')}
           value={column === null ? '' : column ? 'column' : 'row'}
           onValueChange={(value) =>
-            apply((el) => ({ 'flex-direction': `${value}${el.flexDirection.endsWith('-reverse') ? '-reverse' : ''}` }))
+            apply((el) => {
+              const direction = `${value}${el.flexDirection.endsWith('-reverse') ? '-reverse' : ''}`
+              return {
+                'flex-direction': direction,
+                ...(isPersonalLocal() && reorientFlexAlignment(el, direction)),
+              }
+            })
           }
         >
           {[
@@ -228,8 +242,7 @@ export function FlexLayoutControls({
               [0, 1, 2].map((x) => {
                 const active = common((el) => {
                   const target = flexAlignmentAt(el, x, y)
-                  const align = el.alignItems === 'normal' ? 'stretch' : el.alignItems
-                  const justify = el.justifyContent === 'normal' ? 'flex-start' : el.justifyContent
+                  const { align, justify } = flexAlignmentValues(el)
                   return align === target.align && (justify.startsWith('space-') || justify === target.justify)
                 })
                 const label = t('inspector.alignChildren', {
