@@ -1826,6 +1826,7 @@ function DesignTab({
     !info.hasChildren &&
     info.image?.kind !== 'img' &&
     !shader
+  const compactFlex = dockedPersonal && isFlex && !multiple && !editCanvasBox && !compactBox
   const inlineColor = (compactBox && ordinaryLayer) || dockedText
   const alignRows = compactBox && inlineColor && dockedPersonal
   const alignment = !editCanvasBox && selection.every((el) => el.geometry.canAlign) && (
@@ -1917,8 +1918,10 @@ function DesignTab({
                     selection={selection}
                     apply={apply}
                     showMinWidth={minWidth === ''}
-                    details={compactLayout || compactBox || textLayoutDetails ? layoutDetails : undefined}
-                    layoutDetails={compactBox || textLayoutDetails}
+                    details={
+                      compactLayout || compactBox || textLayoutDetails || compactFlex ? layoutDetails : undefined
+                    }
+                    layoutDetails={compactBox || textLayoutDetails || compactFlex}
                   />
                 )}
                 <Tooltip
@@ -2058,7 +2061,7 @@ function DesignTab({
             </div>
             {!compactLayout && alignment}
             {textLayoutDetails && positionField}
-            {!compactLayout && !compactBox && !textLayoutDetails && layoutDetails}
+            {!compactLayout && !compactBox && !textLayoutDetails && !compactFlex && layoutDetails}
             {!editCanvasBox && (minWidth !== '' || selection.some((el) => el.inline['min-width'])) && (
               <PropertyRow label={t('inspector.rowMinWidth')}>
                 <LengthField
@@ -2127,9 +2130,13 @@ function DesignTab({
                 )}
               </Button>
             )}
-            {!compactBox && clipControl}
+            {!compactBox && !compactFlex && clipControl}
           </PropertySection>
-          {isFlex && <FlexLayoutControls selection={selection} apply={apply} />}
+          {isFlex && (
+            <FlexLayoutControls selection={selection} apply={apply} compact={compactFlex}>
+              {compactFlex && clipControl}
+            </FlexLayoutControls>
+          )}
         </>
       )}
       {boxes && (
