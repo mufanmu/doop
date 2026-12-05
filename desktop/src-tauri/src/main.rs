@@ -99,6 +99,28 @@ fn focus_main_window(app: &AppHandle) {
     }
 }
 
+#[cfg(all(chromium, target_os = "macos"))]
+fn retry_personal_initial_load(app: AppHandle, entry: Url) {
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(4));
+        let Some(window) = app.get_webview_window("main") else {
+            return;
+        };
+        // CEF defers its first navigation while registering the document-start
+        // scripts. If it is still parked on its internal page, start the local
+        // navigation without waiting indefinitely for the acknowledgment.
+        let pending = window.url().is_ok_and(|url| {
+            url.scheme() == "data" && url.as_str().contains("data-tauri-cef-internal")
+        });
+        if pending {
+            focus_main_window(&app);
+            if let Err(error) = window.navigate(entry) {
+                eprintln!("Opening the personal workspace failed: {error}");
+            }
+        }
+    });
+}
+
 /// The hosted app this shell wraps unless the person picks another server
 /// (src/server.rs). Self-hosters can also build a shell that opens their own
 /// instance by default:
@@ -620,6 +642,10 @@ fn main() {
             let _webview_window = builder.build()?;
             if !PERSONAL_DESKTOP {
                 server::check_on_launch(app.handle(), entry.parse()?);
+            }
+            #[cfg(all(chromium, target_os = "macos"))]
+            if PERSONAL_DESKTOP {
+                retry_personal_initial_load(app.handle().clone(), entry.parse()?);
             }
             #[cfg(target_os = "macos")]
             if let Ok(ns_window) = _webview_window.ns_window() {
