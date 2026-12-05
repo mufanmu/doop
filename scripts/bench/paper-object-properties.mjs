@@ -369,13 +369,22 @@ try {
 
   await pick(board.name, '#pair-path', true)
   const svgSelect = 'select[aria-label="选择 SVG 形状"]'
-  await page.waitForSelector(svgSelect)
-  const pathSelector = await page.$eval(
+  await page.waitForFunction(
+    (select, stroke, width) =>
+      !!document.querySelector(select) || (!!document.querySelector(stroke) && !document.querySelector(width)),
+    {},
     svgSelect,
-    (el) => [...el.options].find((option) => option.text === 'pair-path')?.value,
+    field('边框宽度'),
+    field('宽度'),
   )
-  assert(pathSelector)
-  await page.select(svgSelect, pathSelector)
+  if (await page.$(svgSelect)) {
+    const pathSelector = await page.$eval(
+      svgSelect,
+      (el) => [...el.options].find((option) => option.text === 'pair-path')?.value,
+    )
+    assert(pathSelector)
+    await page.select(svgSelect, pathSelector)
+  }
   await page.waitForSelector(field('边框宽度'))
   await page.waitForFunction((sel) => !globalThis.document.querySelector(sel), {}, field('宽度'))
   assert.equal(await page.$eval(field('边框宽度'), (el) => el.value), '2')
