@@ -4,7 +4,8 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
-const shell = join(root, 'desktop/src-tauri-chromium')
+const webkit = process.argv.includes('--webkit')
+const shell = join(root, webkit ? 'desktop/src-tauri' : 'desktop/src-tauri-chromium')
 const staging = join(shell, 'target/personal-service')
 const node = realpathSync(process.execPath)
 const nodeVersion = readFileSync(join(root, '.node-version'), 'utf8').trim()
@@ -28,7 +29,7 @@ cpSync(node, join(staging, 'node'))
 cpSync(nodeLicense, join(staging, 'NODE-LICENSE'))
 runBun(['install', '--production', '--frozen-lockfile', '--ignore-scripts'], staging)
 
-const config = JSON.parse(readFileSync(join(shell, 'tauri.personal.conf.json'), 'utf8'))
+const config = JSON.parse(readFileSync(join(root, 'desktop/src-tauri-chromium/tauri.personal.conf.json'), 'utf8'))
 config.identifier = integration ? 'design.doop.desktop.personal-integration' : 'design.doop.desktop.personal-trial'
 config.productName = integration ? 'Doop 个人联调版' : 'Doop 个人试用版'
 config.build.devUrl = origin
@@ -39,7 +40,7 @@ config.bundle = { resources: { 'target/personal-service/': 'personal-service/' }
 runBun(
   [
     'x',
-    '@tauri-apps/cli@3.0.0-alpha.6',
+    webkit ? '@tauri-apps/cli@2.13.0' : '@tauri-apps/cli@3.0.0-alpha.6',
     'build',
     '--debug',
     '--bundles',
