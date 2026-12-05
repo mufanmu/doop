@@ -32,12 +32,15 @@ export function AddBackgroundFill({
   hasColor,
   addBase,
   addLayer,
+  showLabel = false,
 }: {
   hasColor: boolean
   addBase: () => void
   addLayer: (value: string) => void
+  showLabel?: boolean
 }) {
   const t = useT()
+  const label = t('inspector.addFill')
   const [open, setOpen] = useState(false)
   const [image, setImage] = useState(false)
   return (
@@ -52,12 +55,13 @@ export function AddBackgroundFill({
         <Button
           type="button"
           variant="bare"
-          size="icon-sm"
-          className="size-5 rounded-tag text-ink-faint"
-          aria-label={t('inspector.addFill')}
-          title={t('inspector.addFill')}
+          size={showLabel ? 'sm' : 'icon-sm'}
+          className={showLabel ? 'h-7 gap-1.5 rounded-row text-ink-soft' : 'size-5 rounded-tag text-ink-faint'}
+          aria-label={label}
+          title={label}
         >
           <PlusIcon size="rail" />
+          {showLabel && label}
         </Button>
       </PopoverTrigger>
       <PopoverContent side="left" align="start" className="grid w-48 p-1.5">
