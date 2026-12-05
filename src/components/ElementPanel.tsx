@@ -1140,9 +1140,11 @@ export function StrokeSection({
   )
 }
 
-function fillPatch(info: PaintInfo, color: string | null, alpha: number): StylePatch {
+function fillPatch(info: PaintInfo, color: string | null, alpha: number, preserveFractionalAlpha = false): StylePatch {
   if (info.textOnly) return { color: color ? colorWithAlpha(color, alpha) : null }
-  if (!info.vector) return { 'background-color': color ? colorWithAlpha(color, alpha) : 'transparent' }
+  if (!info.vector) {
+    return { 'background-color': color ? colorWithAlpha(color, alpha, preserveFractionalAlpha) : 'transparent' }
+  }
   if (!color) return { fill: 'none' }
   return {
     fill: rgbToHex(color) ?? (CSS.supports('color', color) ? colorWithAlpha(color, 1) : color),
@@ -1237,7 +1239,12 @@ export function FillSection({
     const explicitAlpha = opacity ?? (color?.includes('/') ? parseDisplayP3(color)?.alpha : undefined)
     editPaint((item) => {
       const { fill, fillAlpha } = fillOf(item)
-      return fillPatch(item, color, explicitAlpha ?? (fillAlpha === 0 && (!fill || fill === '#000000') ? 1 : fillAlpha))
+      return fillPatch(
+        item,
+        color,
+        explicitAlpha ?? (fillAlpha === 0 && (!fill || fill === '#000000') ? 1 : fillAlpha),
+        inlineColor,
+      )
     })
   }
 
@@ -1300,7 +1307,7 @@ export function FillSection({
             const { fill, fillColor } = fillOf(item)
             return item.vector && !fill
               ? { 'fill-opacity': String(v / 100) }
-              : fillPatch(item, fill ?? fillColor, v / 100)
+              : fillPatch(item, fill ?? fillColor, v / 100, inlineColor)
           })
         }
       />
