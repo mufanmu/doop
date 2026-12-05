@@ -74,6 +74,7 @@ export function ShaderLibrary() {
                         src={`/shaders/previews/${id}.webp`}
                         alt=""
                         decoding="async"
+                        style={id === 'heatmap' ? { objectViewBox: 'inset(3.5%)' } : undefined}
                         className="aspect-4/3 w-full rounded-tag bg-paper-deep object-cover ring-inset group-hover:ring-2 group-hover:ring-brand/60"
                       />
                       <span className="min-h-4 truncate text-caption font-normal text-ink">
