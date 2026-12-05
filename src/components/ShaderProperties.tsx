@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { colorKey } from '@orshot/colorshot'
 import type { Frame } from '../../shared/types'
 import { onFrameChange, requestFrame } from '../lib/frameBridge'
 import { useLocale } from '../lib/i18n'
@@ -7,10 +8,10 @@ import { uploadShaderImage } from '../lib/shaders/assets'
 import { editShaderValue, findShader, shaderPreset } from '../lib/shaders/document'
 import { previewShaderEdit, saveShaderEdit } from '../lib/shaders/edits'
 import { translateShader } from '../lib/shaders/labels'
-import { shaderPalette } from '../lib/shaders/palette'
 import type { ShaderControl, ShaderNumber, ShaderSettings, ShaderValue } from '../lib/shaders/types'
 import { cn } from '../lib/utils'
 import { ShaderColor } from './ShaderColor'
+import { ShaderPalettePicker, type PaletteSample } from './ShaderPalettePicker'
 import { Button } from './ui/button'
 import {
   ArrowDownIcon,
@@ -62,8 +63,9 @@ export function ShaderProperties({
   const [status, setStatus] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
   const [imageError, setImageError] = useState(false)
-  const [sampling, setSampling] = useState(false)
-  const [paletteError, setPaletteError] = useState(false)
+  const [sampling, setSampling] = useState<string | null>(null)
+  const [paletteError, setPaletteError] = useState<string | null>(null)
+  const cancelPalette = useCallback(() => setSampling(null), [])
   const fileInput = useRef<HTMLInputElement>(null)
   const imageMode = entry.image
   const mask = imageMode?.endsWith('mask')
@@ -157,26 +159,26 @@ export function ShaderProperties({
     })
   }
 
-  async function samplePalette(name: string, max: number) {
+  function samplePalette(name: string, max: number, { colors, self }: PaletteSample) {
+    cancelPalette()
     if (locked) return
-    setSampling(true)
-    setPaletteError(false)
-    try {
-      const colors = await shaderPalette(frame.id, selector)
-      if (!colors.length) {
-        setPaletteError(true)
-        return
-      }
-      editPalette(name, (current) => {
-        const newColors = colors.filter((color) => !current.some((entry) => entry.toLowerCase().slice(0, 7) === color))
-        if (!newColors.length || current.length >= max) return current
-        return [...current, ...newColors.slice(0, Math.max(0, max - current.length)).reverse()]
-      })
-    } catch {
-      setPaletteError(true)
-    } finally {
-      setSampling(false)
+    if (!colors.length) {
+      setPaletteError(name)
+      return
     }
+    editPalette(name, (current) => {
+      const keys = current.map(colorKey)
+      const next = self
+        ? [
+            ...current,
+            ...colors
+              .filter((color) => !keys.includes(colorKey(color)))
+              .slice(0, Math.max(0, max - current.length))
+              .reverse(),
+          ]
+        : colors
+      return next.length === current.length && next.every((color, i) => colorKey(color) === keys[i]) ? current : next
+    })
   }
 
   function setParameters(values: Record<string, ShaderValue>) {
@@ -450,9 +452,14 @@ export function ShaderProperties({
                     <Button
                       variant="bare"
                       size="icon-sm"
-                      aria-label={tr('Sample the shader palette')}
-                      disabled={sampling || value.length >= field.max}
-                      onClick={() => void samplePalette(field.name, field.max)}
+                      data-shader-palette-trigger
+                      aria-label={tr('Sample a palette from the canvas')}
+                      aria-pressed={sampling === field.name}
+                      disabled={locked}
+                      onClick={() => {
+                        setPaletteError(null)
+                        setSampling(sampling === field.name ? null : field.name)
+                      }}
                     >
                       <PipetteIcon size="rail" />
                     </Button>
@@ -528,9 +535,19 @@ export function ShaderProperties({
                     </div>
                   </div>
                 ))}
-                {paletteError && (
+                {sampling === field.name && (
+                  <ShaderPalettePicker
+                    frameId={frame.id}
+                    selector={selector}
+                    limit={field.max}
+                    instructions={tr('Choose an object to sample its palette')}
+                    onSample={(sample) => samplePalette(field.name, field.max, sample)}
+                    onCancel={cancelPalette}
+                  />
+                )}
+                {paletteError === field.name && (
                   <p role="status" className="mt-1 text-caption text-accent-ink">
-                    {tr('Could not sample this shader')}
+                    {tr('No colors could be read from this object')}
                   </p>
                 )}
               </div>

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { getShaderColorFromString } from '@paper-design/shaders'
 import { ColorPicker, defaultLabels, type Labels } from '@orshot/colorshot/react'
 import '@orshot/colorshot/styles.css'
+import { canPickColor, sampleScreenColor } from '../lib/actions/edits'
 import { translateIn, useLocale, useT } from '../lib/i18n'
 import { translateShader } from '../lib/shaders/labels'
 import { useTheme } from '../lib/theme'
@@ -94,7 +95,7 @@ export function ShaderColor({
                 storageKey={null}
                 shortcuts={false}
                 compare
-                eyeDropper
+                eyeDropper={canPickColor() ? sampleScreenColor : false}
                 variant="inset"
                 onChange={(next) => {
                   previewing.current = true

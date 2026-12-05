@@ -84,6 +84,10 @@ export interface FrameRequests {
     send: { selectors: string[]; multiple: boolean; edit?: SelectionColorEdit; batch?: string }
     reply: { colors: SelectionColor[] }
   }
+  'doop:object-palette': {
+    send: { x: number; y: number; limit: number; selected?: string }
+    reply: { colors: string[]; self: boolean }
+  }
   'doop:geometry': { send: { selector: string; edit: GeometryEdit }; reply: { ok: boolean; info: ElementInfo | null } }
   /** a scrub previewed locally, then saved once or put back */
   'doop:style-gesture': {
