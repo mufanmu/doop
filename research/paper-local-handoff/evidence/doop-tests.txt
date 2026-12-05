@@ -1,0 +1,25 @@
+2026-12-05 · macOS arm64 · 独立归档副本 e81f8f4f4255da2f6fd08df94eba63a49d987628
+依赖：bun install --offline --frozen-lockfile（本机已有缓存，778 packages）。
+第一次运行使用系统 Node 24.22.2，被仓库的版本前置检查拒绝，未执行测试。改用临时目录内的 Node 26.13.1。
+命令：
+./node_modules/.bin/vitest run --maxWorkers 2 tests/agentApi.server.test.ts tests/canvasWrites.test.ts tests/frameVersions.server.test.ts tests/tokensPanel.test.tsx tests/frameVersionBursts.test.ts tests/selectionKeys.test.ts tests/webCapture.test.ts tests/mcpOAuthPaths.test.ts
+
+
+ RUN  v5.1.2 /private/tmp/doop-paper-ifxmAc/doop-under-test
+
+(node:90739) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:90741) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:90753) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:90760) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:90768) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+ Test Files  8 passed (8)
+      Tests  107 passed (107)
+   Start at  19:13:43
+   Duration  15.58s (tests 58%, import 24%, transform 11%, environment 6%)
+

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>交接清单 · 研究输入</title>
+<style>
+:root {--accent:#234ed7;--gap:12px;--ink:#202a42}
+*{box-sizing:border-box}
+body{margin:0;padding:24px;color:var(--ink);background:#eef0f5;font:15px/1.5 "PingFang SC","Microsoft YaHei",sans-serif}
+main{background:#fff;max-width:640px;margin:auto;padding:24px;border-radius:12px}
+header{border-radius:8px;padding:16px;color:white;background:linear-gradient(115deg,var(--accent),#4c68a0)}
+h1{margin:0;font-size:28px}
+.list{display:flex;gap:var(--gap);margin-top:16px}
+button{flex:1;display:flex;gap:8px;align-items:center;text-align:left;font:inherit;border-radius:8px;border:1px solid #b9c2d2;padding:12px;background:white;color:var(--ink)}
+button[aria-pressed=true]{background:#e8edf7}
+svg{width:20px;height:20px;flex:none;stroke:var(--accent);fill:none;stroke-width:2}
+small{display:block;color:#43506a}
+@media(max-width:520px){.list{flex-direction:column}}
+</style>
+<main id="handoff"><header><h1>交接清单</h1></header><div class="list"></div></main>
+<script>
+function TaskRow(label, done) {
+  const button = document.createElement('button');
+  button.dataset.component = 'TaskRow';
+  button.setAttribute('aria-pressed', String(done));
+  button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h6l3-7 3 14 3-7h3"/></svg><span><b></b><small></small></span>';
+  button.querySelector('b').textContent = label;
+  const paint = () => button.querySelector('small').textContent = button.getAttribute('aria-pressed') === 'true' ? '已完成' : '待交接';
+  paint();
+  button.onclick = () => { button.setAttribute('aria-pressed', String(button.getAttribute('aria-pressed') !== 'true')); paint(); };
+  return button;
+}
+document.querySelector('.list').append(TaskRow('字号核对',false),TaskRow('图标归档',true));
+</script></html>

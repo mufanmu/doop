@@ -1,0 +1,244 @@
+{
+  "handwritten_sha256": "4676f9e2dcb1f3e736826ec18ce23864fa6ba6b08003cdf2b00db6ddfbf77d85",
+  "measurements": {
+    "source": [
+      {
+        "width": 375,
+        "zoom": 1,
+        "rootWidth": 327,
+        "rootHeight": 284.5,
+        "scrollWidth": 375,
+        "flow": "column",
+        "gap": "12px",
+        "radius": "12px",
+        "paths": 2,
+        "buttons": 2,
+        "toggled": true,
+        "title": "交接清单"
+      },
+      {
+        "width": 520,
+        "zoom": 1,
+        "rootWidth": 472,
+        "rootHeight": 284.5,
+        "scrollWidth": 520,
+        "flow": "column",
+        "gap": "12px",
+        "radius": "12px",
+        "paths": 2,
+        "buttons": 2,
+        "toggled": true,
+        "title": "交接清单"
+      },
+      {
+        "width": 521,
+        "zoom": 1,
+        "rootWidth": 473,
+        "rootHeight": 205.25,
+        "scrollWidth": 521,
+        "flow": "row",
+        "gap": "12px",
+        "radius": "12px",
+        "paths": 2,
+        "buttons": 2,
+        "toggled": true,
+        "title": "交接清单"
+      },
+      {
+        "width": 800,
+        "zoom": 1,
+        "rootWidth": 640,
+        "rootHeight": 205.25,
+        "scrollWidth": 800,
+        "flow": "row",
+        "gap": "12px",
+        "radius": "12px",
+        "paths": 2,
+        "buttons": 2,
+        "toggled": true,
+        "title": "交接清单"
+      },
+      {
+        "width": 800,
+        "zoom": 2,
+        "rootWidth": 640,
+        "rootHeight": 205.25,
+        "scrollWidth": 800,
+        "flow": "row",
+        "gap": "12px",
+        "radius": "12px",
+        "paths": 2,
+        "buttons": 2,
+        "toggled": true,
+        "title": "交接清单"
+      }
+    ],
+    "paperV1": [
+      {
+        "width": 375,
+        "zoom": 1,
+        "rootWidth": 640,
+        "rootHeight": 206,
+        "scrollWidth": 640,
+        "flow": "row",
+        "gap": "12px",
+        "radius": "12px",
+        "paths": 2,
+        "buttons": 0,
+        "toggled": false,
+        "title": "交接清单"
+      },
+      {
+        "width": 520,
+        "zoom": 1,
+        "rootWidth": 640,
+        "rootHeight": 206,
+        "scrollWidth": 640,
+        "flow": "row",
+        "gap": "12px",
+        "radius": "12px",
+        "paths": 2,
+        "buttons": 0,
+        "toggled": false,
+        "title": "交接清单"
+      },
+      {
+        "width": 521,
+        "zoom": 1,
+        "rootWidth": 640,
+        "rootHeight": 206,
+        "scrollWidth": 640,
+        "flow": "row",
+        "gap": "12px",
+        "radius": "12px",
+        "paths": 2,
+        "buttons": 0,
+        "toggled": false,
+        "title": "交接清单"
+      },
+      {
+        "width": 800,
+        "zoom": 1,
+        "rootWidth": 640,
+        "rootHeight": 206,
+        "scrollWidth": 800,
+        "flow": "row",
+        "gap": "12px",
+        "radius": "12px",
+        "paths": 2,
+        "buttons": 0,
+        "toggled": false,
+        "title": "交接清单"
+      },
+      {
+        "width": 800,
+        "zoom": 2,
+        "rootWidth": 640,
+        "rootHeight": 206,
+        "scrollWidth": 800,
+        "flow": "row",
+        "gap": "12px",
+        "radius": "12px",
+        "paths": 2,
+        "buttons": 0,
+        "toggled": false,
+        "title": "交接清单"
+      }
+    ],
+    "paperV2": [
+      {
+        "width": 375,
+        "zoom": 1,
+        "rootWidth": 640,
+        "rootHeight": 206,
+        "scrollWidth": 640,
+        "flow": "row",
+        "gap": "12px",
+        "radius": "20px",
+        "paths": 2,
+        "buttons": 0,
+        "toggled": false,
+        "title": "交接清单"
+      },
+      {
+        "width": 520,
+        "zoom": 1,
+        "rootWidth": 640,
+        "rootHeight": 206,
+        "scrollWidth": 640,
+        "flow": "row",
+        "gap": "12px",
+        "radius": "20px",
+        "paths": 2,
+        "buttons": 0,
+        "toggled": false,
+        "title": "交接清单"
+      },
+      {
+        "width": 521,
+        "zoom": 1,
+        "rootWidth": 640,
+        "rootHeight": 206,
+        "scrollWidth": 640,
+        "flow": "row",
+        "gap": "12px",
+        "radius": "20px",
+        "paths": 2,
+        "buttons": 0,
+        "toggled": false,
+        "title": "交接清单"
+      },
+      {
+        "width": 800,
+        "zoom": 1,
+        "rootWidth": 640,
+        "rootHeight": 206,
+        "scrollWidth": 800,
+        "flow": "row",
+        "gap": "12px",
+        "radius": "20px",
+        "paths": 2,
+        "buttons": 0,
+        "toggled": false,
+        "title": "交接清单"
+      },
+      {
+        "width": 800,
+        "zoom": 2,
+        "rootWidth": 640,
+        "rootHeight": 206,
+        "scrollWidth": 800,
+        "flow": "row",
+        "gap": "12px",
+        "radius": "20px",
+        "paths": 2,
+        "buttons": 0,
+        "toggled": false,
+        "title": "交接清单"
+      }
+    ]
+  },
+  "apply_update_rollback": [
+    {
+      "applied": "v1",
+      "css_sha256": "38483bad31e0c5afeacb11a8dbb59355742eb3a2d4d3ae25d60b8c3a14879955",
+      "radius": "12px",
+      "click": true
+    },
+    {
+      "applied": "v2",
+      "css_sha256": "d1794c5648ff56700d6b9e086583c4377ab34dd58164ec07b2df14fe4a8b5ae1",
+      "radius": "20px",
+      "click": true
+    },
+    {
+      "applied": "v1",
+      "css_sha256": "38483bad31e0c5afeacb11a8dbb59355742eb3a2d4d3ae25d60b8c3a14879955",
+      "radius": "12px",
+      "click": true
+    }
+  ],
+  "browser": "159.0.8154.6",
+  "http_requests": [],
+  "context_offline": true
+}
