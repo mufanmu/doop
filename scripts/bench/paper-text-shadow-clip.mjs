@@ -343,9 +343,14 @@ try {
   await undo(text)
   await waitShadow(inner, opaqueShadow)
   const restoredOpacity = (await textPaint(inner)).textShadow
-  await layer(text, '#glyph')
-  await input('阴影不透明度', 60)
+  await page.evaluate(() => document.activeElement?.blur())
+  const redoOpacity = frameSave(text)
+  await page.keyboard.down('Shift')
+  await shortcut('z')
+  await page.keyboard.up('Shift')
+  await (await redoOpacity).json()
   await waitShadow(inner, changedOpacity)
+  await layer(text, '#glyph')
   checks.text.opacity = { before: opaqueShadow, changed: changedOpacity, undone: restoredOpacity }
   checks.text.clipped = { ...(await capture(text, 'glyph-clipped')), paint: await textPaint(inner) }
   checks.text.clipped.field = await readShadowField()
