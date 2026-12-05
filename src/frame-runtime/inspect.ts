@@ -5,6 +5,8 @@ import { designRect, elementGeometry, renderedBox, renderScale } from './geometr
 import { imageFill } from './images'
 import { isTextBlock, textStyleSummary } from './text'
 import { vectorInfo } from './vector'
+import { OBJECT_CSS } from '../lib/objectProperties'
+import { holdStill, releaseStill } from './sheets'
 
 /* The Design panel cannot read computed styles across the sandbox, so it
    asks for a summary of one element (inspect) or of the frame's own fill
@@ -30,7 +32,10 @@ function flexAlignment(value: string): string {
 
 export function inspect(selector: unknown): ElementInfo | null {
   const el = styleTarget(selector)
-  if (!el || el === document.documentElement) return null
+  return el ? describeElement(el) : null
+}
+
+function describeElement(el: HTMLElement): ElementInfo {
   const cs = getComputedStyle(el)
   const parentEl = el.parentElement
   const pcs = parentEl ? getComputedStyle(parentEl) : null
@@ -63,6 +68,31 @@ export function inspect(selector: unknown): ElementInfo | null {
   })
   const textSummary = textStyleSummary(el)
   const textValues = textSummary.values || cs
+  const hasText = text.trim() !== '' || isTextBlock(el)
+  const hasChildren = Array.from(el.children).some((child) => !/^(STYLE|SCRIPT|LINK|BR|WBR)$/.test(child.tagName))
+  const textOnly =
+    hasText &&
+    el !== document.body &&
+    !/(flex|grid)/.test(cs.display) &&
+    Array.from(el.children).every(
+      (child) => /^(BR|WBR)$/.test(child.tagName) || getComputedStyle(child).display === 'inline',
+    ) &&
+    cs.backgroundImage === 'none' &&
+    cs.backgroundColor === 'rgba(0, 0, 0, 0)' &&
+    !inline['background-color'] &&
+    [
+      cs.paddingTop,
+      cs.paddingRight,
+      cs.paddingBottom,
+      cs.paddingLeft,
+      cs.borderTopWidth,
+      cs.borderRightWidth,
+      cs.borderBottomWidth,
+      cs.borderLeftWidth,
+    ].every((value) => value === '0px')
+  const properties = Object.fromEntries(OBJECT_CSS.map((name) => [name, cs.getPropertyValue(name)]))
+  properties['letter-spacing'] = textValues.letterSpacing ?? cs.letterSpacing
+  properties['line-height'] = textValues.lineHeight ?? cs.lineHeight
   let drawn: BorderSide = 'Top'
   for (const side of ['Top', 'Right', 'Bottom', 'Left'] as const) {
     if (Number(px(cs[`border${side}Width`])) > 0 && cs[`border${side}Style`] !== 'none') {
@@ -96,7 +126,13 @@ export function inspect(selector: unknown): ElementInfo | null {
     index,
     count: siblings.length,
     inline,
-    hasText: text.replace(/\s+/g, '') !== '' || isTextBlock(el),
+    hasText,
+    textOnly,
+    hasChildren,
+    vectorShape:
+      el.namespaceURI === 'http://www.w3.org/2000/svg' &&
+      /^(path|rect|circle|ellipse|line|polyline|polygon)$/.test(el.localName),
+    properties,
     rect: designRect(el),
     geometry: elementGeometry(el),
     scale: renderScale(el, designRect(el)),
@@ -152,7 +188,7 @@ export function inspect(selector: unknown): ElementInfo | null {
     ],
     borderStyle: cs[`border${drawn}Style`],
     borderColor: cs[`border${drawn}Color`],
-    borderRadius: px(cs.borderTopLeftRadius),
+    borderRadius: /^[-\d.]+px$/.test(cs.borderTopLeftRadius) ? px(cs.borderTopLeftRadius) : null,
     vector: vectorInfo(el),
     color: textValues.color!,
     fontSize: px(textValues.fontSize!),
@@ -175,7 +211,8 @@ export function rootFill(): FrameFill {
   const body = document.body
   const el = body && !(painted(html) && (!painted(body) || !coversFrame(body))) ? body : html
   const cs = getComputedStyle(el)
-  const inline: Record<string, string> = {}
+  const paint = describeElement(el as HTMLElement)
+  const inline = paint.inline
   const color = el.style.getPropertyValue('background-color')
   const image = el.style.getPropertyValue('background-image')
   if (image) inline['background-image'] = image
@@ -191,6 +228,39 @@ export function rootFill(): FrameFill {
     image: imageFill(el, cs),
     inline,
     locked: isLocked(el),
+    paint,
+    layout: body && !isLocked(body) ? (el === body ? paint : describeElement(body)) : null,
+  }
+}
+
+/** Probe the body's intrinsic layout and any placed children, then restore the
+ * authored box before the outer frame takes the new viewport size. */
+export function fitContentSize(axis: 'width' | 'height'): number | null {
+  const body = document.body
+  if (!body || isLocked(body) || !body.childElementCount) return null
+  const before = body.getAttribute('style')
+  const horizontal = axis === 'width'
+  holdStill()
+  try {
+    body.style.setProperty(axis, 'max-content', 'important')
+    body.style.setProperty(`min-${axis}`, '0', 'important')
+    body.style.setProperty(`max-${axis}`, 'none', 'important')
+    const bounds = designRect(body)
+    const cs = getComputedStyle(body)
+    const padding = parseFloat(horizontal ? cs.paddingRight : cs.paddingBottom) || 0
+    const margin = parseFloat(horizontal ? cs.marginRight : cs.marginBottom) || 0
+    const start = horizontal ? bounds.x : bounds.y
+    const end = Math.max(start, 0) + bounds[axis]
+    const childEdges = Array.from(body.children).flatMap((child) => {
+      if (getComputedStyle(child).display === 'none') return []
+      const rect = designRect(child)
+      return [(horizontal ? rect.x : rect.y) + rect[axis] + padding]
+    })
+    return Math.ceil(Math.max(end, ...childEdges) + Math.max(0, margin)) || null
+  } finally {
+    if (before === null) body.removeAttribute('style')
+    else body.setAttribute('style', before)
+    releaseStill()
   }
 }
 

@@ -49,7 +49,7 @@ export interface TextStyleSummary {
   mixed: Partial<Record<TextStyleKey, boolean>>
 }
 
-type TextStyleKey = 'fontFamily' | 'fontSize' | 'fontWeight' | 'color'
+type TextStyleKey = 'fontFamily' | 'fontSize' | 'fontWeight' | 'color' | 'lineHeight' | 'letterSpacing'
 
 const textProps: readonly string[] = TEXT_STYLE_PROPERTIES
 const layerTextProps: readonly string[] = LAYER_TEXT_PROPERTIES
@@ -145,7 +145,7 @@ export function isTextBlock(el: Element): boolean {
    property whose runs disagree (Figma's "Mixed"). */
 export function textStyleSummary(el: Element): TextStyleSummary {
   const nodes = textNodesIn(el, selectedTextRange(el))
-  const keys: TextStyleKey[] = ['fontFamily', 'fontSize', 'fontWeight', 'color']
+  const keys: TextStyleKey[] = ['fontFamily', 'fontSize', 'fontWeight', 'color', 'lineHeight', 'letterSpacing']
   const mixed: TextStyleSummary['mixed'] = {}
   let values: TextStyleSummary['values'] = null
   nodes.forEach((node) => {

@@ -73,7 +73,7 @@ import {
   svgMarkupOf,
 } from '../lib/frameClipboard'
 import { clearHistory } from '../lib/history'
-import { deleteSelection, nudgeSelection } from '../lib/layerEdits'
+import { deleteSelection, nudgeSelection, standaloneSelector } from '../lib/layerEdits'
 import { libraryResumeWaits } from '../lib/libraryResume'
 import { copyPicked, hasElementClip, pasteLayer } from '../lib/elementClipboard'
 import { isCanvasClipboard, writeCanvasClipboard } from '../lib/canvasClipboard'
@@ -239,6 +239,7 @@ export function CanvasPage({
   const connected = useStore((s) => s.connected)
   const presences = useStore((s) => s.presences)
   const selectedId = useStore((s) => s.selectedId)
+  const selectedIds = useStore((s) => s.selectedIds)
   const select = useStore((s) => s.select)
   /* a view or comment share link: the canvas opens read-only — no imports,
      no property panels, no edit shortcuts. The server refuses those writes
@@ -791,12 +792,26 @@ export function CanvasPage({
      who closed it keeps it closed across picks (`propertiesClosed`) */
   const selectedElement = useStore((s) => s.selectedElement)
   const elementPanelOpen = useStore((s) => s.elementPanelOpen)
+  const propertiesClosed = useStore((s) => s.propertiesClosed)
   const elementPicked = !!selectedFrame && selectedElement?.frameId === selectedFrame.id
-  const panelElement = elementPanelOpen && elementPicked ? selectedElement : null
+  const canvasPicks = useMemo(() => {
+    if (!canvas || selectedIds.length < 2) return undefined
+    const picks = selectedIds.flatMap((id) => {
+      const frame = canvas.frames.find((candidate) => candidate.id === id)
+      const selector = frame && standaloneSelector(frame)
+      return frame && selector ? [{ frame, selector }] : []
+    })
+    const primary = picks.at(-1)
+    const innerPick =
+      selectedElement &&
+      (selectedElement.frameId !== primary?.frame.id || selectedElement.selector !== primary.selector)
+    return !innerPick && picks.length === selectedIds.length ? picks : undefined
+  }, [canvas, selectedElement, selectedIds])
+  const panelElement =
+    canvasPicks && !propertiesClosed ? canvasPicks.at(-1) : elementPanelOpen && elementPicked ? selectedElement : null
   /* with nothing selected the slot is the page's own settings, once opened
      from the rail, until closed */
   const pagePanelOpen = useStore((s) => s.pagePanelOpen)
-  const propertiesClosed = useStore((s) => s.propertiesClosed)
   const personalDesktop = personal && !isMobile
   const frameTool = useStore((s) => s.tool === 'frame')
   const presetsShown = personal && editorReady && frameTool
@@ -833,7 +848,7 @@ export function CanvasPage({
     const s = useStore.getState()
     if (!selectedFrame) s.setPagePanelOpen(!s.pagePanelOpen)
     else if (propertiesShown && !isMobile) s.closeProperties()
-    else if (elementPicked) s.openElementPanel()
+    else if (elementPicked || canvasPicks) s.openElementPanel()
     else s.openInspector()
   }
 
@@ -1249,6 +1264,7 @@ export function CanvasPage({
                    another, swaps the values in place instead of remounting */
                 frame={selectedFrame}
                 selector={panelElement.selector}
+                canvasPicks={canvasPicks}
                 surface={panelSurface}
                 style={{ right: chrome.properties }}
                 className={personalDesktop ? 'personal-properties' : undefined}
@@ -1282,7 +1298,7 @@ export function CanvasPage({
                 docked={docked}
                 inspectorOpen={propertiesShown}
                 inspectorAvailable={!readOnly}
-                inspectTarget={selectedFrame ? (elementPicked ? 'element' : 'frame') : 'page'}
+                inspectTarget={selectedFrame ? (elementPicked || canvasPicks ? 'element' : 'frame') : 'page'}
                 onToggleInspector={toggleInspector}
                 guest={guest}
               />
@@ -1458,7 +1474,12 @@ export function CanvasPage({
               </SheetTitle>
               {selectedFrame ? (
                 personal && panelElement ? (
-                  <ElementPanel frame={selectedFrame} selector={panelElement.selector} surface="inline" />
+                  <ElementPanel
+                    frame={selectedFrame}
+                    selector={panelElement.selector}
+                    canvasPicks={canvasPicks}
+                    surface="inline"
+                  />
                 ) : (
                   <Inspector frame={selectedFrame} surface="inline" />
                 )

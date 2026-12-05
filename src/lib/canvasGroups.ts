@@ -14,6 +14,7 @@ import { buildLayerTree, elementHtml, placeElement, setElementsHidden, type Laye
 import { isStackLocked, standaloneDocument, standaloneSelector } from './layerEdits'
 import { carriedCss, newScope, renameInCss, scopeMarkup, withCarriedCss } from './styleCarry'
 import { DOOP_ATTR } from '../../shared/doopAttrs'
+import { inspectElement } from './frameBridge'
 
 const GROUP = 'group'
 const COMPONENT_MAIN = `[${DOOP_ATTR.component}]`
@@ -111,7 +112,11 @@ export function groupableCanvasShapes(frames: Frame[]): Frame[] | null {
  *  others' frames go, one undo step. Refused, with a word, when a shape
  *  that would lose its frame carries comments or a component's main (they
  *  belong to that frame), or is placed in a way a group cannot keep. */
-export function groupCanvasShapes(shapes: Frame[], name: string): boolean {
+export function groupCanvasShapes(
+  shapes: Frame[],
+  name: string,
+  flow?: { direction: 'row' | 'column'; gap: number },
+): boolean {
   const host = shapes.at(-1)
   const others = shapes.slice(0, -1)
   if (!host || !others.length) return false
@@ -135,12 +140,15 @@ export function groupCanvasShapes(shapes: Frame[], name: string): boolean {
   const group = document.createElement('div')
   group.setAttribute(DOOP_ATTR.drawing, GROUP)
   group.setAttribute('data-name', name)
+  if (flow)
+    group.style.cssText = `display:flex;flex-direction:${flow.direction};gap:${flow.gap}px;align-items:flex-start`
   let html = standaloneDocument(group.outerHTML, { measured: false })
   const groupPath = buildLayerTree(html)[0]?.selector
   if (!groupPath) return false
   const scopes = new Map<string, string>()
-  /* front to back: each goes in first, so the stack ends back to front */
-  for (const shape of [...shapes].reverse()) {
+  const ordered = flow ? [...shapes].sort((a, b) => (flow.direction === 'row' ? a.x - b.x : a.y - b.y)) : shapes
+  /* Each goes in first, inverting the document order. */
+  for (const shape of [...ordered].reverse()) {
     const found = shapeOf(shape)
     const scope = newScope()
     const el = found && elementOf(scopeMarkup(found.html, scope))
@@ -156,6 +164,14 @@ export function groupCanvasShapes(shapes: Frame[], name: string): boolean {
     el.style.setProperty('top', pct(shape.y - box.y + at.y, box.height))
     el.style.setProperty('width', pct(at.width, box.width))
     el.style.setProperty('height', pct(at.height, box.height))
+    if (flow) {
+      el.style.setProperty('position', 'relative')
+      el.style.setProperty('inset', 'auto')
+      el.style.setProperty('flex-shrink', '0')
+      const axis = flow.direction === 'row' ? 'top' : 'left'
+      const crossOffset = axis === 'top' ? shape.y - box.y + at.y : shape.x - box.x + at.x
+      el.style.setProperty(`margin-${axis}`, `${crossOffset}px`)
+    }
     /* the Layers row showed the frame's name: the layer keeps it */
     if (shape.name !== found.node.label) el.setAttribute(DOOP_ATTR.name, shape.name)
     const moved = placeElement(html, { selector: groupPath, place: 'inside' }, el.outerHTML)
@@ -171,7 +187,7 @@ export function groupCanvasShapes(shapes: Frame[], name: string): boolean {
   }
   /* a hidden shape stays hidden, as a layer of the group */
   const children = buildLayerTree(html)[0]?.children ?? []
-  const hidden = shapes.flatMap((f, i) => (f.hidden && children[i] ? [children[i].selector] : []))
+  const hidden = ordered.flatMap((f, i) => (f.hidden && children[i] ? [children[i].selector] : []))
   if (hidden.length) html = setElementsHidden(html, hidden, true) ?? html
   const patch: ShellPatch = {
     html,
@@ -426,7 +442,7 @@ export function selectedCanvasGroup(): Frame | null {
  *  where it shows, the group's frame keeping the frontmost one; one undo
  *  step. Refused, with a word, when a layer would take comments or a
  *  component's main away from the frame, or is placed in a way that cannot
- *  be read off its styles (a layer moved by hand inside a flex group). */
+ *  be read from its styles or its rendered layout. */
 export function ungroupCanvasGroup(host: Frame): Promise<boolean> {
   /* tracked whole, so an undo pressed meanwhile waits for the step and
      undoes it, not the one before */
@@ -462,8 +478,12 @@ async function splitGroup(host: Frame): Promise<boolean> {
   }
   /* a hidden group, or a group in a hidden frame, splits into hidden shapes */
   const groupHidden = host.hidden || !!wrapper?.hasAttribute(DOOP_ATTR.hidden)
+  const rendered =
+    wrapper instanceof HTMLElement && wrapper.style.display.includes('flex')
+      ? await Promise.all(layers.map((layer) => inspectElement(host.id, layer.selector)))
+      : []
   const parts: { node: LayerNode; markup: string; box: Box; name: string; hidden: boolean; scope: string }[] = []
-  for (const node of layers) {
+  for (const [index, node] of layers.entries()) {
     const markup = elementHtml(host.html, node.selector)
     const live = doc.querySelector(node.selector)
     if (markup === null || !live) return false
@@ -480,7 +500,7 @@ async function splitGroup(host: Frame): Promise<boolean> {
     }
     const scope = newScope()
     const el = elementOf(scopeMarkup(markup, scope))
-    const at = el && boxIn(el, host)
+    const at = el && (boxIn(el, host) ?? (!transformed(el) ? rendered[index]?.rect : null))
     if (!el || !at) {
       notice(`“${node.label}” is placed in a way that can’t be ungrouped on the canvas yet`)
       return false

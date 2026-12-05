@@ -186,11 +186,11 @@ function hasRangeIn(el: Element): boolean {
 export let editsSent = 0
 
 /** the document goes to the editor's save path; discrete marks one undo step */
-export function postEdited(discrete?: boolean): void {
+export function postEdited(discrete?: boolean, batch?: string): void {
   if (compositionStartHtml !== null) return
   if (runtimePort) {
     editsSent++
-    sendToEditor({ event: 'edited', html: serialize(), discrete: discrete === true, edit: editsSent })
+    sendToEditor({ event: 'edited', html: serialize(), discrete: discrete === true, edit: editsSent, batch })
   }
   /* typing can move/grow the element — keep the parent's toolbar anchored */
   if (editing && activeEl) postActive()

@@ -2,6 +2,7 @@ import { useId, useState } from 'react'
 import type { ElementInfo, StylePatch } from '../lib/frameBridge'
 import { commonValue } from '../lib/cssValues'
 import { flexAlignmentAt, flexAxes } from '../lib/flexLayout'
+import { cssInput } from '../lib/objectProperties'
 import { cn } from '../lib/utils'
 import { useT, type PlainMessageKey } from '../lib/i18n'
 import { Button } from './ui/button'
@@ -10,15 +11,13 @@ import { Pressable } from './ui/pressable'
 import {
   ArrowDownIcon,
   ArrowRightIcon,
-  ColumnGapIcon,
   FlipHorizontal2Icon,
   HorizontalPaddingIcon,
-  RowGapIcon,
   SquareDashedIcon,
   VerticalPaddingIcon,
   WrapTextIcon,
 } from './ui/icons'
-import { NumberField, PropertyRow, PropertySection, SelectField } from './ui/property-field'
+import { LengthField, NumberField, PropertyRow, PropertySection, SelectField } from './ui/property-field'
 import { Segmented, SegmentedItem } from './ui/segmented'
 
 const control = 'h-[26px] min-h-0 rounded-row bg-sub p-0 text-ink-soft'
@@ -57,6 +56,12 @@ export function PaddingControls({
   const [top, right, bottom, left] = [0, 1, 2, 3].map((index) =>
     commonValue(selection, (el) => el.padding[index] ?? null),
   )
+  function set(sides: string[], draft: string) {
+    const value = cssInput('padding-top', draft)
+    if (value === undefined) return false
+    apply(Object.fromEntries(sides.map((side) => [`padding-${side}`, value])))
+    return true
+  }
   return (
     <div className="mt-2">
       <div className="mb-1 flex items-center justify-between">
@@ -85,6 +90,7 @@ export function PaddingControls({
               placeholder={t('inspector.mixed')}
               unit="px"
               onCommit={(value) => apply({ [`padding-${side}`]: `${Math.max(0, value)}px` })}
+              onTextCommit={(draft) => set([side], draft)}
             />
           ))
         ) : (
@@ -98,6 +104,7 @@ export function PaddingControls({
               onCommit={(value) =>
                 apply({ 'padding-top': `${Math.max(0, value)}px`, 'padding-bottom': `${Math.max(0, value)}px` })
               }
+              onTextCommit={(draft) => set(['top', 'bottom'], draft)}
             />
             <NumberField
               label={t('inspector.horizontalPadding')}
@@ -108,6 +115,7 @@ export function PaddingControls({
               onCommit={(value) =>
                 apply({ 'padding-left': `${Math.max(0, value)}px`, 'padding-right': `${Math.max(0, value)}px` })
               }
+              onTextCommit={(draft) => set(['left', 'right'], draft)}
             />
           </>
         )}
@@ -131,8 +139,19 @@ export function FlexLayoutControls({
   const wrapping = common((el) => el.flexWrap !== 'nowrap')
   const distributed = common((el) => el.justifyContent.startsWith('space-'))
   const mode = common((el) => (el.justifyContent.startsWith('space-') ? el.justifyContent : 'fixed'))
-  const gap = common((el) => (el.flexDirection.startsWith('column') ? el.rowGap : el.columnGap) ?? 0)
-  const crossGap = common((el) => (el.flexDirection.startsWith('column') ? el.columnGap : el.rowGap) ?? 0)
+  const readGap = (el: ElementInfo, axis: 'gap' | 'crossGap') => {
+    const property = flexAxes(el)[axis]
+    const value = el.inline[property] || el.properties[property]
+    return !value || value === 'normal' ? '0px' : value
+  }
+  const gap = common((el) => readGap(el, 'gap'))
+  const crossGap = common((el) => readGap(el, 'crossGap'))
+  function changeGap(axis: 'gap' | 'crossGap', draft: string) {
+    const value = cssInput('row-gap', draft)
+    if (value === undefined) return false
+    apply((el) => ({ [flexAxes(el)[axis]]: value }))
+    return true
+  }
   const align = common((el) => (el.alignItems === 'normal' ? 'stretch' : el.alignItems))
   const crossOptions = crossAlignments.map(({ value, label }) => ({ value, label: t(label) }))
   const keptKey = spacing.find(([value]) => value === mode)?.[1]
@@ -279,13 +298,11 @@ export function FlexLayoutControls({
                   {value !== 'fixed' && t(label)}
                 </label>
                 {value === 'fixed' && (
-                  <NumberField
+                  <LengthField
                     label={t('inspector.gap')}
-                    prefix={column ? <RowGapIcon size="rail" /> : <ColumnGapIcon size="rail" />}
                     value={gap}
                     placeholder={t('inspector.mixed')}
-                    unit="px"
-                    onCommit={(value) => apply((el) => ({ [flexAxes(el).gap]: `${Math.max(0, value)}px` }))}
+                    onCommit={(draft) => changeGap('gap', draft)}
                   />
                 )}
               </div>
@@ -295,13 +312,11 @@ export function FlexLayoutControls({
       </div>
       {wrapping && (
         <PropertyRow label={t('inspector.lineGap')}>
-          <NumberField
+          <LengthField
             label={t('inspector.lineGap')}
-            prefix={column ? <ColumnGapIcon size="rail" /> : <RowGapIcon size="rail" />}
             value={crossGap}
             placeholder={t('inspector.mixed')}
-            unit="px"
-            onCommit={(value) => apply((el) => ({ [flexAxes(el).crossGap]: `${Math.max(0, value)}px` }))}
+            onCommit={(draft) => changeGap('crossGap', draft)}
           />
         </PropertyRow>
       )}

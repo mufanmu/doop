@@ -13,6 +13,7 @@ import { createPortal, flushSync } from 'react-dom'
 import type { ElementComment, Frame } from '../../shared/types'
 import { canEditOpenCanvas, pickedSelectors, useStore } from '../lib/store'
 import { isCanvasElement } from '../lib/drawing'
+import { artboardCorners } from '../lib/objectProperties'
 import { isLayerLocked, standaloneSelector } from '../lib/layerEdits'
 import { documentRect } from '../lib/frameBleed'
 import { drawingDropFrame, moveDrawing } from '../lib/drawingMove'
@@ -42,7 +43,7 @@ import { getIdentity } from '../lib/identity'
 import { FRAME_BOOTSTRAP } from '../lib/frameRuntime'
 import { MOD_KEY, replayWithKeys, snapBypassHeld, swallowAltKeyupOnce } from '../lib/keys'
 import { FRAME_DOCUMENTS_TAKE_ZOOM_AS_DENSITY, counterZoom } from '../lib/layoutZoom'
-import { recordCreates, recordUpdate, recordUpdates, trackSave } from '../lib/history'
+import { recordCreates, recordFrameStyle, recordUpdate, recordUpdates, trackSave } from '../lib/history'
 import {
   imageBoxStyle,
   imageHtml,
@@ -1199,7 +1200,7 @@ export const FrameView = memo(function FrameView({
   /* Private to the bootstrap runtime, established before the first design renders. */
   const runtimePort = useRef<MessagePort | null>(null)
   /* saves a document the runtime serialized after an edit (set below) */
-  const saveEditedRef = useRef<(html: string, discrete: boolean, edit: number | null) => void>(() => {})
+  const saveEditedRef = useRef<(html: string, discrete: boolean, edit: number | null, batch?: string) => void>(() => {})
   /* the saved source of the runtime's last edit when the save changed it (a
      hosted font's link added), and which edit it was built from: sent back
      in, the runtime takes it only if it has made no edit since */
@@ -1232,7 +1233,12 @@ export const FrameView = memo(function FrameView({
          the iframe to be focused. */
       if (relay?.event === 'edited') {
         if (typeof relay.html === 'string')
-          saveEditedRef.current(relay.html, relay.discrete === true, typeof relay.edit === 'number' ? relay.edit : null)
+          saveEditedRef.current(
+            relay.html,
+            relay.discrete === true,
+            typeof relay.edit === 'number' ? relay.edit : null,
+            relay.batch,
+          )
         return
       }
       if (relay?.event === 'settled') {
@@ -1783,6 +1789,10 @@ export const FrameView = memo(function FrameView({
      dresses the shape in a second outline and grips of its own, which would
      size it inside a shell that stays put */
   const shellSel = useMemo(() => standaloneSelector(frame), [frame])
+  const surfaceCorners = useMemo(
+    () => (isCanvasElement(frame.html) ? undefined : artboardCorners(frame.html)),
+    [frame.html],
+  )
   const shellPicked = !!wantedSel && wantedSel === shellSel
   /* the shape's own layer lock holds the shell's grips too: a resize of the
      shell is a resize of the locked shape */
@@ -2141,7 +2151,7 @@ export const FrameView = memo(function FrameView({
 
   /* serialized edits stream out of the iframe; save through the human path */
   useEffect(() => {
-    function saveEdited(serialized: string, discrete: boolean, edit: number | null) {
+    function saveEdited(serialized: string, discrete: boolean, edit: number | null, batch?: string) {
       if (ephemeralFrames.has(frame.id)) return
       /* the runtime's document carries what was composed into it (component stylesheets,
          token values): the store, the undo history and the server get its source */
@@ -2164,7 +2174,7 @@ export const FrameView = memo(function FrameView({
       const before = useStore.getState().canvas?.frames.find((f) => f.id === frame.id)?.html
       useStore.getState().patchFrameLocal(frame.id, { html })
       trackSave(api.updateFrame(frame.id, { html }).catch(console.error))
-      if (before !== undefined) recordUpdate(frame.id, { html: before }, { html }, discrete)
+      if (before !== undefined) recordFrameStyle(frame.id, before, html, discrete, batch)
     }
     saveEditedRef.current = saveEdited
     return onFrameMessage(
@@ -2522,6 +2532,7 @@ export const FrameView = memo(function FrameView({
               outlineWidth: 'calc(2px / var(--zoom, 1))',
               outlineOffset: 'calc(-1px / var(--zoom, 1))',
               cursor: surfaceCursor,
+              ...surfaceCorners,
               /* only while selected, when the wrapper gives up its place: inside
                  an unselected frame's own stacking context a z-index here would
                  cover the frame's pins and hover outlines */

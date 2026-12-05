@@ -75,11 +75,11 @@ export function styleSavePending(): boolean {
 }
 
 /** a style save still waiting goes now: before an undo, or another action */
-export function flushStyleSave(): void {
+export function flushStyleSave(discrete = false): void {
   if (!styleTimer) return
   clearTimeout(styleTimer)
   styleTimer = null
-  postEdited()
+  postEdited(discrete)
 }
 
 /* the longhands a declaration sets: a rule may mark only one side of a
@@ -308,7 +308,7 @@ export function beginStyleEdit(selector: unknown, followers: unknown): boolean {
   return true
 }
 
-export function endStyleEdit(selector: unknown, cancel: boolean): boolean {
+export function endStyleEdit(selector: unknown, cancel: boolean, batch?: string): boolean {
   if (!styleEdit || styleEdit.selector !== selector) return false
   const edits = activeStyleEdits()
   // A picked SVG and its picked child can both paint the same shape.
@@ -321,7 +321,7 @@ export function endStyleEdit(selector: unknown, cancel: boolean): boolean {
     for (const edit of edits) {
       if (finishStyleEdit(edit, styleTarget(edit.selector), cancel)) changed = true
     }
-    if (changed) postEdited(true)
+    if (changed) postEdited(true, batch)
     return true
   } finally {
     releaseStill()
