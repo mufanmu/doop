@@ -1,5 +1,4 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Scan } from 'lucide-react'
 import { pickedSelectors, roleOf, toolAllowed, useStore, type Viewport } from '../lib/store'
 import { PERSONAL_PAGE_DEFAULT, usePaper } from '../lib/paper'
 import { isPersonalLocal } from '../lib/personalLocal'
@@ -50,6 +49,10 @@ import { ZoomControls } from './ZoomControls'
 import { Tooltip } from './ui/tooltip'
 import { Pressable } from './ui/pressable'
 import {
+  AddCommentIcon,
+  CanvasFrameIcon,
+  CanvasNibIcon,
+  CanvasPointerIcon,
   BoxIcon,
   CircleIcon,
   CommentIcon,
@@ -59,6 +62,7 @@ import {
   HandIcon,
   PrototypeModeIcon,
   TextIcon,
+  TypeSampleIcon,
   VectorIcon,
   ZoomInIcon,
 } from './ui/icons'
@@ -190,6 +194,14 @@ const TOOL_ICONS: Record<Tool, React.ReactNode> = {
   path: <VectorIcon />,
   text: <TextIcon />,
   frame: <FrameIcon />,
+}
+
+const DESKTOP_TOOL_ICONS: Partial<Record<Tool, React.ReactNode>> = {
+  select: <CanvasPointerIcon />,
+  frame: <CanvasFrameIcon />,
+  path: <CanvasNibIcon />,
+  text: <TypeSampleIcon />,
+  comment: <AddCommentIcon />,
 }
 
 const sendCursor = throttle((x: number, y: number) => sendWs({ type: 'cursor', x, y }), 50)
@@ -1432,9 +1444,7 @@ export function Stage({
               docked && 'md:h-full md:rounded-none md:border-r md:border-line-soft md:shadow-none',
             )}
           >
-            {/* one fill slides between tools; the buttons themselves stay
-                transparent so the pill is the only thing that moves */}
-            <ToolbarHighlight activeKey={tool} />
+            {!personalDesktop && <ToolbarHighlight activeKey={tool} />}
             {(personalDesktop ? PERSONAL_DESKTOP_TOOLS : TOOLS)
               .filter(
                 (entry) =>
@@ -1451,9 +1461,18 @@ export function Stage({
                       aria-pressed={tool === entry.id}
                       data-tool={entry.id}
                       className="relative z-[1] hover:bg-transparent aria-pressed:text-ink"
-                      onClick={() => setTool(entry.id)}
+                      onPointerDown={
+                        personalDesktop
+                          ? (e) => {
+                              if (e.isPrimary && e.button === 0) setTool(entry.id)
+                            }
+                          : undefined
+                      }
+                      onClick={() => {
+                        if (!personalDesktop || useStore.getState().tool !== entry.id) setTool(entry.id)
+                      }}
                     >
-                      {personalDesktop && entry.id === 'frame' ? <Scan /> : TOOL_ICONS[entry.id]}
+                      {(personalDesktop && DESKTOP_TOOL_ICONS[entry.id]) || TOOL_ICONS[entry.id]}
                     </ToolbarButton>
                   </Tooltip>
                 </Fragment>

@@ -42,6 +42,7 @@ import {
   Component as LucideComponent,
   Diamond,
   Calendar,
+  CaseSensitive,
   BookOpen,
   Brain,
   Building2,
@@ -87,6 +88,7 @@ import {
   Minus,
   MousePointer2,
   MessageCircle,
+  MessageCirclePlus,
   MessageSquare,
   Monitor,
   Moon,
@@ -309,8 +311,27 @@ export const PageIcon = icon(File)
 export const PdfIcon = icon(FileText)
 export const BoxIcon = icon(Square)
 export const TextIcon = icon(Type)
+export const TypeSampleIcon = icon(CaseSensitive)
+export const AddCommentIcon = icon(MessageCirclePlus)
 export const ImageIcon = icon(Image)
 export const VectorIcon = icon(PenTool)
+/* Desktop tool outlines sized for the canvas column's one-pixel stroke. */
+export const CanvasPointerIcon = icon((props) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinejoin="round" {...props}>
+    <path d="M6.5 4v16.5l4.55-4.8 7.1-.2Z" />
+  </svg>
+))
+export const CanvasFrameIcon = icon((props) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" {...props}>
+    <path d="M4.5 9.5v-5h5m5 0h5v5m0 5v5h-5m-5 0h-5v-5" />
+  </svg>
+))
+export const CanvasNibIcon = icon((props) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinejoin="round" {...props}>
+    <path d="m5 2.5 13 8.25 1.25 6.15L13 20.55l-6.9-5.85L5 2.5Zm0 0 6.4 10.1m1.6 7.95 1.4 1.6 6.6-4.1-1.75-1.15" />
+    <circle cx="12.25" cy="14.1" r="1.5" />
+  </svg>
+))
 export const PlayIcon = icon(Play)
 export const ArrowUpIcon = icon(ArrowUp)
 export const ArrowLeftIcon = icon(ArrowLeft)

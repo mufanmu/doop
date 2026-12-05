@@ -3,8 +3,6 @@ export const personal = {
   files: '本地文件',
   searchFiles: '搜索文件',
   noMatchingFiles: '没有找到符合条件的文件。',
-  showProperties: '显示属性',
-  hideProperties: '隐藏属性',
   commentHistory: '历史评论',
   variables: '变量',
   framePresets: '画板预设',

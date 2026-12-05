@@ -41,6 +41,8 @@ export interface PanelResize {
   width: number
   min: number
   max: number
+  /** Distance another panel covers past this edge. The idle grip stays within reach. */
+  coveredEdge?: number
   onResize: (width: number) => void
 }
 
@@ -76,6 +78,7 @@ function Panel({
     setDragging(false)
   }
   const resizing = surface !== 'inline' ? resize : undefined
+  const gripInset = dragging ? 0 : (resizing?.coveredEdge ?? 0)
   const setWidth = (width: number) => {
     if (resizing) resizing.onResize(Math.round(Math.max(resizing.min, Math.min(resizing.max, width))))
   }
@@ -92,12 +95,14 @@ function Panel({
       {resizing && (
         <div
           role="separator"
+          data-covered-edge={gripInset > 0 || undefined}
           tabIndex={0}
           aria-label={resizing.label}
           aria-orientation="vertical"
           aria-valuemin={resizing.min}
           aria-valuemax={resizing.max}
           aria-valuenow={resizing.width}
+          style={gripInset ? { [resizing.edge]: gripInset } : undefined}
           className={cn(
             'absolute inset-y-2 z-10 w-1.5 touch-none cursor-col-resize rounded-full focus-visible:bg-ink/20 focus-visible:outline-none',
             resizing.edge === 'right' ? 'right-0' : 'left-0',
