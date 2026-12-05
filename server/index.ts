@@ -32,7 +32,7 @@ import { activeComponents, wireComponent, withWireComponents } from '../shared/c
 import type { ComponentDef } from '../shared/components.ts'
 import { PRO_UPLOAD_BYTES } from '../shared/billing.ts'
 import { SIGN_IN_PATH } from '../shared/signInPath.ts'
-import { canvasPages, framePageId, openingPageId, pageFrames, samePages } from '../shared/pages.ts'
+import { canvasPages, framePageId, MAX_PAGE_NAME, openingPageId, pageFrames, samePages } from '../shared/pages.ts'
 import { normalizePageBackground } from '../shared/pageBackground.ts'
 import { MAX_STACK_WRITES, type StackWrite } from '../shared/frameStack.ts'
 import { normalizeRotation } from '../shared/frameRotation.ts'
@@ -108,7 +108,8 @@ import { resealSecrets } from './secretBackfill.ts'
 import { encryptionConfigured } from './secretBox.ts'
 import * as authSchema from './db/auth-schema.ts'
 import * as persist from './db/persist.ts'
-import { handleMcpRequest } from './mcp.ts'
+import { closePersonalMcpSessions, handleMcpRequest } from './mcp.ts'
+import { activeMcpWork, wireMcpWork } from './mcpWork.ts'
 import { mountAgentApi } from './agentApi.ts'
 import { createImportedWebpageFrame } from './webpageImport.ts'
 import { refundUnlessDone } from './chargedWork.ts'
@@ -194,9 +195,20 @@ import {
 import { canvasAppBanner } from '../shared/iosApp.ts'
 import { COMPOSES_HEADER } from '../shared/frameCompose.ts'
 import { rateLimiter } from './rateLimit.ts'
+import {
+  initPersonalOwner,
+  personalCanvasVisible,
+  personalHost,
+  personalLocal,
+  personalOwner,
+  personalRecoveryNeeded,
+  personalRouteUnavailable,
+  permitsPersonalRequest,
+  validatePersonalConfig,
+} from './localPersonal.ts'
 
 const PORT = env.PORT
-const HOST = env.HOST
+const HOST = personalLocal ? personalHost : env.HOST
 
 /* Identifies the client bundle this process serves. Hashing dist/index.html
    works because Vite writes hashed asset names into it — any frontend change
@@ -214,14 +226,21 @@ const BUILD_ID = (() => {
 })()
 
 /* boot: connect the DB, hydrate memory, import pre-DB store.json once */
+validatePersonalConfig()
 await initDb()
 await backgrounds.initBackgrounds()
-initAuth()
-await syncAdmins() // ADMIN_EMAILS -> user.role, for accounts that already exist
+if (!personalLocal) {
+  initAuth()
+  await syncAdmins() // ADMIN_EMAILS -> user.role, for accounts that already exist
+}
 await hydrateCustomAgents() // before the logs: an interrupted claim is told apart by its agent's name
 await hydrateSkills()
 let data = await persist.hydrate()
 if (data.canvases.length === 0 && (await persist.importLegacyJson())) {
+  data = await persist.hydrate()
+}
+if (personalLocal) {
+  await initPersonalOwner()
   data = await persist.hydrate()
 }
 store.init(data.canvases)
@@ -230,14 +249,14 @@ await hydrateInstanceSettings() // the sign-in policy, read on every signup
 await webhooks.hydrateWebhooks()
 await hydrateFonts() // before the first request: frame writes add the faces they use
 await hydrateLibraries() // and the workspace library components they name
-billing.reportBillingConfig()
+if (!personalLocal) billing.reportBillingConfig()
 actions.hydrateLogs(data)
-seed()
+if (!personalLocal) seed()
 
 /* Never-attempted queued cards get their first pickup after boot. Hydration
    marks interrupted claimed cards as failed, so they are excluded until a
    human explicitly retries them. */
-{
+if (!personalLocal) {
   const pending = [...data.tasks.entries()]
     .filter(([, list]) => list.some((t) => t.queuedBy && !t.agentName && !t.endedAt && !actions.isOutsideCard(t)))
     .map(([canvasId]) => canvasId)
@@ -261,7 +280,7 @@ reconcileAssetRefs()
   .then((n) => n && console.log(`[assets] reconciled ${n} asset ref(s)`))
   .catch((e) => console.error('[assets] reconcile failed', e))
 /* image descriptions for agents: recover the backlog and listen for new assets. */
-void imageDescriptions.startImageDescriptions(broadcast)
+if (!personalLocal) void imageDescriptions.startImageDescriptions(broadcast)
 
 /* One stray rejection must never take down the multiplayer server: Node's
    default is to exit, which turned a single aborted analytics upload into
@@ -376,6 +395,8 @@ interface Conn {
    sees the frames; the rest is for people with an account. */
 const GUEST_HIDDEN: ReadonlySet<ServerMessage['type']> = new Set([
   'task',
+  'mcp:working',
+  'mcp:finished',
   'feedback',
   'comment',
   'activity',
@@ -469,6 +490,7 @@ function broadcast(canvasId: string, msg: ServerMessage, excludeClientId?: strin
   if (msg.type === 'component') restyleForLegacy(canvasId, { componentId: msg.id }, msg.actor)
   if (msg.type === 'frame:deleted') for (const c of room(canvasId)) c.sent.delete(msg.frameId)
 }
+wireMcpWork(broadcast)
 
 /** A frame's composed document for connections that cannot compose. Mid-stream or
  *  mid-playback the document is a prefix: nothing goes into a half-written top. */
@@ -681,9 +703,11 @@ persist.restFramesThrough((canvasId) => {
   return storesCompactly(canvas) ? (canvas?.components ?? []) : undefined
 })
 /* after the room has been told: email for the people who were not in it */
-onCanvasEvent(commentNotifications.onCanvasEvent)
-onCanvasEvent(webhooks.onCanvasEvent)
-onCanvasEvent(imageDescriptions.onCanvasEvent)
+if (!personalLocal) {
+  onCanvasEvent(commentNotifications.onCanvasEvent)
+  onCanvasEvent(webhooks.onCanvasEvent)
+  onCanvasEvent(imageDescriptions.onCanvasEvent)
+}
 
 /* ------------------------------------------------- http api */
 
@@ -691,9 +715,23 @@ const app = express()
 
 /* Railway/Fly terminate TLS in front of us; trust the proxy so req.protocol
    and secure cookies see https, and OAuth metadata echoes the right origin */
-app.set('trust proxy', 1)
+if (!personalLocal) app.set('trust proxy', 1)
 /* Express 5 defaults to the simple query parser; keep Express 4's (qs: `a[b]=1` is an object) */
 app.set('query parser', 'extended')
+
+if (personalLocal) {
+  app.use((req, res, next) => {
+    if (!permitsPersonalRequest(req, req.path)) return res.status(403).json({ error: 'loopback origin required' })
+    if (personalRouteUnavailable(req.method, req.path)) {
+      /* The SPA owns these navigation paths; integration APIs are disabled. */
+      if (req.method === 'GET' && req.accepts('html') && !req.path.startsWith('/api/')) {
+        if (req.path.startsWith('/editor/') || req.path.startsWith('/cli/')) return res.redirect('/')
+      }
+      return res.status(404).json({ error: 'not available in the personal workspace' })
+    }
+    next()
+  })
+}
 
 /* a server shutting down takes no new request, not even a health check: a request on a
    connection kept alive is refused and the connection closed, so the client's retry reaches
@@ -857,7 +895,8 @@ app.get('/i/:id.:ext', async (req, res) => {
   /* metadata only: a cached image needs no html, and a render reads the
      one frame's html when it starts (store.renderableFrame) */
   const frame = store.getFrame(id)
-  if (!frame) return res.status(404).end()
+  if (!frame || (personalLocal && !personalCanvasVisible(store.getCanvas(frame.canvasId)?.ownerId)))
+    return res.status(404).end()
 
   /* ?element=<data-doop-id> or ?selector=<css>: one layer, cut from the render */
   const layer = layerRefFromQuery(req.query)
@@ -882,7 +921,7 @@ app.get('/i/:id.:ext', async (req, res) => {
          the Railway proxy many users can share one req.ip). Only called
          when the budget is exhausted, so cached serves stay auth-free. */
       isAuthenticated: async () =>
-        !!(await auth.api.getSession({ headers: fromNodeHeaders(req.headers) }).catch(() => null)),
+        personalLocal || !!(await auth.api.getSession({ headers: fromNodeHeaders(req.headers) }).catch(() => null)),
     })
   } catch (e) {
     if (e instanceof LayerNotFoundError) return res.status(404).json({ error: e.message })
@@ -914,7 +953,7 @@ app.get('/i/:id.:ext', async (req, res) => {
 app.get('/a/:id.:ext', async (req, res) => {
   const { id, ext } = req.params as { id: string; ext: string }
   try {
-    const found = await getAsset(id)
+    const found = await getAsset(id, undefined, personalLocal ? personalOwner().id : undefined)
     if (!found || found.meta.ext !== ext) return res.status(404).end()
     res.set('Content-Type', found.meta.mime)
     res.set('Cache-Control', 'public, max-age=31536000, immutable')
@@ -1053,6 +1092,13 @@ const VIEW_AS_ALLOWED = /^\/api\/auth\/(sign-out|admin\/stop-impersonating)$/
 const UNUSED_AUTH_PATHS =
   /^\/api\/auth\/(token$|admin\/oauth2\/|oauth2\/(?!(authorize|token|register|consent|continue|userinfo|introspect|revoke)$))/
 app.all('/api/auth/{*splat}', async (req, res, next) => {
+  if (personalLocal) {
+    if (req.method === 'GET' && req.path === '/api/auth/get-session') {
+      const user = personalOwner()
+      return res.set('Cache-Control', 'no-store').json({ user, session: { id: user.id, userId: user.id } })
+    }
+    return res.status(404).json({ error: 'not available in the personal workspace' })
+  }
   /* the endpoints of better-auth 1.6's provider, which clients and identity providers still
      call, answered by 1.7's (server/mcpOAuth.ts) */
   try {
@@ -1116,6 +1162,7 @@ app.all('/local-agent/mcp/:id', (req, res, next) => {
    own any more, the dashboard will do. Ahead of the /api session guard:
    a browser arrives here, so a missing session is a redirect, not a 401. */
 app.get(FIRST_CANVAS_PATH, async (req, res) => {
+  if (personalLocal) return res.redirect('/')
   const session = await auth.api.getSession({ headers: fromNodeHeaders(req.headers) }).catch(() => null)
   /* ?connect=1 rides along: the lifecycle emails link here with a static URL
      and the canvas page opens the Connect AI modal on it. Signed out (an
@@ -1164,6 +1211,7 @@ app.get('/api/oidc-config', (req, res) => {
    client asks before its first render, so sign-in already speaks it. */
 app.get('/api/locale-config', (_req, res) => {
   const config: LocaleConfig = { defaultLocale: env.DEFAULT_LOCALE }
+  if (personalLocal) Object.assign(config, { personalLocal: true, recoveryNeeded: personalRecoveryNeeded() })
   res.json(config)
 })
 
@@ -1221,6 +1269,10 @@ declare global {
 app.get('/api/integrations/:provider/callback', relayDesktopCallback)
 app.use('/api/live-activities', logLiveActivityRequests)
 app.use('/api', async (req, res, next) => {
+  if (personalLocal) {
+    req.user = personalOwner()
+    return next()
+  }
   try {
     const session = await auth.api.getSession({ headers: fromNodeHeaders(req.headers) })
     if (!session) return res.status(401).json({ error: 'unauthorized' })
@@ -1393,13 +1445,13 @@ app.get('/api/me', async (req, res) => {
     image: avatarUrl(image),
     admin: isAdmin(req.user),
     /* 'team' while a member of a live paid workspace — the account menu's plan line */
-    plan: workspaces.planFor(id),
+    plan: personalLocal ? 'free' : workspaces.planFor(id),
     /* whether this server sells plans at all: no Upgrade anywhere without it */
-    billing: billing.billingEnabled(),
+    billing: !personalLocal && billing.billingEnabled(),
     /* whether a note from the Feedback button has somewhere to go */
-    feedback: productFeedbackEnabled(),
+    feedback: !personalLocal && productFeedbackEnabled(),
     /* whether the sign-in email can be changed: its links need somewhere to go */
-    emailChange: emailChangeAvailable(),
+    emailChange: !personalLocal && emailChangeAvailable(),
     /* the SPA cannot infer this: impersonation swaps the session cookie
        outright, so everything else on this response describes the person
        being viewed, not the admin doing the viewing */
@@ -1523,6 +1575,7 @@ const ROLE_DENIED: Record<CanvasRole, string> = {
    comment-only visitor may comment but not mention an agent: otherwise the
    agent would make the edits the link withholds. Answers the 403 itself. */
 function refuseAgentMention(req: express.Request, res: express.Response, canvasId: string, text: string): boolean {
+  if (personalLocal) return false
   const canvas = store.getCanvas(canvasId)
   if (!mentionedRole(text, rosterFor(canvas)) || (canvas && canEditCanvas(req.user!.id, canvas))) return false
   res.status(403).json({ error: 'asking an agent to change the canvas needs edit access' })
@@ -1611,7 +1664,7 @@ app.use('/api/automations', automationsRouter)
 app.use('/api/integrations', integrationsRouter)
 app.use('/api/workspaces', workspaces.workspacesRouter)
 app.use('/api/live-activities', liveActivitiesRouter)
-startLiveActivityDelivery()
+if (!personalLocal) startLiveActivityDelivery()
 app.use('/api/billing', billing.billingRouter)
 
 /* free-tier meter for the resident team: {used, limit, connected, byoModel} */
@@ -1698,6 +1751,7 @@ app.post('/api/agent-keys', async (req, res) => {
 app.delete('/api/agent-keys/:id', async (req, res) => {
   if (!(await agentKeys.deleteAgentKey(req.user!.id, req.params.id)))
     return res.status(404).json({ error: 'agent key not found' })
+  if (personalLocal) closePersonalMcpSessions(req.params.id)
   res.json({ ok: true })
 })
 
@@ -1777,8 +1831,11 @@ function requireGrowableWorkspace(req: express.Request, res: express.Response, w
 app.post('/api/canvases', (req, res) => {
   const name = String(req.body?.name || 'Untitled canvas')
   const workspaceId = typeof req.body?.workspaceId === 'string' ? req.body.workspaceId : undefined
+  const firstPageName =
+    typeof req.body?.firstPageName === 'string' ? req.body.firstPageName.trim().slice(0, MAX_PAGE_NAME) : undefined
+  if (personalLocal && workspaceId) return res.status(400).json({ error: 'create a personal canvas' })
   if (workspaceId && !requireGrowableWorkspace(req, res, workspaceId)) return
-  res.json(withWireComponents(store.createCanvas(name, req.user!.id, workspaceId)))
+  res.json(withWireComponents(store.createCanvas(name, req.user!.id, workspaceId, firstPageName)))
 })
 
 app.post('/api/canvases/:id/duplicate', async (req, res) => {
@@ -3412,7 +3469,7 @@ app.post(
     /* a comment that @mentions a resident agent is a new command to the team,
      so it's metered like a card; plain comments and replies stay free */
     let gate: Awaited<ReturnType<typeof allowance.consumeResidentTask>> | undefined
-    if (mentionedRole(mentions.roleText, actions.canvasRoster(frame.canvasId))) {
+    if (!personalLocal && mentionedRole(mentions.roleText, actions.canvasRoster(frame.canvasId))) {
       gate = await allowance.consumeResidentTask(req.user!.id)
       if (!gate.ok) {
         return res.status(403).json({ error: 'resident_limit', used: gate.used, limit: gate.limit })
@@ -3478,7 +3535,7 @@ app.post('/api/canvases/:id/comments', async (req, res) => {
   const mentions = await resolveCommentMentions(canvas, body, { picked: req.body?.mentions })
   if (refuseAgentMention(req, res, canvas.id, mentions.roleText)) return
   let gate: Awaited<ReturnType<typeof allowance.consumeResidentTask>> | undefined
-  if (mentionedRole(mentions.roleText, actions.canvasRoster(canvas.id))) {
+  if (!personalLocal && mentionedRole(mentions.roleText, actions.canvasRoster(canvas.id))) {
     gate = await allowance.consumeResidentTask(req.user!.id)
     if (!gate.ok) {
       return res.status(403).json({ error: 'resident_limit', used: gate.used, limit: gate.limit })
@@ -3519,7 +3576,7 @@ app.post('/api/comments/:id/replies', async (req, res) => {
   if (refuseAgentMention(req, res, found.canvasId, mentions.roleText)) return
   /* same rule as a fresh comment: only an @mention costs a resident task */
   let gate: Awaited<ReturnType<typeof allowance.consumeResidentTask>> | undefined
-  if (mentionedRole(mentions.roleText, actions.canvasRoster(found.canvasId))) {
+  if (!personalLocal && mentionedRole(mentions.roleText, actions.canvasRoster(found.canvasId))) {
     gate = await allowance.consumeResidentTask(req.user!.id)
     if (!gate.ok) {
       return res.status(403).json({ error: 'resident_limit', used: gate.used, limit: gate.limit })
@@ -3895,18 +3952,27 @@ app.get('/sitemap.xml', (_req, res) => {
 /* production: serve the built client */
 if (env.isProduction) {
   const dist = path.join(process.cwd(), 'dist')
-  app.use(express.static(dist))
+  app.use(express.static(dist, { index: personalLocal ? false : 'index.html' }))
   /* a missing bundle or source map is a 404, not the app shell: HTML served
      as a .js or .map breaks module loads and source map resolution */
   app.get('/assets/{*splat}', (_req, res) => res.sendStatus(404))
   /* Safari reads Smart App Banners from the initial document, before React
      mounts. The native app checks the canvas link against its signed-in server. */
   let canvasIndex: string | undefined
-  app.get('/c/:canvasId', (req, res) => {
-    canvasIndex ??= readFileSync(path.join(dist, 'index.html'), 'utf8')
-    const content = canvasAppBanner(req.params.canvasId, new URL(env.BETTER_AUTH_URL).origin)
-    res.type('html').send(canvasIndex.replace('</head>', `<meta name="apple-itunes-app" content="${content}"></head>`))
-  })
+  if (personalLocal) {
+    app.get('/{*splat}', (_req, res) => {
+      canvasIndex ??= readFileSync(path.join(dist, 'index.html'), 'utf8').replace('<html ', '<html data-doop-personal ')
+      res.type('html').send(canvasIndex)
+    })
+  } else {
+    app.get('/c/:canvasId', (req, res) => {
+      canvasIndex ??= readFileSync(path.join(dist, 'index.html'), 'utf8')
+      const content = canvasAppBanner(req.params.canvasId, new URL(env.BETTER_AUTH_URL).origin)
+      res
+        .type('html')
+        .send(canvasIndex.replace('</head>', `<meta name="apple-itunes-app" content="${content}"></head>`))
+    })
+  }
   /* `root`: Express 5 refuses a file under a dot folder, and only the part below the root is checked */
   app.get('/{*splat}', (_req, res) => res.sendFile('index.html', { root: dist }))
 }
@@ -3924,6 +3990,9 @@ const server = http.createServer(app)
 const wss = new WebSocketServer({
   server,
   path: '/ws',
+  verifyClient: personalLocal
+    ? ({ req }: { req: http.IncomingMessage }) => permitsPersonalRequest(req, '/ws')
+    : undefined,
   perMessageDeflate: {
     /* Compress canvas HTML and send small cursor and presence messages directly. */
     threshold: 1024,
@@ -3936,6 +4005,7 @@ const wss = new WebSocketServer({
 /* On shutdown: no new connection, and every open socket closed as a restart (1012), so its
    browser stops sending edits here and reconnects to the server taking over */
 stopIntake = () => {
+  closePersonalMcpSessions()
   server.close()
   server.closeIdleConnections()
   wss.close()
@@ -4052,7 +4122,9 @@ function joinLabel(msg: Extract<ClientMessage, { type: 'join' }>): string {
 
 wss.on('connection', (ws, upgradeReq) => {
   /* the session cookie rides the upgrade request; resolve it once */
-  const sessionPromise = auth.api.getSession({ headers: fromNodeHeaders(upgradeReq.headers) }).catch(() => null)
+  const sessionPromise = personalLocal
+    ? Promise.resolve({ user: personalOwner(), session: {} })
+    : auth.api.getSession({ headers: fromNodeHeaders(upgradeReq.headers) }).catch(() => null)
 
   ws.on('message', async (raw) => {
     const msg = clientMessage(ws, raw)
@@ -4152,6 +4224,7 @@ wss.on('connection', (ws, upgradeReq) => {
         loadedPageIds: opened.loadedPageIds,
         presences: [...others, ...agents],
         activity: actions.getActivity(msg.canvasId),
+        ...(personalLocal ? { mcpWorking: activeMcpWork(msg.canvasId) } : {}),
         tasks: actions.getTasks(msg.canvasId),
         feedback: actions.getFeedback(msg.canvasId),
         comments: actions.getComments(msg.canvasId),
@@ -4169,7 +4242,7 @@ wss.on('connection', (ws, upgradeReq) => {
       broadcast(msg.canvasId, { type: 'presence:join', presence }, presence.clientId)
       /* the demo and the card kick are the owner's team at work — a share
          link visitor without edit rights is only looking */
-      if (role !== 'edit') return
+      if (personalLocal || role !== 'edit') return
       demo.maybePlay(msg.canvasId) // first visit to a fresh signup canvas: the demo agent performs
       /* Start never-attempted cards. Failed/interrupted cards are excluded. */
       if (
@@ -4306,7 +4379,9 @@ server.listen({ port: PORT, host: HOST }, () => {
   }
   /* credentials stored before encryption (or under a rotated-out key) are
      sealed now; reads open either form, so serving need not wait for it */
-  if (encryptionConfigured()) {
+  if (personalLocal) {
+    console.log(`⟡ personal workspace ${env.BETTER_AUTH_URL}`)
+  } else if (encryptionConfigured()) {
     resealSecrets(db)
       .then(({ resealed, failed }) => {
         if (resealed || failed)
@@ -4316,38 +4391,42 @@ server.listen({ port: PORT, host: HOST }, () => {
   } else {
     console.warn('⟡ secrets           SECRETS_ENCRYPTION_KEYS unset — user credentials are stored unencrypted')
   }
-  console.log(`⟡ mcp endpoint      http://localhost:${PORT}/mcp`)
-  console.log(`⟡ websocket         ws://localhost:${PORT}/ws`)
-  /* The Doop Agent failing silently is the one "why is nothing happening?"
-     a self-hoster cannot debug from the UI — board cards and @mentions just
-     sit there. Say so at boot, not only when the first card is queued. */
-  const tier = serverTierInfo()
-  const tierNames: Record<string, string> = {
-    anthropic: 'Anthropic key',
-    azure: 'Azure OpenAI deployment',
-    mistral: 'Mistral key',
+  console.log(`⟡ mcp endpoint      http://${displayHost}:${PORT}/mcp`)
+  console.log(`⟡ websocket         ws://${displayHost}:${PORT}/ws`)
+  if (!personalLocal) {
+    /* The Doop Agent failing silently is the one "why is nothing happening?"
+       a self-hoster cannot debug from the UI — board cards and @mentions just
+       sit there. Say so at boot, not only when the first card is queued. */
+    const tier = serverTierInfo()
+    const tierNames: Record<string, string> = {
+      anthropic: 'Anthropic key',
+      azure: 'Azure OpenAI deployment',
+      mistral: 'Mistral key',
+    }
+    const tierHints: Record<string, string> = {
+      anthropic: 'set ANTHROPIC_API_KEY',
+      azure: 'set the AZURE_OPENAI_* vars',
+      mistral: 'set MISTRAL_API_KEY',
+    }
+    console.log(
+      tier.ready
+        ? `⟡ doop agent        on — free tier on this server’s ${tierNames[tier.provider] ?? tier.provider}, then each user’s own model account`
+        : `⟡ doop agent        no server key — runs only for users who connect their own model account (${tierHints[tier.provider] ?? 'set the provider key'} for a free tier; agents connected over MCP work regardless)`,
+    )
+    console.log(
+      serverImageGenEnabled()
+        ? '⟡ image generation  on — each user’s connected ChatGPT/OpenAI account, else this server’s OPENAI_API_KEY'
+        : '⟡ image generation  on for users with a connected ChatGPT/OpenAI account only (set OPENAI_API_KEY to cover everyone else)',
+    )
   }
-  const tierHints: Record<string, string> = {
-    anthropic: 'set ANTHROPIC_API_KEY',
-    azure: 'set the AZURE_OPENAI_* vars',
-    mistral: 'set MISTRAL_API_KEY',
-  }
-  console.log(
-    tier.ready
-      ? `⟡ doop agent        on — free tier on this server’s ${tierNames[tier.provider] ?? tier.provider}, then each user’s own model account`
-      : `⟡ doop agent        no server key — runs only for users who connect their own model account (${tierHints[tier.provider] ?? 'set the provider key'} for a free tier; agents connected over MCP work regardless)`,
-  )
-  console.log(
-    serverImageGenEnabled()
-      ? '⟡ image generation  on — each user’s connected ChatGPT/OpenAI account, else this server’s OPENAI_API_KEY'
-      : '⟡ image generation  on for users with a connected ChatGPT/OpenAI account only (set OPENAI_API_KEY to cover everyone else)',
-  )
   /* from here on a blocked event loop is noticed from outside it (server/stallWatchdog.ts) */
   startStallWatchdog()
   /* and what it holds against what it has loaded, every few minutes (production) */
   startMemoryLog(env.MEMORY_LOG_MS)
   /* automations fire from here: one tick a minute over the due rows */
-  startScheduler()
-  startMcpTokenPrune()
-  for (const extension of extensions) extension.startWorker?.()
+  if (!personalLocal) {
+    startScheduler()
+    startMcpTokenPrune()
+    for (const extension of extensions) extension.startWorker?.()
+  }
 })

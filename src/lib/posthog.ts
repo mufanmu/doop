@@ -20,6 +20,7 @@ import 'posthog-js/dist/conversations'
 import posthog from 'posthog-js/dist/module.no-external'
 import { installFrameReplay } from './frameReplay'
 import { desktopPlatform, isDesktopShell, shellVersion } from './shell'
+import { isPersonalLocal } from './personalLocal'
 
 const key = import.meta.env.VITE_POSTHOG_KEY
 /* Default to the same-origin relay (server/index.ts); VITE_POSTHOG_HOST is an
@@ -43,9 +44,8 @@ const INTERNAL_DOMAINS: string[] = (import.meta.env.VITE_POSTHOG_INTERNAL_DOMAIN
 const isInternalEmail = (email: string) => INTERNAL_DOMAINS.some((d) => email.toLowerCase().endsWith(`@${d}`))
 const NO_REPLAY_KEY = 'doop:internal-no-replay'
 
-if (!key) {
-  console.warn('VITE_POSTHOG_KEY is unset — PostHog is disabled and no events will be sent.')
-} else {
+export function initAnalytics() {
+  if (!key || isPersonalLocal()) return
   installFrameReplay()
   posthog.init(key, {
     api_host: host,

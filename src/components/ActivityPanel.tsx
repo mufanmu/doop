@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { AgentTask } from '../../shared/types'
+import { readMcpActivity } from '../../shared/mcpWork'
 import { canEditOpenCanvas, useStore } from '../lib/store'
 import { api } from '../lib/api'
 import { authClient } from '../lib/auth'
@@ -9,8 +10,6 @@ import { AgentIcon } from './AgentIcon'
 import { MemoryPanel } from './MemoryPanel'
 import {
   Panel,
-  type PanelResize,
-  type PanelSurface,
   PanelBody,
   PanelClose,
   PanelHeader,
@@ -32,13 +31,16 @@ import { codexChatKey, useCodexChat } from '../lib/codexChat'
 import { clampRecentHeight, MIN_CHAT_PX, MIN_RECENT_PX, readRecentHeight, writeRecentHeight } from '../lib/agentsSplit'
 import { taskFrameId } from '../lib/taskFrame'
 import { useOpenThreadCount } from '../lib/comments'
-import { useT } from '@/lib/i18n'
+import { useLocale, useT } from '@/lib/i18n'
+import { isPersonalLocal } from '../lib/personalLocal'
+import { activityText } from '../lib/activityText'
+import { AgentConnectionGuide } from './AgentConnectionGuide'
 
 const emptyNote = 'px-4 py-6 text-center text-label text-ink-faint'
 
 /* Radix mounts a tab's content on switch, so this plays once per switch */
 const tabEnter =
-  'data-[state=active]:animate-in data-[state=active]:fade-in-0 data-[state=active]:slide-in-from-right-1 data-[state=active]:duration-200 motion-reduce:animate-none'
+  'data-[state=active]:animate-in data-[state=active]:fade-in-0 data-[state=active]:slide-in-from-bottom-1 data-[state=active]:duration-200 motion-reduce:animate-none'
 
 /* feedback and retries are metered like any other resident task — a 403
    here means the free tier ran out, so raise the connect wall */
@@ -64,19 +66,13 @@ function duration(t: AgentTask): string {
 export function ActivityPanel({
   canvasId,
   onClose,
-  surface = 'floating',
-  className,
   style,
-  resize,
+  resizeHandles,
 }: {
   canvasId: string
   onClose: () => void
-  /* 'inline' when the panel is filling a mobile Sheet rather than floating */
-  surface?: PanelSurface
-  className?: string
-  /** carries `right` while floating — the panel always hugs the right edge */
   style?: CSSProperties
-  resize?: PanelResize
+  resizeHandles?: ReactNode
 }) {
   const setTab = useStore((s) => s.setPanelTab)
   const canEdit = useStore(canEditOpenCanvas)
@@ -88,10 +84,14 @@ export function ActivityPanel({
   const codexKey = codexChatKey(session?.user.id, canvasId)
   const codexWorking = useCodexChat((s) => s.running?.key === codexKey)
   const codexChat = useCodexChat((s) => Boolean(s.conversations[codexKey]?.turns.length))
-  const working =
+  const personal = isPersonalLocal()
+  const externalWorking = useStore((s) => s.mcpWorking.length)
+  const otherWorking =
     useStore((s) => s.tasks.filter((t) => t.agentName && !t.endedAt && !t.failedAt).length) + Number(codexWorking)
+  const working = personal ? externalWorking : otherWorking
   const hasChat = useStore((s) => s.tasks.some(isChatCard)) || codexChat
   const t = useT()
+  const agentLabel = t(personal ? 'personal.agent' : 'panels.activityAgents')
 
   /* refresh relative timestamps and running durations */
   useEffect(() => {
@@ -100,22 +100,13 @@ export function ActivityPanel({
   }, [])
 
   return (
-    <Panel
-      surface={surface}
-      resize={resize}
-      className={cn(
-        surface === 'floating' && 'top-2.5 bottom-3.5 w-[280px] transition-[right] duration-150',
-        surface === 'docked' && 'w-[280px] border-l',
-        className,
-      )}
-      style={style}
-    >
+    <Panel className="bottom-0 left-0 z-[37]" style={style}>
       <PanelTabsRoot value={tab} onValueChange={(next) => setTab(next as typeof tab)}>
         <PanelHeader className="pl-2">
           <PanelTabs aria-label={t('panels.activityPanelAria')}>
             {canEdit && (
-              <PanelIconTab value="tasks" icon={<SparkIcon />} title={t('panels.activityAgents')}>
-                {t('panels.activityAgents')}
+              <PanelIconTab value="tasks" icon={<SparkIcon />} title={agentLabel}>
+                {agentLabel}
                 {working > 0 && (
                   <em className="ml-[7px] text-caption font-normal not-italic text-ink-faint">{working}</em>
                 )}
@@ -156,7 +147,9 @@ export function ActivityPanel({
         {/* the Agents tab is a column: what the agents are doing on top, the
             conversation with them under it, the prompt composer docked below */}
         <PanelTabPanel value="tasks" className={tabEnter}>
-          {hasChat ? (
+          {personal ? (
+            <ExternalActivity canvasId={canvasId} />
+          ) : hasChat ? (
             <AgentsSplit canvasId={canvasId} />
           ) : (
             /* the strip scrolls itself, so the clearance for the composer's
@@ -167,7 +160,7 @@ export function ActivityPanel({
             </div>
           )}
           {/* the composer briefs agents to change frames: editors only */}
-          {canEdit && <PromptBar canvasId={canvasId} />}
+          {canEdit && !personal && <PromptBar canvasId={canvasId} />}
         </PanelTabPanel>
         <PanelTabPanel value="comments" className={tabEnter}>
           <CommentsPanel />
@@ -179,7 +172,49 @@ export function ActivityPanel({
           <MemoryPanel />
         </PanelTabPanel>
       </PanelTabsRoot>
+      {resizeHandles}
     </Panel>
+  )
+}
+
+function ExternalActivity({ canvasId }: { canvasId: string }) {
+  const activity = useStore((s) => s.activity)
+  const working = useStore((s) => s.mcpWorking)
+  const frames = useStore((s) => s.canvas?.frames)
+  const t = useT()
+  const history = activity.flatMap((item) => {
+    const entry = readMcpActivity(item.message)
+    return entry ? [{ ...item, ...entry }] : []
+  })
+  const nameOf = (id: string | undefined) => frames?.find((frame) => frame.id === id)?.name ?? id ?? ''
+  return (
+    <PanelBody className="px-4 py-3">
+      <AgentConnectionGuide canvasId={canvasId} />
+      <section className="mt-4 border-t border-line pt-3">
+        <h2 className="mb-2 text-body font-medium text-ink">{t('personal.recentWork')}</h2>
+        {working.map((target) => (
+          <div key={target.id} className="flex items-center gap-2 py-1 text-label">
+            <Dot style={{ background: target.actorColor }} />
+            <span>{t('personal.workingOn', { name: target.actorName, frame: nameOf(target.frameId) })}</span>
+          </div>
+        ))}
+        {!working.length && !history.length && <p className="text-caption text-ink-faint">{t('personal.noWork')}</p>}
+        <ol className="divide-y divide-line">
+          {history.map((entry) => (
+            <li key={entry.id} className="space-y-0.5 py-2 text-label">
+              <div className="flex items-center gap-2">
+                <Dot style={{ background: entry.actorColor }} />
+                <span className="font-medium">{entry.actorName}</span>
+                <span className="text-ink-soft">{t(`personal.${entry.outcome}`)}</span>
+              </div>
+              <div className="ml-3.5 text-caption text-ink-faint">
+                {[nameOf(entry.frameId), entry.tool, timeAgo(entry.at)].filter(Boolean).join(' · ')}
+              </div>
+            </li>
+          ))}
+        </ol>
+      </section>
+    </PanelBody>
   )
 }
 
@@ -526,24 +561,29 @@ function TaskMark({ task }: { task: AgentTask }) {
 function ActivityList() {
   const activity = useStore((s) => s.activity)
   const t = useT()
+  const { locale } = useLocale()
   return (
     <PanelBody className="py-2">
       {activity.length === 0 && <div className={emptyNote}>{t('panels.activityEmpty')}</div>}
-      {activity.map((a) => (
-        <div key={a.id} className="flex animate-[chip-in_0.25s_ease] gap-2.5 px-3.5 py-2 text-label">
-          <Dot className="mt-[5px]" style={{ background: a.actorColor }} />
-          <div className="min-w-0">
-            <div>
-              <span className="font-medium">
-                {a.actorName}
-                <span className="ml-[5px] text-caption font-normal text-ink-faint">{a.actorKind}</span>
-              </span>{' '}
-              <span className="text-ink-soft">{a.message}</span>
+      {activity
+        .filter((a) => !readMcpActivity(a.message))
+        .map((a) => (
+          <div key={a.id} className="flex animate-[chip-in_0.25s_ease] gap-2.5 px-3.5 py-2 text-label">
+            <Dot className="mt-[5px]" style={{ background: a.actorColor }} />
+            <div className="min-w-0">
+              <div>
+                <span className="font-medium">
+                  {a.actorName}
+                  <span className="ml-[5px] text-caption font-normal text-ink-faint">
+                    {t(a.actorKind === 'agent' ? 'panels.activityKindAgent' : 'panels.activityKindUser')}
+                  </span>
+                </span>{' '}
+                <span className="text-ink-soft">{activityText(locale, a.message)}</span>
+              </div>
+              <div className="mt-0.5 text-caption text-ink-faint">{timeAgo(a.at)}</div>
             </div>
-            <div className="mt-0.5 text-caption text-ink-faint">{timeAgo(a.at)}</div>
           </div>
-        </div>
-      ))}
+        ))}
     </PanelBody>
   )
 }

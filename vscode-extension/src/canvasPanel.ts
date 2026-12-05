@@ -117,7 +117,7 @@ export class CanvasPanels implements vscode.WebviewPanelSerializer<PanelState> {
       : `${origin}${target}`
     const nonce = randomBytes(16).toString('base64')
     panel.webview.html = `<!doctype html>
-<html lang="en">
+<html lang="${escape(vscode.env.language)}">
 <head>
 <meta charset="utf-8" />
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src ${origin}; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';" />
@@ -152,10 +152,10 @@ ${bar(answer, origin)}
 /** The note under the canvas when the view is not signed in the ordinary way. */
 function bar(answer: EmbedTicket, origin: string): string {
   if ('error' in answer)
-    return `<div class="bar show">Could not reach ${escape(new URL(origin).host)}: ${escape(answer.error)}<button id="retry">Retry</button></div>`
+    return `<div class="bar show">${escape(vscode.l10n.t('Could not reach {0}: {1}', new URL(origin).host, answer.error))}<button id="retry">${escape(vscode.l10n.t('Retry'))}</button></div>`
   if ('signedOut' in answer)
-    return `<div class="bar show">Not signed in to Doop: only canvases shared by link open here.<button id="signin">Sign in</button></div>`
+    return `<div class="bar show">${escape(vscode.l10n.t('Not signed in to Doop: only canvases shared by link open here.'))}<button id="signin">${escape(vscode.l10n.t('Sign in'))}</button></div>`
   if (insecure(origin))
-    return `<div class="bar show">${escape(new URL(origin).host)} is served over plain http, so this view cannot stay signed in. Serve Doop over https, or open the canvas in your browser.</div>`
+    return `<div class="bar show">${escape(vscode.l10n.t('{0} is served over plain http, so this view cannot stay signed in. Serve Doop over https, or open the canvas in your browser.', new URL(origin).host))}</div>`
   return ''
 }

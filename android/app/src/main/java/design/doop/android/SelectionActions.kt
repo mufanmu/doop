@@ -16,7 +16,7 @@ import kotlin.coroutines.resumeWithException
 
 object SelectionActions {
     suspend fun edit(context:Context,frame:Frame,element:ElementSelection?,action:String,markup:String=""):String = withContext(Dispatchers.Main) {
-        require(element==null || element.html==frame.html) { "This selection changed. Select it again." }
+        require(element==null || element.html==frame.html) { context.getString(R.string.selection_changed) }
         withTimeout(10000) { suspendCancellableCoroutine { continuation ->
             val web=WebView(context)
             web.settings.apply { javaScriptEnabled=true;blockNetworkLoads=true;allowFileAccess=false;allowContentAccess=false;domStorageEnabled=false }
@@ -44,17 +44,17 @@ object SelectionActions {
         val payload=obj("frame" to frame.json(),"markup" to markup).toString()
         // Android's clipboard travels through Binder. Leave room for both text
         // representations and metadata rather than overflowing its 1 MB buffer.
-        require(payload.toByteArray().size + (markup ?: frame.html).toByteArray().size*2 < 500000) { "This design is too large for the Android clipboard. Export its HTML instead." }
-        val clip=ClipData.newHtmlText("Doop selection",markup ?: frame.html,markup ?: frame.html)
+        require(payload.toByteArray().size + (markup ?: frame.html).toByteArray().size*2 < 500000) { context.getString(R.string.selection_too_large) }
+        val clip=ClipData.newHtmlText(context.getString(R.string.selection_clipboard),markup ?: frame.html,markup ?: frame.html)
         clip.description.extras=PersistableBundle().apply { putString("doop.selection",payload) }
         context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
     }
     suspend fun paste(context:Context,model:CanvasModel) {
-        val raw=context.getSystemService(ClipboardManager::class.java).primaryClip?.description?.extras?.getString("doop.selection") ?: error("Copy a frame or element in Doop first.")
-        require(raw.length<=16*1024*1024) { "This clipboard item is too large." }
+        val raw=context.getSystemService(ClipboardManager::class.java).primaryClip?.description?.extras?.getString("doop.selection") ?: error(context.getString(R.string.copy_before_paste))
+        require(raw.length<=16*1024*1024) { context.getString(R.string.clipboard_too_large) }
         val value=JSONObject(raw);val source=Frame.parse(value.getJSONObject("frame"));val markup=value.string("markup")
         if(markup==null) model.addFrame(source) else {
-            val target=model.selected ?: error("Select a frame to paste this element into.")
+            val target=model.selected ?: error(context.getString(R.string.select_paste_frame))
             val html=edit(context,target,model.element,"paste",markup)
             model.patchFrame(target,obj("html" to html))
         }
@@ -62,7 +62,7 @@ object SelectionActions {
     fun link(model:CanvasModel,frame:Frame?=model.selected,element:ElementSelection?=model.element):String = android.net.Uri.parse(model.client.server.origin+"/c/"+model.id).buildUpon().apply {
         frame?.let { appendQueryParameter("frame",it.id) };element?.let { appendQueryParameter("selector",it.selector) }
     }.build().toString()
-    fun shareText(context:Context,text:String) { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,text),"Share")) }
+    fun shareText(context:Context,text:String) { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,text),context.getString(R.string.share))) }
     suspend fun export(context:Context,model:CanvasModel,frame:Frame,element:ElementSelection?,image:Boolean) {
         if(element!=null) edit(context,frame,element,"copy") // reject an ambiguous/stale selector before exporting
         val directory=File(context.cacheDir,"exports").apply { mkdirs() }
@@ -82,11 +82,11 @@ object SelectionActions {
                             if(!BlitzNative.loading(ptr)) ready=true else delay(100)
                         }
                     }
-                    check(ready) { "Images or fonts are still loading. Try exporting again." }
+                    check(ready) { context.getString(R.string.export_loading) }
                     val region=if(element==null) full else {
-                        val info=BlitzNative.pick(ptr,0f,0f,element.selector.toByteArray()) ?: error("Could not find this element in the export.")
+                        val info=BlitzNative.pick(ptr,0f,0f,element.selector.toByteArray()) ?: error(context.getString(R.string.export_element_missing))
                         val e=ElementSelection.parse(frame,JSONObject(info.toString(Charsets.UTF_8)))
-                        RectF(e.x,e.y,e.x+e.width,e.y+e.height).apply { check(intersect(full)) { "The selection has no visible image area." } }
+                        RectF(e.x,e.y,e.x+e.width,e.y+e.height).apply { check(intersect(full)) { context.getString(R.string.export_area_empty) } }
                     }
                     BlitzNative.paint(ptr,region,2f,pixelBudget=8_000_000f)
                 } finally { BlitzNative.destroy(ptr) }
@@ -98,6 +98,6 @@ object SelectionActions {
         }
         val uri=FileProvider.getUriForFile(context,context.packageName+".exports",file)
         context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(if(image) "image/png" else "text/html")
-            .putExtra(Intent.EXTRA_STREAM,uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData=ClipData.newRawUri("Design export",uri) },"Export design"))
+            .putExtra(Intent.EXTRA_STREAM,uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData=ClipData.newRawUri(context.getString(R.string.design_export),uri) },context.getString(R.string.export_design)))
     }
 }

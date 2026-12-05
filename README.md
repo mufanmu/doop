@@ -87,6 +87,8 @@ OpenRouter brings Qwen, GLM, MiniMax and more ([details](#past-the-free-tasks-co
 
 ## Quickstart
 
+For an account-free, loopback-only workspace, see [Doop Personal Local](docs/personal-local.md).
+
 ```bash
 git clone https://github.com/kgoedecke/doop && cd doop
 bun install

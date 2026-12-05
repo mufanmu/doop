@@ -4,6 +4,7 @@ import type { ElementComment } from '../../shared/types'
 import { colorFor } from '../../shared/types'
 import { DEFAULT_ROLE_NAME } from '../../shared/agents'
 import { useRoster } from '../hooks/use-roster'
+import { isPersonalLocal } from '../lib/personalLocal'
 import { cn } from '@/lib/utils'
 import { canCommentOpenCanvas, canEditOpenCanvas, useStore } from '../lib/store'
 import { clientToWorld, dropComment, DRAG_THRESHOLD_PX } from '../lib/commentMove'
@@ -298,7 +299,7 @@ export function CommentComposer({
         />
         {mentions.list}
       </div>
-      {!mentioned && canAskAgents && (
+      {!mentioned && canAskAgents && roster.length > 0 && (
         /* Leave room inside the scrollport for the pills' shadow outlines and focus rings. */
         <div className="-mx-1 mb-2 flex max-h-[124px] flex-wrap gap-1 overflow-y-auto p-1">
           {roster.map((role) => (
@@ -443,7 +444,7 @@ export function CommentThread({
               {c.failedAt ? (
                 <div className="mt-1 flex items-center gap-2 text-caption text-accent-ink">
                   <span>{c.failureReason ?? t('stage.agentDidNotFinish')}</span>
-                  {canEdit && (
+                  {canEdit && !isPersonalLocal() && (
                     <Button
                       variant="danger-solid"
                       size="pill"

@@ -67,7 +67,7 @@ private struct SignInView: View {
         case .success(let authorization):
             guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
                   let data = credential.identityToken, let token = String(data: data, encoding: .utf8) else {
-                error = "Apple did not return a sign-in token. Try again."
+                error = String(localized: "Apple did not return a sign-in token. Try again.")
                 return
             }
             let nonce = appleNonce
@@ -90,7 +90,7 @@ private struct SignInView: View {
                 VStack(alignment: .leading, spacing: 28) {
                     DoopWordmark().padding(.top, 32)
                     VStack(alignment: .leading, spacing: 10) {
-                        Text(registering ? "Make room for\nyour next idea." : "Your ideas.\nAnywhere.")
+                        Text(registering ? String(localized: "Make room for\nyour next idea.") : String(localized: "Your ideas.\nAnywhere."))
                             .font(.custom("Inter-Regular_Medium", size: 42, relativeTo: .largeTitle))
                             .tracking(-0.42).fixedSize(horizontal: false, vertical: true)
                         Text("A shared design space for you, your team, and your agents.")
@@ -122,7 +122,8 @@ private struct SignInView: View {
                                 } label: {
                                     HStack(spacing: 10) {
                                         ProviderMark(provider: provider)
-                                        Text("\(registering ? "Sign up" : "Sign in") with \(app.providers.label(for: provider))").bold()
+                                        let providerName = app.providers.label(for: provider)
+                                        Text(registering ? String(localized: "Sign up with \(providerName)") : String(localized: "Sign in with \(providerName)")).bold()
                                     }
                                     .frame(maxWidth: .infinity).padding(.vertical, 14)
                                     .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
@@ -160,13 +161,13 @@ private struct SignInView: View {
                     } label: {
                         // The app tints with .primary, which is white in dark mode, so the label
                         // takes the background colour rather than the prominent style's white.
-                        HStack { Spacer(); if submitting { ProgressView().tint(Color(uiColor: .systemBackground)) }; Text(registering ? "Create account" : "Sign in").bold(); Spacer() }.padding(.vertical, 8)
+                        HStack { Spacer(); if submitting { ProgressView().tint(Color(uiColor: .systemBackground)) }; Text(registering ? String(localized: "Create account") : String(localized: "Sign in")).bold(); Spacer() }.padding(.vertical, 8)
                             .foregroundStyle(Color(uiColor: .systemBackground))
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(submitting || email.isEmpty || password.isEmpty || (registering && name.trimmingCharacters(in: .whitespaces).isEmpty))
                     .accessibilityIdentifier("login.submit")
-                    Button(registering ? "Already have an account? Sign in" : "New to Doop? Create an account") { registering.toggle(); error = nil }
+                    Button(registering ? String(localized: "Already have an account? Sign in") : String(localized: "New to Doop? Create an account")) { registering.toggle(); error = nil }
                     Text(app.client.server.origin.host ?? "").font(.caption).foregroundStyle(.tertiary)
                 }
                 .padding(28).frame(maxWidth: 480).frame(maxWidth: .infinity)
@@ -239,7 +240,7 @@ private struct LibraryView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("What’s next, \(app.user?.name.components(separatedBy: " ").first ?? "designer")?")
+                        Text("What’s next, \(app.user?.name.components(separatedBy: " ").first ?? String(localized: "designer"))?")
                             .font(.custom("HankenGrotesk-Regular_Light", size: 34, relativeTo: .largeTitle))
                         Text("Pick up an idea. Or start something new.").foregroundStyle(.secondary)
                     }.padding(.top, 12)
@@ -255,7 +256,7 @@ private struct LibraryView: View {
                     if filtered.isEmpty {
                         VStack(spacing: 12) {
                             Image(systemName: query.isEmpty ? "square.stack.3d.up" : "magnifyingglass").font(.largeTitle).foregroundStyle(.secondary)
-                            Text(query.isEmpty ? "Your next idea starts here." : "No matching canvases").font(.headline)
+                            Text(query.isEmpty ? String(localized: "Your next idea starts here.") : String(localized: "No matching canvases")).font(.headline)
                             if query.isEmpty { Button("Create a canvas") { title = ""; creating = true }.buttonStyle(.borderedProminent) }
                         }.frame(maxWidth: .infinity).padding(.vertical, 60)
                     }
@@ -398,7 +399,7 @@ private struct LibraryView: View {
         Task {
             do {
                 let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
-                let canvas = try await app.createCanvas(name: name.isEmpty ? "Untitled canvas" : name, workspaceId: workspace == "all" || workspace == "personal" ? nil : workspace)
+                let canvas = try await app.createCanvas(name: name.isEmpty ? String(localized: "Untitled canvas") : name, workspaceId: workspace == "all" || workspace == "personal" ? nil : workspace)
                 path.append(CanvasDestination(canvas))
             } catch { app.error = error.localizedDescription }
             busy = false
@@ -450,7 +451,7 @@ private struct CanvasCard: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(canvas.name).font(.headline).lineLimit(2)
                 HStack {
-                    Text("\(canvas.frameCount) \(canvas.frameCount == 1 ? "frame" : "frames")")
+                    Text(canvas.frameCount == 1 ? String(localized: "1 frame") : String(localized: "\(canvas.frameCount) frames"))
                     Spacer()
                     Text(Date(timeIntervalSince1970: canvas.updatedAt / 1000).formatted(.relative(presentation: .named)))
                 }.font(.caption).foregroundStyle(.secondary)
@@ -517,7 +518,7 @@ private struct NativeSettings: View {
                         }
                         Button("Cancel", role: .cancel) { deletionPassword = "" }
                     } message: {
-                        Text(hasPassword ? "This cannot be undone. Enter your password to confirm." : "This cannot be undone.")
+                        Text(hasPassword ? String(localized: "This cannot be undone. Enter your password to confirm.") : String(localized: "This cannot be undone."))
                     }
                 }
                 Section {
@@ -612,7 +613,7 @@ struct WorkingAgentsView: View {
                                         .background(Color.primary.opacity(0.08), in: Circle())
                                     VStack(alignment: .leading, spacing: 5) {
                                         HStack {
-                                            Text(task.agentName.isEmpty ? "Waiting for an agent" : task.agentName).font(.subheadline.bold())
+                                            Text(task.agentName.isEmpty ? String(localized: "Waiting for an agent") : task.agentName).font(.subheadline.bold())
                                             Spacer()
                                             Text(Date(timeIntervalSince1970: task.startedAt / 1000), style: .relative)
                                                 .font(.caption).foregroundStyle(.secondary)
@@ -650,7 +651,7 @@ struct WorkingAgentsView: View {
             // An older server must not look like an idle team.
             guard result.isEmpty || result.allSatisfy({ $0.activeTasks != nil }) else {
                 canvases = []; updatedAt = nil
-                error = "Update your Doop server to see working agents here."
+                error = String(localized: "Update your Doop server to see working agents here.")
                 loading = false
                 return
             }

@@ -56,7 +56,7 @@ class BlitzCanvasView(context:Context):View(context) {
             invalidate();return true
         }
     })
-    init { isFocusable=true;contentDescription="Design canvas. Pinch to zoom, drag to pan, double tap to fit. Move frames by their titles." }
+    init { isFocusable=true;contentDescription=context.getString(R.string.design_accessibility) }
     fun sync(value:CanvasModel,isDark:Boolean) {
         model=value;dark=isDark;frames=value.pageFrames.filterNot { it.hidden }
         if(page!=value.activePage) { page=value.activePage;fitted=false }
@@ -103,7 +103,7 @@ class BlitzCanvasView(context:Context):View(context) {
             }
             if(e.failed) {
                 paint.color=if(dark) Color.LTGRAY else Color.GRAY;paint.textSize=12*dp
-                if(rect.width()>110*dp) canvas.drawText("Preview unavailable",rect.left+12*dp,max(rect.top+24*dp,24*dp),paint)
+                if(rect.width()>110*dp) canvas.drawText(context.getString(R.string.preview_unavailable),rect.left+12*dp,max(rect.top+24*dp,24*dp),paint)
             }
             val worker=model?.streams?.get(f.id) ?: model?.presences?.firstOrNull { it.optString("kind")=="agent" && it.optString("activeFrameId")==f.id }
             paint.color=if(model?.selectedId==f.id) Color.rgb(1,119,211) else if(worker!=null) color(worker.optString("color")) else if(dark) Color.DKGRAY else Color.LTGRAY
@@ -113,7 +113,8 @@ class BlitzCanvasView(context:Context):View(context) {
             canvas.drawText(label.take(paint.breakText(label,true,max(20f,rect.width()),null)),rect.left,rect.top-9*dp,paint)
             worker?.let {
                 paint.color=color(it.optString("color"));paint.textSize=10*dp
-                val text=it.optString("name","Agent")+if(model?.streams?.containsKey(f.id)==true) " is designing…" else " is editing"
+                val name=it.optString("name",context.getString(R.string.agent))
+                val text=context.getString(if(model?.streams?.containsKey(f.id)==true) R.string.agent_designing else R.string.agent_editing,name)
                 canvas.drawText(text,rect.left,rect.top-25*dp,paint)
             }
             val region=RectF(max(0f,(-rect.left)/zoom-40),max(0f,(-rect.top)/zoom-40),min(f.width,(width-rect.left)/zoom+40),min(f.height,(height-rect.top)/zoom+40))

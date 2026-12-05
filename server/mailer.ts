@@ -2,6 +2,11 @@ import { env } from './env.ts'
 import nodemailer from 'nodemailer'
 import type { Transporter } from 'nodemailer'
 
+/** Background mail follows the deployment language. Browser language is device-local. */
+export function mailText(english: string, chinese: string): string {
+  return env.DEFAULT_LOCALE === 'zh-CN' ? chinese : english
+}
+
 /**
  * Outbound email over SMTP (works with any provider — Resend, Postmark, SES,
  * a local relay). Entirely optional: with SMTP_HOST unset, emails are printed

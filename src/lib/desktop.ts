@@ -27,6 +27,7 @@ import { forgetPendingConnect, isPendingConnect, parseDesktopConnectLink } from 
 import { safeRelativeTarget } from './safeTarget'
 import { NO_CANVAS, isViewCommand, runViewCommand, syncViewMenu } from './viewMenu'
 import { initAppMenu } from './appMenu'
+import { t } from './i18n'
 import { pressedKey } from './keys'
 import { type Chord, matchesChord } from './actions/chords'
 import { NEW_CANVAS_SHORTCUT } from './actions/registry'
@@ -105,7 +106,7 @@ export function ensureTab(id: string, name?: string) {
   if (!isDesktopShell()) return
   const { tabs } = useTabs.getState()
   const tab = tabs.find((t) => t.id === id)
-  if (!tab) setTabs([...tabs, { id, name: name || 'Untitled canvas' }])
+  if (!tab) setTabs([...tabs, { id, name: name || t('canvas.untitled') }])
   else if (name && tab.name !== name) setTabs(tabs.map((t) => (t.id === id ? { ...t, name } : t)))
 }
 
@@ -232,7 +233,7 @@ export function claimNewCanvas(make: MakeCanvas): () => void {
 /** A fresh canvas in a tab of its own: the strip's + button, and ⌘N on a
  *  page that makes no canvases itself (Settings, Community). */
 export async function openNewCanvas() {
-  const canvas = await api.createCanvas('Untitled canvas')
+  const canvas = await api.createCanvas(t('home.untitledCanvas'))
   posthog.capture('canvas_created', { workspace: false })
   openCanvasTab(canvas.id, canvas.name)
 }

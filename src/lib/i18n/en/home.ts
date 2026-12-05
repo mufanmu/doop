@@ -3,6 +3,10 @@ export const home = {
   /* header */
   import: 'Import',
   newCanvas: 'New canvas',
+  untitledCanvas: 'Untitled canvas',
+  emptyPreview: 'empty',
+  emptyCanvasPreview: 'empty canvas',
+  previewUnavailable: 'preview unavailable',
   newShort: 'New',
   hidePromptBox: 'Hide Prompt Box',
   hidePromptBoxTitle: 'Hide Prompt Box?',

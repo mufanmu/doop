@@ -36,11 +36,11 @@ import {
 import { Inspector } from '../components/Inspector'
 import { PagePanel } from '../components/PagePanel'
 import { ElementPanel } from '../components/ElementPanel'
-import { ActivityPanel } from '../components/ActivityPanel'
 import { ConnectModal } from '../components/ConnectModal'
 import { LimitWall } from '../components/TeamAllowance'
 import { WorkingNow } from '../components/WorkingNow'
-import { MobilePanelTabs, SideRail } from '../components/SideRail'
+import { SideRail } from '../components/SideRail'
+import { ActivityDock } from '../components/ActivityDock'
 import { LayersPanel, LayersRailToggle } from '../components/LayersPanel'
 import { MobileGuestSheet } from '../components/MobileGuestSheet'
 import { useCanvasAppBanner } from '../lib/nativeApp'
@@ -116,24 +116,17 @@ import { Modal, ModalActions, ModalLede, ModalTitle } from '../components/ui/mod
 import { createCenteredFrame } from '../lib/framePlacement'
 import { RULER_PX } from '../components/Rulers'
 import { NO_CANVAS, onViewCommand, syncViewMenu } from '../lib/viewMenu'
-import { AGENTS_MIN, LAYERS_MIN, fitPanelWidths } from '../lib/panelWidths'
+import { LAYERS_MIN, fitLayersWidth } from '../lib/panelWidths'
 import { loadCanvasFonts } from '../lib/customFonts'
 import { t as translate, useT } from '../lib/i18n'
+import { isPersonalLocal } from '../lib/personalLocal'
 import { NO_INSETS, type StageInsets } from '../lib/viewFit'
 import { usePanelLayout } from '../lib/panelLayout'
 import { ImportModal } from '../components/import/ImportModal'
 
-/* The floating chrome's geometry, in px from the canvas area's edges. The
-   panels sit 14px in from the edge; on the right the resizable Agents panel
-   always hugs the edge, the Inspector (244) opens to its left, and the icon
-   islands (40) sit left of whatever is open. On the left the tool rail follows the Layers
-   panel, or its collapsed 40px island. --chrome-left/--chrome-right
-   mark where the open canvas begins and ends, for the zoom pill and toasts.
-   With rulers on, the chrome layer starts RULER_PX further in on the top
-   and left; --chrome-top and --rail-left include that, these offsets do not.
-   Docked (Settings → Appearance → Canvas panels), the same pieces are
-   columns flush with each other and the window's edges, and the stage
-   itself fills the gap between them, rulers and all. */
+/* The Inspector and its icon island share the right edge. The Layers rail
+   defines where the canvas starts on the left, including where the activity
+   window can float without covering the rails or the tools along the bottom. */
 const EDGE = 14
 const ARROW_NUDGE: Record<string, [number, number]> = {
   ArrowLeft: [-1, 0],
@@ -152,49 +145,35 @@ const DOCKED_BAR_H = 44
 const FLOAT_GAP = 10
 /* the narrowest stage docked panels squeeze it to, while their minimums allow */
 const DOCKED_STAGE_MIN = 320
-const AGENTS_W = 280
 const PANEL_WIDTH_KEY = 'doop:canvas-panel-widths'
 
-function readPanelWidths(): { layers: number; agents: number } {
+function readLayersWidth(): number {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(PANEL_WIDTH_KEY) ?? 'null')
-    if (saved && typeof saved === 'object' && 'layers' in saved && 'agents' in saved) {
-      return {
-        layers: typeof saved.layers === 'number' && Number.isFinite(saved.layers) ? saved.layers : LAYERS_W,
-        agents: typeof saved.agents === 'number' && Number.isFinite(saved.agents) ? saved.agents : AGENTS_W,
-      }
+    if (
+      saved &&
+      typeof saved === 'object' &&
+      'layers' in saved &&
+      typeof saved.layers === 'number' &&
+      Number.isFinite(saved.layers)
+    ) {
+      return saved.layers
     }
   } catch {
     /* Unavailable or invalid storage must not prevent opening a canvas. */
   }
-  return { layers: LAYERS_W, agents: AGENTS_W }
+  return LAYERS_W
 }
 
-function chromeLayout({
-  layersOpen,
-  propertiesShown,
-  agentsOpen,
-  layersWidth,
-  agentsWidth,
-  docked,
-}: {
-  layersOpen: boolean
-  propertiesShown: boolean
-  agentsOpen: boolean
-  layersWidth: number
-  agentsWidth: number
-  docked: boolean
-}) {
+function chromeLayout(layersOpen: boolean, propertiesShown: boolean, layersWidth: number, docked: boolean) {
   if (docked) {
     const toolRail = layersOpen ? layersWidth : RAIL_W
-    const properties = agentsOpen ? agentsWidth : 0
-    const island = propertiesShown ? properties + INSPECTOR_W : properties
-    return { toolRail, properties, island, left: toolRail + RAIL_W, right: island + RAIL_W }
+    const island = propertiesShown ? INSPECTOR_W : 0
+    return { toolRail, properties: 0, island, left: toolRail + RAIL_W, right: island + RAIL_W }
   }
   const toolRail = layersOpen ? EDGE + layersWidth + 12 : EDGE + RAIL_W + 10
-  const properties = agentsOpen ? EDGE + agentsWidth + 8 : EDGE
-  const island = propertiesShown ? properties + INSPECTOR_W + 10 : agentsOpen ? EDGE + agentsWidth + 10 : EDGE
-  return { toolRail, properties, island, left: toolRail + RAIL_W + 16, right: island + RAIL_W + 10 }
+  const island = propertiesShown ? EDGE + INSPECTOR_W + 10 : EDGE
+  return { toolRail, properties: EDGE, island, left: toolRail + RAIL_W + 16, right: island + RAIL_W + 10 }
 }
 
 const STARTER_HTML = `<!doctype html>
@@ -231,6 +210,7 @@ export function CanvasPage({
   onSignIn?: () => void
 }) {
   const t = useT()
+  const personal = isPersonalLocal()
   const canvas = useStore((s) => s.canvas)
   const connected = useStore((s) => s.connected)
   const presences = useStore((s) => s.presences)
@@ -247,9 +227,9 @@ export function CanvasPage({
   const isMobile = useIsMobile()
   const mobileGuest = guest && isMobile
   const [guestSheetExpanded, setGuestSheetExpanded] = useState(true)
-  useCanvasAppBanner(canvasId)
+  useCanvasAppBanner(personal ? undefined : canvasId)
   const prototypeMode = useStore((s) => s.prototypeMode)
-  const [panelWidths, setPanelWidths] = useState(readPanelWidths)
+  const [savedLayersWidth, setLayersWidth] = useState(readLayersWidth)
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth)
   /* a day spent editing a canvas counts toward Home's GitHub star ask (StarCard) */
   useEffect(() => {
@@ -262,15 +242,19 @@ export function CanvasPage({
   }, [])
   useEffect(() => {
     try {
-      localStorage.setItem(PANEL_WIDTH_KEY, JSON.stringify(panelWidths))
+      localStorage.setItem(PANEL_WIDTH_KEY, JSON.stringify({ layers: savedLayersWidth }))
     } catch {
       /* Resizing still works when preferences cannot be saved. */
     }
-  }, [panelWidths])
+  }, [savedLayersWidth])
   /* open on desktop for anyone signed in: an editor gets the Agents panel,
      a viewer or commenter its Comments tab alone (ActivityPanel). A guest has
      no panel at all — the team's conversation is not sent to them. */
-  const [showActivity, setShowActivity] = useState(() => !guest && !window.matchMedia('(max-width: 900px)').matches)
+  const [showActivity, setShowActivity] = useState(
+    () =>
+      !guest &&
+      (new URLSearchParams(location.search).get('connect') === '1' || !window.matchMedia('(max-width: 900px)').matches),
+  )
   /* ?connect=1 (the "connect your agent" email) lands on the Connect AI
      modal; the flag comes off the URL once the page is up so a reload or a
      copied link does not reopen it */
@@ -278,9 +262,10 @@ export function CanvasPage({
   useEffect(() => {
     const url = new URL(location.href)
     if (url.searchParams.get('connect') !== '1') return
+    if (personal) useStore.getState().setPanelTab('tasks')
     url.searchParams.delete('connect')
     history.replaceState(history.state, '', `${url.pathname}${url.search}${url.hash}`)
-  }, [])
+  }, [personal])
   const [showShare, setShowShare] = useState(false)
   /* the frame the player was launched on, while presenting */
   const [presenting, setPresenting] = useState<string | null>(null)
@@ -406,6 +391,7 @@ export function CanvasPage({
      selection walk on ↩ and Tab, the arrow nudge and Esc */
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
+      if (e.defaultPrevented) return
       const typing = isTypingTarget(e.target)
       /* an open menu has the keyboard, as in Figma: a letter is its
          typeahead and no shortcut runs. The canvas's own chords are still
@@ -651,7 +637,7 @@ export function CanvasPage({
     setShowActivity(true)
     if (state.uiHidden) state.toggleUiHidden()
     state.setPanelTab('tasks')
-    state.requestComposerFocus()
+    if (!personal) state.requestComposerFocus()
   }
 
   /* lend the action registry what only this page holds, fresh every render */
@@ -667,6 +653,10 @@ export function CanvasPage({
       openShortcuts: () => setShortcutsOpen(true),
       goToFiles: () => navigate('/'),
       openDocs: () => {
+        if (personal) {
+          navigate(`/docs?from=/c/${canvasId}`)
+          return
+        }
         /* the desktop shell drops window.open, so it hands the page to the system browser */
         if (!openExternal(`${location.origin}/docs`)) window.open('/docs', '_blank', 'noopener,noreferrer')
       },
@@ -739,7 +729,7 @@ export function CanvasPage({
   async function addFrame() {
     if (readOnly) return
     const n = (canvas?.frames.length ?? 0) + 1
-    const frame = await createCenteredFrame(canvasId, `Frame ${n}`, STARTER_HTML)
+    const frame = await createCenteredFrame(canvasId, t('canvas.numberedFrame', { count: n }), STARTER_HTML)
     select(frame.id)
   }
 
@@ -789,32 +779,13 @@ export function CanvasPage({
   const rulerInset = rulersShown && !docked ? RULER_PX : 0
   const hasSelection = useStore((s) => s.selectedIds.length > 0)
 
-  const fixedChrome = chromeLayout({
-    layersOpen,
-    propertiesShown,
-    agentsOpen: showActivity,
-    layersWidth: 0,
-    agentsWidth: 0,
-    docked,
-  })
-  const panels = fitPanelWidths({
-    saved: panelWidths,
-    viewport: viewportWidth,
-    /* docked, the panels squeeze the stage itself, so it keeps a usable width */
-    reserved: fixedChrome.left + fixedChrome.right + rulerInset + (docked ? DOCKED_STAGE_MIN : 0),
-    layersOpen,
-    agentsOpen: showActivity,
-  })
-  const layersWidth = panels.layers
-  const agentsWidth = panels.agents
-  const chrome = chromeLayout({
-    layersOpen,
-    propertiesShown,
-    agentsOpen: showActivity,
-    layersWidth,
-    agentsWidth,
-    docked,
-  })
+  const fixedChrome = chromeLayout(layersOpen, propertiesShown, 0, docked)
+  const layers = fitLayersWidth(
+    savedLayersWidth,
+    viewportWidth,
+    fixedChrome.left + fixedChrome.right + rulerInset + (docked ? DOCKED_STAGE_MIN : 0),
+  )
+  const chrome = chromeLayout(layersOpen, propertiesShown, layers.width, docked)
 
   /* the desktop shell's View menu: its toggles act here, and it mirrors
      their state; leaving the canvas disables its canvas items */
@@ -947,12 +918,12 @@ export function CanvasPage({
             docked ? 'min-[1180px]:top-1' : 'min-[1180px]:top-3.5',
           )}
         >
-          <LivePresence me={meFace} others={others} onRenameSelf={() => setRenaming(true)} />
+          {!personal && <LivePresence me={meFace} others={others} onRenameSelf={() => setRenaming(true)} />}
         </div>
         <div className="ml-auto flex flex-none items-center gap-2 max-md:hidden">
           {!guest && (
             <BarPill>
-              {!readOnly && (
+              {!readOnly && !personal && (
                 <>
                   <Button
                     variant="bare"
@@ -973,7 +944,7 @@ export function CanvasPage({
             </BarPill>
           )}
           <BarPill>
-            {!guest && (
+            {!guest && !personal && (
               <Button variant="bare" className={barPillBtn} onClick={() => setShowShare(true)}>
                 <ShareUpIcon className="size-3.5" />
                 {t('canvas.share')}
@@ -997,7 +968,7 @@ export function CanvasPage({
           {/* the bar's one black action — it opens the MCP connection modal;
               an agent connected through a view or comment link could not
               change anything, so readers are not offered it */}
-          {!readOnly && (
+          {!readOnly && !personal && (
             <Button
               variant="primary"
               className={cn(docked ? barPrimaryCompactBtn : barPrimaryBtn, 'shadow-ring')}
@@ -1009,7 +980,7 @@ export function CanvasPage({
           )}
         </div>
         <div className="ml-auto hidden shrink-0 items-center gap-1.5 max-md:flex">
-          {!readOnly && (
+          {!readOnly && !personal && (
             <Button
               variant="primary"
               className={cn(docked ? barPrimaryCompactBtn : barPrimaryBtn, 'shadow-ring')}
@@ -1104,11 +1075,16 @@ export function CanvasPage({
                   </span>
                 </Button>
               )}
+              {!personal && !readOnly && !isMobile && (
+                <ErrorBoundary>
+                  <Onboarding canvasId={canvasId} />
+                </ErrorBoundary>
+              )}
             </div>
             {/* the presence pill in the bar already carries each agent's status
                 line; this per-agent stack is only for windows too narrow for it */}
-            <WorkingNow style={{ left: chrome.left }} className="min-[1180px]:hidden" />
-            {!readOnly && (
+            {!personal && <WorkingNow style={{ left: chrome.left }} className="min-[1180px]:hidden" />}
+            {!personal && !readOnly && isMobile && (
               <ErrorBoundary>
                 <Onboarding canvasId={canvasId} />
               </ErrorBoundary>
@@ -1122,24 +1098,22 @@ export function CanvasPage({
                   resize={{
                     label: t('canvas.resizeLayers'),
                     edge: 'right',
-                    width: layersWidth,
+                    width: layers.width,
                     min: LAYERS_MIN,
-                    max: panels.layersMax,
-                    /* the other panel keeps the width it shows, not a larger saved
-                       one the window had squeezed */
-                    onResize: (layers) =>
-                      setPanelWidths((widths) => ({ layers, agents: showActivity ? panels.agents : widths.agents })),
+                    max: layers.max,
+                    onResize: setLayersWidth,
                   }}
                 />
               ) : (
                 <LayersRailToggle docked={docked} />
               ))}
-            {isMobile && !showActivity && !guest && (
-              <MobilePanelTabs
-                onOpen={(tab) => {
-                  useStore.getState().setPanelTab(tab)
-                  setShowActivity(true)
-                }}
+            {!guest && (
+              <ActivityDock
+                canvasId={canvasId}
+                open={showActivity}
+                onOpenChange={setShowActivity}
+                left={isMobile ? 8 : docked ? chrome.left + FLOAT_GAP : chrome.left}
+                right={isMobile ? 8 : chrome.right + FLOAT_GAP}
               />
             )}
             {!isMobile && !readOnly && selectedFrame && panelElement && !deferPanel && (
@@ -1156,29 +1130,10 @@ export function CanvasPage({
               <Inspector frame={selectedFrame} surface={panelSurface} style={{ right: chrome.properties }} />
             )}
             {!isMobile && pageShown && <PagePanel surface={panelSurface} style={{ right: chrome.properties }} />}
-            {!isMobile && showActivity && (
-              <ActivityPanel
-                canvasId={canvasId}
-                onClose={() => setShowActivity(false)}
-                surface={panelSurface}
-                style={{ right: docked ? 0 : EDGE }}
-                resize={{
-                  label: t('canvas.resizeAgents'),
-                  edge: 'left',
-                  width: agentsWidth,
-                  min: AGENTS_MIN,
-                  max: panels.agentsMax,
-                  onResize: (agents) =>
-                    setPanelWidths((widths) => ({ agents, layers: layersOpen ? panels.layers : widths.layers })),
-                }}
-              />
-            )}
             {!isMobile && (
               <SideRail
                 style={{ right: chrome.island }}
                 docked={docked}
-                agentsOpen={showActivity}
-                onToggleAgents={() => setShowActivity((open) => !open)}
                 inspectorOpen={propertiesShown}
                 inspectorAvailable={!readOnly}
                 inspectTarget={selectedFrame ? (elementPicked ? 'element' : 'frame') : 'page'}
@@ -1235,7 +1190,7 @@ export function CanvasPage({
                 >
                   <LayersIcon /> {t('canvas.layers')}
                 </Button>
-                {!readOnly && (
+                {!readOnly && !personal && (
                   <Button
                     variant="ghost"
                     className="h-11 justify-start gap-2.5 border-line bg-surface px-4"
@@ -1247,7 +1202,7 @@ export function CanvasPage({
                     <ImportIcon /> {t('canvas.importWebsite')}
                   </Button>
                 )}
-                {!guest && (
+                {!guest && !personal && (
                   <Button
                     variant="ghost"
                     className="h-11 justify-start gap-2.5 border-line bg-surface px-4"
@@ -1333,31 +1288,20 @@ export function CanvasPage({
               {selectedFrame && <Inspector frame={selectedFrame} surface="inline" />}
             </SheetContent>
           </Sheet>
-          <Sheet open={showActivity && !uiHidden} onOpenChange={setShowActivity}>
-            <SheetContent
-              side="bottom"
-              showCloseButton={false}
-              /* no focus ring on the first tab or field as the sheet rises,
-                 as in the Layers sheet: the finger is the focus on a phone */
-              onOpenAutoFocus={(e) => e.preventDefault()}
-              className="max-h-[calc(100svh-56px)] gap-0 overflow-hidden rounded-t-panel border-line bg-surface p-0 shadow-pop data-[side=bottom]:h-[min(78svh,680px)]"
-            >
-              <SheetTitle className="sr-only">{t('canvas.canvasActivity')}</SheetTitle>
-              <ActivityPanel canvasId={canvasId} onClose={() => setShowActivity(false)} surface="inline" />
-            </SheetContent>
-          </Sheet>
         </>
       )}
 
-      {renaming && <RenameSelfModal current={me.name} onClose={() => setRenaming(false)} />}
+      {!personal && renaming && <RenameSelfModal current={me.name} onClose={() => setRenaming(false)} />}
       {/* ?connect=1 and ?import=1 can ask for these on any link; only an editor gets them */}
-      {showConnect && editorReady && <ConnectModal canvasId={canvasId} onClose={() => setShowConnect(false)} />}
+      {!personal && showConnect && editorReady && (
+        <ConnectModal canvasId={canvasId} onClose={() => setShowConnect(false)} />
+      )}
       {presenting && <PresentMode frameId={presenting} onClose={() => setPresenting(null)} />}
       {paletteOpen && (
         <CommandPalette
           onClose={() => setPaletteOpen(false)}
           onAsk={
-            guest || readOnly
+            personal || guest || readOnly
               ? null
               : (prompt) => {
                   useStore.getState().setComposerDraft(canvasId, prompt)
@@ -1387,7 +1331,7 @@ export function CanvasPage({
           )
         }}
       />
-      {showShare && canvas && (
+      {!personal && showShare && canvas && (
         <ShareModal
           key={canvas.id}
           canvas={canvas}
@@ -1402,7 +1346,7 @@ export function CanvasPage({
           }}
         />
       )}
-      {limitWall && (
+      {!personal && limitWall && (
         <LimitWall
           canvasId={canvasId}
           onClose={() => useStore.getState().setLimitWall(false)}
@@ -1420,7 +1364,7 @@ export function CanvasPage({
           onClose={() => setExporting(null)}
         />
       )}
-      {showImport && editorReady && (
+      {!personal && showImport && editorReady && (
         <ImportModal
           canvasId={canvasId}
           installPass={ghInstallPass}
@@ -1470,7 +1414,7 @@ export function CanvasPage({
           </Toast>
         )
       )}
-      <CardFailureNotices />
+      {!personal && <CardFailureNotices />}
     </div>
   )
 }

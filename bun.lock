@@ -12,6 +12,7 @@
         "@electric-sql/pglite-pg18": "npm:@electric-sql/pglite@0.5.17",
         "@electric-sql/pglite-tools": "^0.5.1",
         "@modelcontextprotocol/sdk": "^1.32.2",
+        "@orshot/colorshot": "0.2.0",
         "@radix-ui/react-alert-dialog": "^1.2.1",
         "@radix-ui/react-collapsible": "^1.2.1",
         "@radix-ui/react-context-menu": "^2.4.1",
@@ -571,6 +572,8 @@
     "@puppeteer/browsers": ["@puppeteer/browsers@3.3.0", "", { "dependencies": { "modern-tar": "^0.8.6", "yargs": "^18.0.0" }, "peerDependencies": { "proxy-agent": ">=8.0.1", "yauzl": "^2.10.0 || ^3.4.0" }, "optionalPeers": ["proxy-agent", "yauzl"], "bin": { "browsers": "lib/main-cli.js" } }, "sha512-ZiOVHQ5KmsinwZJMwRc/a3xsGHbi9dRuAyf2gq4i9J5vRaI4r7SSIaJUniF1JVClG+qNoVdtBBWfL08N9Oib6g=="],
 
     "@radix-ui/number": ["@radix-ui/number@1.1.3", "", {}, "sha512-Road2bidD0uu/1BGDOWNdPI06g0lIRy6IF9GZcIrDK2KGItfor8IQwQa+yM2ERgHM1MmHxaxpTzk0/Jp42lNfA=="],
+
+    "@orshot/colorshot": ["@orshot/colorshot@0.2.0", "", { "peerDependencies": { "react": "^18.0.0 || ^19.0.0", "react-dom": "^18.0.0 || ^19.0.0", "vue": "^3.5.0" }, "optionalPeers": ["react", "react-dom", "vue"] }, "sha512-2s5F8MaaA/3uwOTS8L92t9RcIPrGjTG9zJTxc9Qf/YXCG+yjPKTMEMyB17G8R867gl/ipvc6me47Siam7NefGw=="],
 
     "@radix-ui/primitive": ["@radix-ui/primitive@1.2.0", "", {}, "sha512-KABY+VMIRPJL+Vyzv/335FEhXXD/xDv8BMb1kl48/aXJZMH0LtHCTx5ga5RnxaEP3nZHtmTLf1P9vanmFX46bw=="],
 

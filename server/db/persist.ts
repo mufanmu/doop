@@ -5,6 +5,8 @@ import path from 'node:path'
 import { nanoid } from 'nanoid'
 import { and, desc, eq, getTableColumns, inArray, lt, sql } from 'drizzle-orm'
 import { db } from './index.ts'
+import { dataDir } from '../dataDir.ts'
+import { env } from '../env.ts'
 import * as t from './schema.ts'
 import { extractAssetIds } from '../assets.ts'
 import { AGENT_ROLES, roleByAgentName } from '../../shared/agents.ts'
@@ -1755,7 +1757,7 @@ export async function hydrate(): Promise<Hydrated> {
 
 /** One-time import of the pre-DB data/store.json so existing canvases survive. */
 export async function importLegacyJson(): Promise<Canvas[] | null> {
-  const file = path.join(process.cwd(), 'data', 'store.json')
+  const file = path.join(dataDir, 'store.json')
   let parsed: Canvas[]
   try {
     parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
@@ -1766,7 +1768,14 @@ export async function importLegacyJson(): Promise<Canvas[] | null> {
   for (const c of parsed) {
     await db
       .insert(t.canvases)
-      .values({ id: c.id, name: c.name, createdAt: c.createdAt, updatedAt: c.updatedAt })
+      .values({
+        id: c.id,
+        name: c.name,
+        ownerId: env.DOOP_LOCAL_PERSONAL ? c.ownerId : undefined,
+        workspaceId: env.DOOP_LOCAL_PERSONAL ? c.workspaceId : undefined,
+        createdAt: c.createdAt,
+        updatedAt: c.updatedAt,
+      })
       .onConflictDoNothing()
     for (const f of c.frames) await writeFrame(f)
   }

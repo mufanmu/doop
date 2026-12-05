@@ -25,9 +25,10 @@ import {
   type CanvasAction,
   type MenuId,
 } from './actions/registry'
-import { onLocaleChange, t } from './i18n'
+import { getLocale, onLocaleChange, t } from './i18n'
 import { isTypingTarget } from './keys'
 import { useStore } from './store'
+import { isPersonalLocal } from './personalLocal'
 
 /** One row of a native menu; `null` in a menu's items is a separator. */
 export interface NativeMenuItem {
@@ -123,16 +124,27 @@ function rows(actions: readonly CanvasAction[]): (NativeMenuItem | null)[] {
 
 /** Every menu the page puts in the bar, in the registry's order. */
 export function nativeMenus(): NativeMenu[] {
+  const personal = isPersonalLocal()
   return MENUS.map((menu) => {
-    const own = ACTIONS.filter((a) => a.menu === menu.id && !SHELL_OWNED.has(a.id))
-    const lead = menu.id === 'help' ? ACTIONS.filter((a) => HELP_LEAD.includes(a.id)).map(item) : []
+    const own = ACTIONS.filter(
+      (a) =>
+        a.menu === menu.id &&
+        !SHELL_OWNED.has(a.id) &&
+        !(personal && ['import', 'customer-support', 'feedback', 'upgrade'].includes(a.id)),
+    )
+    const lead =
+      menu.id === 'help'
+        ? ACTIONS.filter((a) => HELP_LEAD.includes(a.id) || (personal && a.id === 'ask-agent')).map(item)
+        : []
     return { id: menu.id, label: t(menu.label), items: lead.length ? [...lead, null, ...rows(own)] : rows(own) }
   })
 }
 
 /** What each item in the bar shows now. */
 export function nativeStates(): NativeItemState[] {
-  const inBar = (a: CanvasAction) => !SHELL_OWNED.has(a.id) && (a.menu !== 'general' || HELP_LEAD.includes(a.id))
+  const inBar = (a: CanvasAction) =>
+    !SHELL_OWNED.has(a.id) &&
+    (a.menu !== 'general' || HELP_LEAD.includes(a.id) || (isPersonalLocal() && a.id === 'ask-agent'))
   return ACTIONS.filter(inBar).map((a) => {
     const enabled = isEnabled(a)
     return [a.id, enabled, a.checked ? enabled && a.checked() : null]
@@ -183,6 +195,7 @@ type Invoke = (command: string, args: Record<string, unknown>) => Promise<unknow
 type Listen = <T>(event: string, handler: (e: { payload: T }) => void) => Promise<unknown>
 type AppMenuBridge = {
   __DOOP_APP_MENU__?: boolean
+  __DOOP_SHELL_LOCALE__?: boolean
   __TAURI__?: { core?: { invoke?: Invoke }; event?: { listen?: Listen } }
 }
 
@@ -224,13 +237,20 @@ function scheduleSync() {
 
 function buildAppMenu() {
   shown.clear()
-  invoke('app_menu_set', { menus: nativeMenus() })
+  invoke('app_menu_set', { menus: nativeMenus(), locale: getLocale() })
   syncAppMenu()
 }
 
 /** Hand the menu bar to the page; once, from the shell's start-up. */
 export function initAppMenu() {
-  if (!hasAppMenu()) return
+  if (!hasAppMenu()) {
+    if (bridge.__DOOP_SHELL_LOCALE__) {
+      const syncLocale = () => invoke('app_menu_set', { menus: [], locale: getLocale() })
+      syncLocale()
+      onLocaleChange(syncLocale)
+    }
+    return
+  }
   buildAppMenu()
   onLocaleChange(buildAppMenu)
   onActionHostChange(scheduleSync)

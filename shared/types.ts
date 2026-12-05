@@ -5,6 +5,7 @@ import type { ComponentDef, WireComponentDef } from './components.ts'
 import type { AgentRole } from './agents.ts'
 import type { DesignToken } from './designTokens.ts'
 import type { RunnerPick } from './agentRunner.ts'
+import type { McpWorkingTarget } from './mcpWork.ts'
 
 export interface Frame {
   id: string
@@ -679,6 +680,7 @@ export type ServerMessage =
       loadedPageIds?: string[]
       presences: Presence[]
       activity: ActivityItem[]
+      mcpWorking?: McpWorkingTarget[]
       tasks: AgentTask[]
       feedback: TaskFeedback[]
       comments: ElementComment[]
@@ -697,6 +699,8 @@ export type ServerMessage =
   | { type: 'editing'; clientId: string; frameId: string | null }
   | { type: 'status'; clientId: string; status: string | null }
   | { type: 'task'; task: AgentTask }
+  | { type: 'mcp:working'; target: McpWorkingTarget }
+  | { type: 'mcp:finished'; id: string }
   | { type: 'feedback'; feedback: TaskFeedback }
   | { type: 'comment'; comment: ElementComment }
   | {

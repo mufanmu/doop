@@ -5,6 +5,7 @@ import { roleAllows, type CanvasRole } from '../shared/canvasRole.ts'
 import { canvasPages } from '../shared/pages.ts'
 import type { Actor, Frame } from '../shared/types.ts'
 import { canvasRole } from './access.ts'
+import { env } from './env.ts'
 import * as actions from './actions.ts'
 import { isAgentKeySecret, verifyAgentKey } from './agentKeys.ts'
 import { captureThrottled } from './analytics.ts'
@@ -155,6 +156,7 @@ export function mountAgentApi(app: express.Express): void {
     try {
       const codexCanvas = req.get(CODEX_CANVAS_HEADER)
       if (codexCanvas !== undefined && !req.headers.authorization) {
+        if (env.DOOP_LOCAL_PERSONAL) return fail(res, 401, 'unauthorized', 'use a personal workspace agent key')
         // A sandboxed frame or foreign site cannot supply same-origin Fetch Metadata.
         if (!codexCanvas || req.get('sec-fetch-site') !== 'same-origin' || !['GET', 'PUT'].includes(req.method))
           return fail(res, 403, 'forbidden', 'Codex frame requests must come from the signed-in Doop page')

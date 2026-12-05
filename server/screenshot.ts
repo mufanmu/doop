@@ -4,6 +4,7 @@ import path from 'node:path'
 import puppeteer, { type Browser, type Page } from 'puppeteer-core'
 import type { Frame } from '../shared/types.ts'
 import { placeInHead } from '../shared/htmlSlots.ts'
+import { rebaseLocalAssetUrls } from '../shared/localAssetUrls.ts'
 import { composedHtml, isWholeDocument } from './frameCompose.ts'
 import { guardPublicPageRequests } from './publicUrl.ts'
 import { withHostedIcons } from './iconProxy.ts'
@@ -57,7 +58,7 @@ export function findBrowserPath(): string | null {
 /** Whether the server has a browser to render with: a remote one
  *  (REMOTE_BROWSER_URL) or a local executable. */
 export function rendererAvailable(): boolean {
-  return !!env.REMOTE_BROWSER_URL || findBrowserPath() !== null
+  return !!remoteBrowserUrl || findBrowserPath() !== null
 }
 
 function findBrowser(): string {
@@ -124,7 +125,7 @@ export function connectRemoteBrowser(url: string, token: string | undefined): Pr
   )
 }
 
-const remoteBrowserUrl = env.REMOTE_BROWSER_URL
+const remoteBrowserUrl = env.DOOP_LOCAL_PERSONAL ? undefined : env.REMOTE_BROWSER_URL
 
 /* A local Chromium holds some 350 MB across its processes once it has rendered
    anything (#424); closed when idle, the next render launches it again */
@@ -191,12 +192,13 @@ export function frameViewport(width: number, height: number, deviceScaleFactor =
 async function loadFrameInto(page: Page, frame: Frame, fitting = false): Promise<void> {
   const assetOrigin = new URL(env.BETTER_AUTH_URL).origin
   await guardPublicPageRequests(page, {
+    localOnly: env.DOOP_LOCAL_PERSONAL,
     allowUrl: (url) =>
       (url.origin === assetOrigin && /^\/(?:a|icons|photos)\//.test(url.pathname)) ||
       /* webfonts referenced by imported frames (imports request the
          source design's families from Google Fonts) */
-      url.origin === 'https://fonts.googleapis.com' ||
-      url.origin === 'https://fonts.gstatic.com',
+      (!env.DOOP_LOCAL_PERSONAL &&
+        (url.origin === 'https://fonts.googleapis.com' || url.origin === 'https://fonts.gstatic.com')),
   })
   /* A viewport does not need to span an entire imported landing page for
      layout/computed-style inspection; full-page content remains in the DOM. */
@@ -206,6 +208,7 @@ async function loadFrameInto(page: Page, frame: Frame, fitting = false): Promise
      inherits the page origin; here a <base> stands in for it — unless the
      frame brought its own (website imports do). */
   let html = withHostedPhotos(withHostedIcons(renderDocument(frame)))
+  if (env.DOOP_LOCAL_PERSONAL) html = rebaseLocalAssetUrls(html, assetOrigin)
   /* the editor morphs every design into a standards-mode document (FRAME_BOOTSTRAP in
      src/lib/frameRuntime.ts), so a design without a doctype renders the same way here */
   if (!/^\s*<!doctype/i.test(html)) html = `<!doctype html>${html}`

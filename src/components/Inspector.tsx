@@ -533,14 +533,7 @@ function FrameFillSection({ frame }: { frame: Frame }) {
   const { selector } = fill
 
   function apply(styles: StylePatch) {
-    /* the colour is the fill: a gradient over it goes, and a token set
-       through the shorthand is unset before the longhand replaces it */
-    const patch: StylePatch = {
-      ...(fill?.shorthand && 'background-color' in styles ? { background: null } : {}),
-      ...styles,
-      ...(fill?.overlay && 'background-color' in styles ? { 'background-image': 'none' } : {}),
-    }
-    styleElement(frame.id, selector, patch)
+    styleElement(frame.id, selector, styles)
       .then(() => readFillInto(latest, frame.id, setRead))
       .catch(console.error)
   }
@@ -554,12 +547,7 @@ function FrameFillSection({ frame }: { frame: Frame }) {
     <PropertyScrubContext.Provider
       value={{ onStart: () => scrub('begin'), onEnd: (cancel) => scrub(cancel ? 'cancel' : 'commit') }}
     >
-      <FillSection
-        frame={frame}
-        selector={selector}
-        info={{ backgroundColor: fill.backgroundColor, inline: fill.inline, vector: null, image: fill.image }}
-        apply={apply}
-      />
+      <FillSection frame={frame} selector={selector} info={{ ...fill, vector: null }} apply={apply} />
     </PropertyScrubContext.Provider>
   )
 }

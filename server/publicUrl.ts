@@ -244,6 +244,7 @@ export async function guardPublicPageRequests(
   page: Page,
   options: {
     allowUrl?: (url: URL) => boolean
+    localOnly?: boolean
     fetchUrl?: typeof fetchPinnedPublicUrl
     offNetwork?: boolean
   } = {},
@@ -268,6 +269,10 @@ export async function guardPublicPageRequests(
         const requested = new URL(raw)
         if (options.allowUrl?.(requested)) {
           await request.continue()
+          return
+        }
+        if (options.localOnly) {
+          await request.abort('blockedbyclient')
           return
         }
         parsePublicHttpUrl(raw)

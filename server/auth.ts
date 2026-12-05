@@ -11,7 +11,7 @@ import { db } from './db/index.ts'
 import * as authSchema from './db/auth-schema.ts'
 import { store } from './store.ts'
 import * as demo from './demo.ts'
-import { mailerConfigured, sendMail } from './mailer.ts'
+import { mailerConfigured, mailText, sendMail } from './mailer.ts'
 import { acceptInvites, joinDefaultWorkspace } from './workspaces.ts'
 import { getInstanceSettings } from './instanceSettings.ts'
 import { purgeUserData } from './accountDeletion.ts'
@@ -588,8 +588,11 @@ function buildAuth() {
       sendResetPassword: async ({ user, url }) => {
         await sendMail({
           to: user.email,
-          subject: 'Reset your doop password',
-          text: `Hi ${user.name || 'there'},\n\nSomeone asked to reset the password for this doop account. If that was you, open this link (valid for 1 hour):\n\n${url}\n\nIf it wasn't you, ignore this email — nothing changes.`,
+          subject: mailText('Reset your doop password', '重置你的 Doop 密码'),
+          text: mailText(
+            `Hi ${user.name || 'there'},\n\nSomeone asked to reset the password for this doop account. If that was you, open this link (valid for 1 hour):\n\n${url}\n\nIf it wasn't you, ignore this email — nothing changes.`,
+            `${user.name || '你好'}，\n\n有人请求重置此 Doop 账户的密码。如果是你本人操作，请打开以下链接。链接在 1 小时内有效。\n\n${url}\n\n如果你没有发起此请求，可以忽略这封邮件。`,
+          ),
         })
       },
     },
@@ -618,8 +621,11 @@ function buildAuth() {
         if (change) return sendMail(verificationMail(user, change, withLanding(url, 'done')))
         await sendMail({
           to: user.email,
-          subject: 'Verify your doop email',
-          text: `Hi ${user.name || 'there'},\n\nConfirm this email address to activate your doop account:\n\n${url}\n\nIf you didn't sign up for doop, ignore this email.`,
+          subject: mailText('Verify your doop email', '验证你的 Doop 邮箱'),
+          text: mailText(
+            `Hi ${user.name || 'there'},\n\nConfirm this email address to activate your doop account:\n\n${url}\n\nIf you didn't sign up for doop, ignore this email.`,
+            `${user.name || '你好'}，\n\n请打开以下链接验证此邮箱，激活你的 Doop 账户。\n\n${url}\n\n如果你没有注册 Doop，可以忽略这封邮件。`,
+          ),
         })
       },
     },

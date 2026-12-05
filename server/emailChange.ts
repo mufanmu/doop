@@ -2,7 +2,7 @@ import type { BetterAuthPlugin } from 'better-auth'
 import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api'
 import { jwtVerify } from 'jose'
 import { env } from './env.ts'
-import { mailerConfigured, sendMail } from './mailer.ts'
+import { mailerConfigured, mailText, sendMail } from './mailer.ts'
 import { capture } from './analytics.ts'
 import { SIGN_IN_PATH } from '../shared/signInPath.ts'
 import {
@@ -103,8 +103,11 @@ function greeting(person: Person): string {
 export function confirmationMail(person: Person, newEmail: string, url: string) {
   return {
     to: person.email,
-    subject: 'Confirm your new doop sign-in email',
-    text: `${greeting(person)}\n\nSomeone signed in to your doop account asked to change its sign-in email from ${person.email} to ${newEmail}. If that was you, open this link (valid for 1 hour). You will be asked to sign in first if you are not already:\n\n${url}\n\nWe then send a link to ${newEmail}; the change is made once you open that one too.\n\nIf it wasn't you, ignore this email and nothing changes. Whoever asked knew your password, so change it in Settings → Your account.`,
+    subject: mailText('Confirm your new doop sign-in email', '确认你的新 Doop 登录邮箱'),
+    text: mailText(
+      `${greeting(person)}\n\nSomeone signed in to your doop account asked to change its sign-in email from ${person.email} to ${newEmail}. If that was you, open this link (valid for 1 hour). You will be asked to sign in first if you are not already:\n\n${url}\n\nWe then send a link to ${newEmail}; the change is made once you open that one too.\n\nIf it wasn't you, ignore this email and nothing changes. Whoever asked knew your password, so change it in Settings → Your account.`,
+      `${person.name || '你好'}，\n\n你的 Doop 账户请求将登录邮箱从 ${person.email} 更改为 ${newEmail}。如果是你本人操作，请登录后打开以下链接。链接在 1 小时内有效。\n\n${url}\n\n我们随后会向 ${newEmail} 发送验证链接，完成验证后更改生效。\n\n如果你没有发起此请求，可以忽略这封邮件。发起者知道你的密码，请在「设置 → 你的账户」中更改密码。`,
+    ),
   }
 }
 
@@ -112,8 +115,11 @@ export function confirmationMail(person: Person, newEmail: string, url: string) 
 export function verificationMail(person: Person, change: EmailChange, url: string) {
   return {
     to: change.to,
-    subject: 'Verify your new doop sign-in email',
-    text: `${greeting(person)}\n\nThe doop account ${change.from} asked to use ${change.to} as its sign-in email. To finish, open this link (valid for 1 hour). You will be asked to sign in to that account first if you are not already:\n\n${url}\n\nIf ${change.from} is not your account, ignore this email: this address is not added to anyone's account.`,
+    subject: mailText('Verify your new doop sign-in email', '验证你的新 Doop 登录邮箱'),
+    text: mailText(
+      `${greeting(person)}\n\nThe doop account ${change.from} asked to use ${change.to} as its sign-in email. To finish, open this link (valid for 1 hour). You will be asked to sign in to that account first if you are not already:\n\n${url}\n\nIf ${change.from} is not your account, ignore this email: this address is not added to anyone's account.`,
+      `${person.name || '你好'}，\n\nDoop 账户 ${change.from} 请求使用 ${change.to} 登录。请先登录该账户，再打开以下链接完成验证。链接在 1 小时内有效。\n\n${url}\n\n如果 ${change.from} 不是你的账户，可以忽略这封邮件。`,
+    ),
   }
 }
 
@@ -121,8 +127,11 @@ export function verificationMail(person: Person, change: EmailChange, url: strin
 function changedNotice(person: Person, oldEmail: string) {
   return {
     to: oldEmail,
-    subject: 'Your doop sign-in email changed',
-    text: `${greeting(person)}\n\nYour doop account now signs in with ${person.email}, so ${oldEmail} no longer does.\n\nIf you didn't make this change, ${env.FEEDBACK_EMAIL ? 'reply to this email' : 'tell whoever runs this doop'} right away.`,
+    subject: mailText('Your doop sign-in email changed', '你的 Doop 登录邮箱已更改'),
+    text: mailText(
+      `${greeting(person)}\n\nYour doop account now signs in with ${person.email}, so ${oldEmail} no longer does.\n\nIf you didn't make this change, ${env.FEEDBACK_EMAIL ? 'reply to this email' : 'tell whoever runs this doop'} right away.`,
+      `${person.name || '你好'}，\n\n你的 Doop 账户已改用 ${person.email} 登录，原邮箱 ${oldEmail} 已无法登录。\n\n如果你没有发起更改，请立即${env.FEEDBACK_EMAIL ? '回复此邮件' : '联系 Doop 服务器管理员'}。`,
+    ),
     replyTo: env.FEEDBACK_EMAIL,
   }
 }

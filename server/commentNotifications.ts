@@ -2,7 +2,7 @@ import * as actions from './actions.ts'
 import { store } from './store.ts'
 import { workspaceMemberIds } from './workspaces.ts'
 import { canAccessCanvas } from './access.ts'
-import { mailerConfigured, sendMail } from './mailer.ts'
+import { mailerConfigured, mailText, sendMail } from './mailer.ts'
 import { mailableForComments, type Mailable } from './notificationPrefs.ts'
 import { commentLink, settingsLink } from './links.ts'
 import type { CanvasEvent } from './events.ts'
@@ -114,8 +114,14 @@ function mentionEmail(
   const text = comment.text.length > 600 ? `${comment.text.slice(0, 597)}…` : comment.text
   return {
     to: person.email,
-    subject: `${comment.from} mentioned you on ${quote(canvas.name)}`,
-    text: `Hi ${person.name || 'there'},\n\n${comment.from} mentioned you ${where}:\n\n  ${quote(text.replace(/\n/g, '\n  '))}\n\nReply in the thread:\n${commentLink(comment)}\n\n—\nYou get this because you collaborate on ${quote(canvas.name)}. Turn comment emails off under Settings → Your account: ${settingsLink('account')}\n`,
+    subject: mailText(
+      `${comment.from} mentioned you on ${quote(canvas.name)}`,
+      `${comment.from} 在${quote(canvas.name)}中提到了你`,
+    ),
+    text: mailText(
+      `Hi ${person.name || 'there'},\n\n${comment.from} mentioned you ${where}:\n\n  ${quote(text.replace(/\n/g, '\n  '))}\n\nReply in the thread:\n${commentLink(comment)}\n\n—\nYou get this because you collaborate on ${quote(canvas.name)}. Turn comment emails off under Settings → Your account: ${settingsLink('account')}\n`,
+      `${person.name || '你好'}，\n\n${comment.from} 在${frameName ? `画板${quote(frameName)}` : '画布'}中提到了你。\n\n  ${quote(text.replace(/\n/g, '\n  '))}\n\n在评论线程中回复\n${commentLink(comment)}\n\n—\n你正在协作编辑${quote(canvas.name)}。可在「设置 → 你的账户」中关闭评论邮件。\n${settingsLink('account')}\n`,
+    ),
   }
 }
 
@@ -165,19 +171,31 @@ export function digest(
   const first = items[0]
   const subject =
     n === 1 && first
-      ? `${first.comment.from} ${first.comment.parentId ? 'replied' : 'commented'} on ${quote(canvas.name)}`
+      ? mailText(
+          `${first.comment.from} ${first.comment.parentId ? 'replied' : 'commented'} on ${quote(canvas.name)}`,
+          `${first.comment.from} 在${quote(canvas.name)}中${first.comment.parentId ? '回复了评论' : '发表了评论'}`,
+        )
       : authors.length === 1
-        ? `${authors[0]} left ${n} comments on ${quote(canvas.name)}`
-        : `${n} new comments on ${quote(canvas.name)}`
+        ? mailText(
+            `${authors[0]} left ${n} comments on ${quote(canvas.name)}`,
+            `${authors[0]} 在${quote(canvas.name)}中发表了 ${n} 条评论`,
+          )
+        : mailText(`${n} new comments on ${quote(canvas.name)}`, `${quote(canvas.name)}有 ${n} 条新评论`)
   const body = items
     .map(({ comment, frameName }) => {
       const verb = comment.parentId ? 'replied in' : 'commented on'
       const where = frameName ? quote(frameName) : 'the canvas'
       const text = comment.text.length > 600 ? `${comment.text.slice(0, 597)}…` : comment.text
-      return `${comment.from} ${verb} ${where}:\n\n  ${quote(text.replace(/\n/g, '\n  '))}\n  ${commentLink(comment)}`
+      return mailText(
+        `${comment.from} ${verb} ${where}:\n\n  ${quote(text.replace(/\n/g, '\n  '))}\n  ${commentLink(comment)}`,
+        `${comment.from} 在${frameName ? quote(frameName) : '画布'}中${comment.parentId ? '回复了评论' : '发表了评论'}。\n\n  ${quote(text.replace(/\n/g, '\n  '))}\n  ${commentLink(comment)}`,
+      )
     })
     .join('\n\n')
-  const text = `Hi ${person.name || 'there'},\n\n${body}\n\n—\nYou get this because you collaborate on ${quote(canvas.name)}. Turn comment emails off under Settings → Your account: ${settingsLink('account')}\n`
+  const text = mailText(
+    `Hi ${person.name || 'there'},\n\n${body}\n\n—\nYou get this because you collaborate on ${quote(canvas.name)}. Turn comment emails off under Settings → Your account: ${settingsLink('account')}\n`,
+    `${person.name || '你好'}，\n\n${body}\n\n—\n你正在协作编辑${quote(canvas.name)}。可在「设置 → 你的账户」中关闭评论邮件。\n${settingsLink('account')}\n`,
+  )
   return { to: person.email, subject, text }
 }
 

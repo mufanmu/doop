@@ -10,7 +10,7 @@ import { env } from './env.ts'
  * (local dev, self-hosted installs with analytics off). */
 
 const PH_INGEST = env.POSTHOG_INGEST_HOST
-const PH_KEY = env.POSTHOG_KEY ?? env.VITE_POSTHOG_KEY
+const PH_KEY = env.DOOP_LOCAL_PERSONAL ? undefined : (env.POSTHOG_KEY ?? env.VITE_POSTHOG_KEY)
 
 /* What the native apps need to send their own events: the browser's public
  * project token, and they post through this server's same-origin /relay.
@@ -20,7 +20,7 @@ export interface AnalyticsConfig {
 }
 
 export function analyticsConfig(): AnalyticsConfig {
-  return { posthogKey: env.VITE_POSTHOG_KEY ?? env.POSTHOG_KEY ?? null }
+  return { posthogKey: PH_KEY ?? null }
 }
 
 export function capture(distinctId: string, event: string, properties: Record<string, unknown> = {}) {

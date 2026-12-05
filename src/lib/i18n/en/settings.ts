@@ -78,7 +78,7 @@ export const settings = {
 
   panelsTitle: 'Canvas panels',
   panelsDescription:
-    'How the canvas editor lays out Layers, the inspector and Agents in this browser. Floating panels hover over the canvas; docked panels sit flush against the window’s edges, with the canvas between them.',
+    'Float Layers and the inspector over the canvas or dock them at the window edges. Agent chat, comments, edit history and memory sit together at the lower left.',
   panelsRow: 'Layout',
   panelsAria: 'Canvas panels',
   panelsFloating: 'Floating',

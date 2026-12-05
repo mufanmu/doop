@@ -17,18 +17,21 @@ export interface CanvasInfo {
 
 type Node = { kind: 'group'; label: string; canvases: CanvasInfo[] } | { kind: 'canvas'; canvas: CanvasInfo }
 
-const PERSONAL = 'Personal'
-const SHARED = 'Shared with you'
+const PERSONAL = vscode.l10n.t('Personal')
+const SHARED = vscode.l10n.t('Shared with you')
+
+const relativeTime = new Intl.RelativeTimeFormat(vscode.env.language, { numeric: 'auto', style: 'short' })
+const dateFormat = new Intl.DateTimeFormat(vscode.env.language)
 
 function ago(ms: number | undefined): string {
   if (!ms) return ''
-  const minutes = Math.round((Date.now() - ms) / 60_000)
-  if (minutes < 1) return 'just now'
-  if (minutes < 60) return `${minutes}m ago`
+  const minutes = Math.max(0, Math.round((Date.now() - ms) / 60_000))
+  if (minutes < 1) return relativeTime.format(0, 'second')
+  if (minutes < 60) return relativeTime.format(-minutes, 'minute')
   const hours = Math.round(minutes / 60)
-  if (hours < 24) return `${hours}h ago`
+  if (hours < 24) return relativeTime.format(-hours, 'hour')
   const days = Math.round(hours / 24)
-  return days < 30 ? `${days}d ago` : new Date(ms).toLocaleDateString()
+  return days < 30 ? relativeTime.format(-days, 'day') : dateFormat.format(ms)
 }
 
 export class CanvasTree implements vscode.TreeDataProvider<Node> {
@@ -70,7 +73,7 @@ export class CanvasTree implements vscode.TreeDataProvider<Node> {
     item.tooltip = new vscode.MarkdownString(`**${canvas.name}**\n\n${canvasUrl(canvas.id)}`)
     item.iconPath = new vscode.ThemeIcon(canvas.shared ? 'organization' : 'layout')
     item.contextValue = 'canvas'
-    item.command = { command: 'doop.openCanvas', title: 'Open Canvas', arguments: [canvas] }
+    item.command = { command: 'doop.openCanvas', title: vscode.l10n.t('Open Canvas'), arguments: [canvas] }
     return item
   }
 
@@ -81,7 +84,7 @@ export class CanvasTree implements vscode.TreeDataProvider<Node> {
     try {
       canvases = await this.load()
     } catch (err) {
-      void vscode.window.showErrorMessage(`Doop: could not list canvases. ${(err as Error).message}`)
+      void vscode.window.showErrorMessage(vscode.l10n.t('Doop: could not list canvases. {0}', (err as Error).message))
       canvases = []
     }
     void vscode.commands.executeCommand('setContext', 'doop.empty', canvases.length === 0)

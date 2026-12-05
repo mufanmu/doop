@@ -12,6 +12,7 @@ export const canvas: Catalog['canvas'] = {
   toolZoom: 'Zoom',
 
   untitled: 'Sem título',
+  firstPageName: 'Página 1',
   allCanvases: 'Todos os canvases',
   readOnlyBadgeTitle: 'Seu link de compartilhamento permite explorar, mas não alterar o design',
   canComment: 'Pode comentar',
@@ -79,7 +80,7 @@ export const canvas: Catalog['canvas'] = {
   backToCanvases: 'Voltar para seus canvases',
 
   resizeLayers: 'Redimensionar painel Camadas',
-  resizeAgents: 'Redimensionar painel Agentes',
+  numberedFrame: 'Frame {count}',
   canvasActionsDescription:
     'Camadas, importar, exportar, compartilhar, modo Protótipo ou as configurações da sua conta.',
   layers: 'Camadas',

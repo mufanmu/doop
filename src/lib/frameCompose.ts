@@ -10,6 +10,8 @@ import {
 import type { ClientCanvas } from '../../shared/types'
 import { requestFrame } from './frameBridge'
 import { useStore } from './store'
+import { isPersonalLocal } from './personalLocal'
+import { rebaseLocalAssetUrls } from '../../shared/localAssetUrls'
 
 /**
  * The browser's side of shared/frameCompose.ts. The store holds each frame's
@@ -54,13 +56,17 @@ export function useComposedFrame(html: string, options?: ComposeOptions): Compos
   const themes = useStore((s) => s.canvas?.tokenThemes ?? NO_THEMES)
   const components = useStore((s) => s.canvas?.components ?? NO_COMPONENTS)
   const partial = options?.partial === true
-  return useMemo(
-    () => (html ? compose(html, { tokens, themes, components }, { partial }) : { html, shared: '' }),
-    [html, tokens, themes, components, partial],
-  )
+  return useMemo(() => {
+    if (!html) return { html, shared: '' }
+    const result = compose(html, { tokens, themes, components }, { partial })
+    return isPersonalLocal() ? { ...result, html: rebaseLocalAssetUrls(result.html, location.origin) } : result
+  }, [html, tokens, themes, components, partial])
 }
 
 /** Show `html` (a frame's source) in the frame's runtime, composed. */
 export function showFrameHtml(frameId: string, html: string) {
-  return requestFrame(frameId, 'doop:html', { html: composeFrame(html) })
+  const composed = composeFrame(html)
+  return requestFrame(frameId, 'doop:html', {
+    html: isPersonalLocal() ? rebaseLocalAssetUrls(composed, location.origin) : composed,
+  })
 }

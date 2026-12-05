@@ -25,10 +25,12 @@ export function activate(context: vscode.ExtensionContext): void {
     const signedIn = await auth.signedIn()
     await vscode.commands.executeCommand('setContext', 'doop.signedIn', signedIn)
     const user = auth.user()
-    status.text = signedIn ? '$(layout) Doop' : '$(layout) Doop: sign in'
+    status.text = signedIn ? '$(layout) Doop' : vscode.l10n.t('$(layout) Doop: sign in')
     status.tooltip = signedIn
-      ? `Signed in to ${new URL(serverUrl()).host}${user ? ` as ${user.email}` : ''}`
-      : `Sign in to ${new URL(serverUrl()).host}`
+      ? user
+        ? vscode.l10n.t('Signed in to {0} as {1}', new URL(serverUrl()).host, user.email)
+        : vscode.l10n.t('Signed in to {0}', new URL(serverUrl()).host)
+      : vscode.l10n.t('Sign in to {0}', new URL(serverUrl()).host)
     status.command = signedIn ? 'doop.openCanvas' : 'doop.signIn'
     status.show()
     tree.refresh()
@@ -50,14 +52,18 @@ export function activate(context: vscode.ExtensionContext): void {
     type Item = vscode.QuickPickItem & { canvas?: CanvasInfo }
     const pick = await vscode.window.showQuickPick<Item>(
       loading.then((canvases): Item[] => [
-        { label: '$(add) New canvas…' },
+        { label: vscode.l10n.t('$(add) New canvas…') },
         ...canvases.map((canvas) => ({
           label: canvas.name,
-          description: canvas.workspace_name ?? (canvas.shared ? 'shared with you' : ''),
+          description: canvas.workspace_name ?? (canvas.shared ? vscode.l10n.t('shared with you') : ''),
           canvas,
         })),
       ]),
-      { title: 'Open a Doop canvas', placeHolder: 'Search your canvases', matchOnDescription: true },
+      {
+        title: vscode.l10n.t('Open a Doop canvas'),
+        placeHolder: vscode.l10n.t('Search your canvases'),
+        matchOnDescription: true,
+      },
     )
     if (!pick) return undefined
     if (!pick.canvas) return newCanvas()
@@ -66,12 +72,12 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const newCanvas = async (): Promise<CanvasRef | undefined> => {
     const key = await auth.key()
-    if (!key) return void vscode.window.showWarningMessage('Doop: sign in first.')
+    if (!key) return void vscode.window.showWarningMessage(vscode.l10n.t('Doop: sign in first.'))
     const name = await vscode.window.showInputBox({
-      title: 'New Doop canvas',
-      prompt: 'Name the canvas',
+      title: vscode.l10n.t('New Doop canvas'),
+      prompt: vscode.l10n.t('Name the canvas'),
       value: vscode.workspace.name ?? '',
-      validateInput: (value) => (value.trim() ? null : 'Give it a name'),
+      validateInput: (value) => (value.trim() ? null : vscode.l10n.t('Give it a name')),
     })
     if (!name) return undefined
     try {
@@ -79,7 +85,9 @@ export function activate(context: vscode.ExtensionContext): void {
       tree.refresh()
       return { id: canvas.id, name: canvas.name }
     } catch (err) {
-      void vscode.window.showErrorMessage(`Doop: could not create the canvas. ${(err as Error).message}`)
+      void vscode.window.showErrorMessage(
+        vscode.l10n.t('Doop: could not create the canvas. {0}', (err as Error).message),
+      )
       return undefined
     }
   }
@@ -92,7 +100,9 @@ export function activate(context: vscode.ExtensionContext): void {
   command('doop.signOut', async () => {
     await auth.signOut()
     void vscode.window.showInformationMessage(
-      "Doop: signed out. The editor's agent key was removed, so agents you connected with it are signed out too.",
+      vscode.l10n.t(
+        "Doop: signed out. The editor's agent key was removed, so agents you connected with it are signed out too.",
+      ),
     )
   })
   command('doop.refresh', () => tree.refresh())
@@ -106,15 +116,15 @@ export function activate(context: vscode.ExtensionContext): void {
   })
   command('doop.openCanvasUrl', async () => {
     const input = await vscode.window.showInputBox({
-      title: 'Open a Doop canvas',
-      prompt: 'Paste a canvas link',
+      title: vscode.l10n.t('Open a Doop canvas'),
+      prompt: vscode.l10n.t('Paste a canvas link'),
       placeHolder: `${serverUrl()}/c/…`,
-      validateInput: (value) => (canvasIdFrom(value) ? null : 'Not a Doop canvas link'),
+      validateInput: (value) => (canvasIdFrom(value) ? null : vscode.l10n.t('Not a Doop canvas link')),
     })
     const id = input ? canvasIdFrom(input) : null
     if (!id) return
     const known = tree.list().find((canvas) => canvas.id === id)
-    await panels.show({ id, name: known?.name ?? 'Doop canvas' })
+    await panels.show({ id, name: known?.name ?? vscode.l10n.t('Doop canvas') })
   })
   command('doop.openInBrowser', (arg) => {
     const canvas = canvasOf(arg)
@@ -125,14 +135,16 @@ export function activate(context: vscode.ExtensionContext): void {
     const canvas = canvasOf(arg)
     if (!canvas) return
     await vscode.env.clipboard.writeText(canvasUrl(canvas.id))
-    void vscode.window.setStatusBarMessage('Doop: link copied', 2500)
+    void vscode.window.setStatusBarMessage(vscode.l10n.t('Doop: link copied'), 2500)
   })
   command('doop.copyAgentPrompt', async (arg) => {
     const canvas = canvasOf(arg)
     if (!canvas) return
     await vscode.env.clipboard.writeText(agentPrompt(canvas))
     void vscode.window.showInformationMessage(
-      'Doop: a prompt naming this canvas is on your clipboard. Paste it into your agent and finish the sentence.',
+      vscode.l10n.t(
+        'Doop: a prompt naming this canvas is on your clipboard. Paste it into your agent and finish the sentence.',
+      ),
     )
   })
   command('doop.reloadCanvas', () => panels.reload())

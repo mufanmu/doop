@@ -107,6 +107,21 @@ const APP_URL: &str = match option_env!("DOOP_APP_URL") {
     Some(url) => url,
     None => "https://doop.design",
 };
+const PERSONAL_DESKTOP: bool = option_env!("DOOP_PERSONAL_DESKTOP").is_some();
+
+static SIMPLIFIED_CHINESE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn set_ui_locale(locale: &str) {
+    SIMPLIFIED_CHINESE.store(locale == "zh-CN", std::sync::atomic::Ordering::Relaxed);
+}
+
+fn ui_text<'a>(english: &'a str, chinese: &'a str) -> &'a str {
+    if SIMPLIFIED_CHINESE.load(std::sync::atomic::Ordering::Relaxed) {
+        chinese
+    } else {
+        english
+    }
+}
 
 /// The server this launch opens (src/server.rs), without a trailing slash.
 fn base_url() -> String {
@@ -197,15 +212,19 @@ fn app_submenu(app: &AppHandle) -> tauri::Result<Submenu<ShellRuntime>> {
         version: Some(pkg.version.to_string()),
         ..Default::default()
     };
-    let about = PredefinedMenuItem::about(app, None, Some(about))?;
-    let check_updates = updates::menu::item(app)?;
+    let about_zh = format!("关于 {}", pkg.name);
+    let about = PredefinedMenuItem::about(app, Some(ui_text("About", &about_zh)), Some(about))?;
+    let check_updates = if PERSONAL_DESKTOP { None } else { Some(updates::menu::item(app)?) };
     let server_reset = server::menu::item(app)?;
     let separator = PredefinedMenuItem::separator(app)?;
-    let services = PredefinedMenuItem::services(app, None)?;
-    let hide = PredefinedMenuItem::hide(app, None)?;
-    let hide_others = PredefinedMenuItem::hide_others(app, None)?;
-    let quit = PredefinedMenuItem::quit(app, None)?;
-    let mut app_items: Vec<&dyn IsMenuItem<ShellRuntime>> = vec![&about, &check_updates];
+    let services = PredefinedMenuItem::services(app, Some(ui_text("Services", "服务")))?;
+    let hide = PredefinedMenuItem::hide(app, Some(ui_text("Hide", "隐藏")))?;
+    let hide_others = PredefinedMenuItem::hide_others(app, Some(ui_text("Hide Others", "隐藏其他应用")))?;
+    let quit = PredefinedMenuItem::quit(app, Some(ui_text("Quit", "退出")))?;
+    let mut app_items: Vec<&dyn IsMenuItem<ShellRuntime>> = vec![&about];
+    if let Some(item) = &check_updates {
+        app_items.push(item);
+    }
     // only while another server is chosen: the way back from one that no
     // longer loads (src/server.rs)
     if let Some(item) = &server_reset {
@@ -226,7 +245,7 @@ fn app_submenu(app: &AppHandle) -> tauri::Result<Submenu<ShellRuntime>> {
 /// File's Close Tab (Cmd+W), relayed to the page as `close-tab`.
 #[cfg(target_os = "macos")]
 fn close_tab_item(app: &AppHandle) -> tauri::Result<MenuItem<ShellRuntime>> {
-    MenuItem::with_id(app, CLOSE_TAB, "Close Tab", true, Some("Cmd+W"))
+    MenuItem::with_id(app, CLOSE_TAB, ui_text("Close Tab", "关闭标签页"), true, Some("Cmd+W"))
 }
 
 /// The system's text editing commands: AppKit sends them to the focused
@@ -234,13 +253,13 @@ fn close_tab_item(app: &AppHandle) -> tauri::Result<MenuItem<ShellRuntime>> {
 #[cfg(target_os = "macos")]
 fn text_edit_items(app: &AppHandle) -> tauri::Result<MenuEntries> {
     Ok(MenuEntries(vec![
-        Box::new(PredefinedMenuItem::undo(app, None)?),
-        Box::new(PredefinedMenuItem::redo(app, None)?),
+        Box::new(PredefinedMenuItem::undo(app, Some(ui_text("Undo", "撤销")))?),
+        Box::new(PredefinedMenuItem::redo(app, Some(ui_text("Redo", "重做")))?),
         Box::new(PredefinedMenuItem::separator(app)?),
-        Box::new(PredefinedMenuItem::cut(app, None)?),
-        Box::new(PredefinedMenuItem::copy(app, None)?),
-        Box::new(PredefinedMenuItem::paste(app, None)?),
-        Box::new(PredefinedMenuItem::select_all(app, None)?),
+        Box::new(PredefinedMenuItem::cut(app, Some(ui_text("Cut", "剪切")))?),
+        Box::new(PredefinedMenuItem::copy(app, Some(ui_text("Copy", "复制")))?),
+        Box::new(PredefinedMenuItem::paste(app, Some(ui_text("Paste", "粘贴")))?),
+        Box::new(PredefinedMenuItem::select_all(app, Some(ui_text("Select All", "全选")))?),
     ]))
 }
 
@@ -249,11 +268,11 @@ fn text_edit_items(app: &AppHandle) -> tauri::Result<MenuEntries> {
 fn window_submenu(app: &AppHandle) -> tauri::Result<Submenu<ShellRuntime>> {
     let window = Submenu::with_items(
         app,
-        "Window",
+        ui_text("Window", "窗口"),
         true,
         &[
-            &PredefinedMenuItem::minimize(app, None)?,
-            &PredefinedMenuItem::maximize(app, None)?,
+            &PredefinedMenuItem::minimize(app, Some(ui_text("Minimize", "最小化")))?,
+            &PredefinedMenuItem::maximize(app, Some(ui_text("Zoom", "缩放窗口")))?,
         ],
     )?;
     window.set_as_windows_menu_for_nsapp()?;
@@ -418,16 +437,18 @@ fn main() {
             appimage::integrate(app.handle());
             let focus_handle = app.handle().clone();
             app.deep_link().on_open_url(move |_event| focus_main_window(&focus_handle));
-            updates::start(app.handle());
+            if !PERSONAL_DESKTOP {
+                updates::start(app.handle());
+            }
             server::grant(app.handle())?;
 
             let handle = app.handle().clone();
-            let entry = format!("{}/auth", server::active(app.handle()));
+            let entry = format!("{}{}", server::active(app.handle()), if PERSONAL_DESKTOP { "/" } else { "/auth" });
             // The first Chromium launch after the WebKit app opens hidden on
             // the app's origin and brings the WebKit storage over before the
             // app loads (src/webkit_migration.rs).
             #[cfg(all(chromium, target_os = "macos"))]
-            let migrating = webkit_migration::pending(app.handle());
+            let migrating = !PERSONAL_DESKTOP && webkit_migration::pending(app.handle());
             #[cfg(not(all(chromium, target_os = "macos")))]
             let migrating = false;
             let first_url: Url = if migrating {
@@ -454,7 +475,7 @@ fn main() {
             // (traffic-light inset arrived with the overlay title bar, 0.1.2)
             // and the platform tells it which window framing it lives under.
             let desktop_marker = format!(
-                "window.__DOOP_DESKTOP__ = '{}'; window.__DOOP_DESKTOP_PLATFORM__ = '{}'; window.__DOOP_CLAUDE_CLI__ = true; window.__DOOP_CLAUDE_INSTALL__ = true; window.__DOOP_CLAUDE_CHOOSE__ = true; window.__DOOP_CLAUDE_LOGIN__ = true; window.__DOOP_CLAUDE_EXTENSION__ = {}; window.__DOOP_CODEX_SETUP__ = true; window.__DOOP_VIBE_SETUP__ = true; window.__DOOP_VIEW_MENU__ = true; window.__DOOP_APP_MENU__ = {}; window.__DOOP_LOCAL_FONTS__ = true; window.__DOOP_UPDATE_CARD__ = true; window.__DOOP_SERVER_CHOOSE__ = true; window.__DOOP_OPEN_EXTERNAL__ = true; window.__DOOP_CLI_AGENTS__ = {};",
+                "window.__DOOP_DESKTOP__ = '{}'; window.__DOOP_DESKTOP_PLATFORM__ = '{}'; window.__DOOP_CLAUDE_CLI__ = true; window.__DOOP_CLAUDE_INSTALL__ = true; window.__DOOP_CLAUDE_CHOOSE__ = true; window.__DOOP_CLAUDE_LOGIN__ = true; window.__DOOP_CLAUDE_EXTENSION__ = {}; window.__DOOP_CODEX_SETUP__ = true; window.__DOOP_VIBE_SETUP__ = true; window.__DOOP_VIEW_MENU__ = true; window.__DOOP_APP_MENU__ = {}; window.__DOOP_LOCAL_FONTS__ = true; window.__DOOP_UPDATE_CARD__ = true; window.__DOOP_SERVER_CHOOSE__ = true; window.__DOOP_OPEN_EXTERNAL__ = true; window.__DOOP_CLI_AGENTS__ = {}; window.__DOOP_SHELL_LOCALE__ = true;",
                 app.package_info().version,
                 std::env::consts::OS,
                 cfg!(any(target_os = "macos", target_os = "windows")),
@@ -464,8 +485,9 @@ fn main() {
                 serde_json::json!(cli_agents::ids())
             );
             let desktop_marker = format!(
-                "{desktop_marker} window.__DOOP_CODEX_CHAT__ = {};",
-                cfg!(target_os = "macos")
+                "{desktop_marker} window.__DOOP_CODEX_CHAT__ = {}; window.__DOOP_PERSONAL_DESKTOP__ = {};",
+                !PERSONAL_DESKTOP && cfg!(target_os = "macos"),
+                PERSONAL_DESKTOP
             );
             // macOS never reports the saved path on `Finished`, so remember
             // the destinations chosen on `Requested`, keyed by URL. The same
@@ -481,7 +503,7 @@ fn main() {
                     .on_download(move |_webview, event| {
                         match event {
                             DownloadEvent::Requested { url, destination } => {
-                                let mut picker = rfd::FileDialog::new().set_title("Save export");
+                                let mut picker = rfd::FileDialog::new().set_title(ui_text("Save export", "保存导出文件"));
                                 // wry suggests ~/Downloads/<name>, CEF the bare
                                 // name; both panels open in Downloads.
                                 let dir = destination
@@ -530,7 +552,9 @@ fn main() {
                     })
                     .on_page_load(move |window, payload| {
                         if payload.event() == PageLoadEvent::Started {
-                            updates::page_loading(window.app_handle());
+                            if !PERSONAL_DESKTOP {
+                                updates::page_loading(window.app_handle());
+                            }
                             // Windows: the page drops the native frame once it
                             // has loaded (src/lib/windowFrame.ts). Give it back
                             // on every full load, so a page that never takes
@@ -551,7 +575,7 @@ fn main() {
                             }
                         }
                     })
-                    .title("doop")
+                    .title(app.package_info().name.clone())
                     .visible(!migrating)
                     .inner_size(1440.0, 900.0)
                     .min_inner_size(900.0, 600.0)
@@ -578,7 +602,9 @@ fn main() {
                 .title_bar_style(tauri::TitleBarStyle::Overlay)
                 .hidden_title(true);
             let _webview_window = builder.build()?;
-            server::check_on_launch(app.handle(), entry.parse()?);
+            if !PERSONAL_DESKTOP {
+                server::check_on_launch(app.handle(), entry.parse()?);
+            }
             #[cfg(target_os = "macos")]
             if let Ok(ns_window) = _webview_window.ns_window() {
                 place_traffic_lights(ns_window);

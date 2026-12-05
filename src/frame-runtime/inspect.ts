@@ -141,6 +141,7 @@ export function inspect(selector: unknown): ElementInfo | null {
     visibility: cs.visibility,
     clipsContent: /^(hidden|clip)$/.test(cs.overflowX) && /^(hidden|clip)$/.test(cs.overflowY),
     backgroundColor: cs.backgroundColor,
+    backgroundImage: cs.backgroundImage,
     image: imageFill(el, cs),
     /* rounded: the crisp-render zoom snaps hairlines to device pixels */
     borderWidths: [
@@ -176,6 +177,8 @@ export function rootFill(): FrameFill {
   const cs = getComputedStyle(el)
   const inline: Record<string, string> = {}
   const color = el.style.getPropertyValue('background-color')
+  const image = el.style.getPropertyValue('background-image')
+  if (image) inline['background-image'] = image
   // A token set through the shorthand (background: var(--surface)) leaves
   // the longhand empty: it reads back pending substitution.
   const shorthand = el.style.getPropertyValue('background').trim()
@@ -184,11 +187,9 @@ export function rootFill(): FrameFill {
   return {
     selector: el === body ? 'body' : 'html',
     backgroundColor: cs.backgroundColor,
+    backgroundImage: cs.backgroundImage,
     image: imageFill(el, cs),
-    /* a gradient or layered image over the colour, which a colour edit replaces */
-    overlay: cs.backgroundImage !== 'none' && !imageFill(el, cs),
     inline,
-    shorthand: !!shorthand,
     locked: isLocked(el),
   }
 }

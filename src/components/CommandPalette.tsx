@@ -1,3 +1,4 @@
+import { isPersonalLocal } from '../lib/personalLocal'
 import { useMemo, useState } from 'react'
 import { useT } from '../lib/i18n'
 import { chordHint, firstChord } from '../lib/actions/chords'
@@ -26,7 +27,10 @@ export function CommandPalette({ onClose, onAsk }: { onClose: () => void; onAsk:
   const [groups] = useState(() =>
     MENUS.map((menu) => ({
       menu,
-      actions: ACTIONS.filter((a) => a.menu === menu.id && a.id !== 'palette' && isEnabled(a)),
+      actions: ACTIONS.filter(
+        (a) =>
+          (a.menu === menu.id || (isPersonalLocal() && menu.id === 'help' && a.id === 'ask-agent')) && isEnabled(a),
+      ),
     })).filter((g) => g.actions.length),
   )
   const ask = useMemo(() => (onAsk && query.trim() ? query.trim() : null), [onAsk, query])

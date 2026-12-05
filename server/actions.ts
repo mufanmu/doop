@@ -166,6 +166,7 @@ const emitEvent: typeof emitCanvasEvent = (canvasId, event) => afterCommit(() =>
  *  committed, and start from nothing, never inside the request that queued it. Dynamic
  *  import: resident depends on this module. No-op without an API key. */
 function kickResident(canvasId: string, what: 'onFeedback' | 'onCardStopped' = 'onFeedback') {
+  if (env.DOOP_LOCAL_PERSONAL) return
   afterCommit(() =>
     detached(() => {
       import('./resident.ts').then((r) => r[what](canvasId)).catch(() => {})
@@ -300,6 +301,10 @@ function logActivity(canvasId: string, actor: Actor, message: string, frameId?: 
   prepend(activityLog, canvasId, item)
   stored.saveActivity(canvasId, item)
   broadcast(canvasId, { type: 'activity', item })
+}
+
+export function recordAgentActivity(canvasId: string, actor: Actor, message: string, frameId: string) {
+  transaction(() => logActivity(canvasId, actor, message, frameId))
 }
 
 export function resolveActor(
@@ -1317,7 +1322,9 @@ function postComment(
   if (!clean) return undefined
   /* @Doop, @brand, @a11y… — whichever resident agent is mentioned picks it
      up; a person's name (`@Brand Smith`) is not an agent's */
-  const mentioned = mentionedRole(mentions?.roleText ?? clean, canvasRoster(canvasId))
+  const mentioned = env.DOOP_LOCAL_PERSONAL
+    ? undefined
+    : mentionedRole(mentions?.roleText ?? clean, canvasRoster(canvasId))
   const list = commentLog.get(canvasId) ?? []
   /* strictly increasing per canvas: thread order is reconstructed from `at`
      after a restart, so two messages must never share a timestamp */
@@ -2394,6 +2401,17 @@ export function closeStream(frameId: string, lastActivity: number): boolean {
   return true
 }
 
+export function finishPersonalStream(frameId: string, actor: Actor) {
+  const stream = streams.get(frameId)
+  if (!stream || agentKeyOf(stream.actor) !== agentKeyOf(actor)) return
+  try {
+    transaction(() => settleStream(frameId, stream.lastActivity))
+  } catch (error) {
+    console.error('[mcp] settling a personal stream failed', error)
+    transaction(() => closeStream(frameId, stream.lastActivity))
+  }
+}
+
 /** The settling pass of a stream nobody closed, and its close: one operation, so a refusal
  *  part of the way leaves the frame, its components and the room as they were. */
 function settleIdleStream(frameId: string, s: StreamState) {
@@ -2844,6 +2862,10 @@ const appendChunk = atomic(function appendChunk(
   const before = store.getFrame(frameId)
   if (!before) return undefined
 
+  const running = streams.get(frameId)
+  if (env.DOOP_LOCAL_PERSONAL && running && agentKeyOf(running.actor) !== agentKeyOf(actor))
+    throw new WriteRefusedError('Another agent is streaming this frame. Wait for its stream to finish.')
+
   const starting = opts.start || !streams.has(frameId)
   /* read now: the store updates `before` in place below */
   const base = before.html
@@ -3015,7 +3037,7 @@ export const createFrame = atomic(function createFrame(
   const createIssues = takeComponentIssues('')
   if (createIssues.length) setKey(componentIssues, frame.id, createIssues)
   setKey(bursts, frame.id, { actor, lastAt: frame.createdAt })
-  if (actor.kind === 'agent' && frame.html.length > 0) {
+  if (!env.DOOP_LOCAL_PERSONAL && actor.kind === 'agent' && frame.html.length > 0) {
     /* agent one-shot creation still plays back as a reveal */
     broadcast(canvasId, { type: 'frame:created', frame: { ...frame, html: '' }, actor })
     startReveal(frame, actor, 0)
@@ -3080,7 +3102,7 @@ export const updateFrame = atomic(function updateFrame(
      files one version per burst of tweaks, not one per keystroke */
   const smallTweak = htmlChanged && shared >= frame.html.length * 0.5 && shared >= prevHtml.length * 0.5
   if (htmlChanged) noteHtmlChange(prior, actor, smallTweak && !opts.replace ? 'tweak' : 'replace')
-  if (htmlChanged && actor.kind === 'agent') {
+  if (!env.DOOP_LOCAL_PERSONAL && htmlChanged && actor.kind === 'agent') {
     finishStream(frameId, false) /* a full replace ends an open append stream */
     const openReveal = reveals.get(frameId)
     if (openReveal) {

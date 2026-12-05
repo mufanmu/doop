@@ -454,10 +454,10 @@ struct NativeCanvasView: View {
     /// (and older clients) report no viewport, so their page is unknown and left out.
     private func presenceDetail(_ presence: CanvasPresence) -> String {
         let page = presence.viewport?.pageId.flatMap { pageID in
-            pageID == model.activePageID ? "This page" : model.pages.first { $0.id == pageID }?.name
+            pageID == model.activePageID ? String(localized: "This page") : model.pages.first { $0.id == pageID }?.name
         }
-        let parts = [presence.kind == "agent" ? "Agent" : nil, page].compactMap { $0 }
-        return parts.isEmpty ? "On this canvas" : parts.joined(separator: " · ")
+        let parts = [presence.kind == "agent" ? String(localized: "Agent") : nil, page].compactMap { $0 }
+        return parts.isEmpty ? String(localized: "On this canvas") : parts.joined(separator: " · ")
     }
 
     private func openPagePicker() {
@@ -554,10 +554,10 @@ struct NativeCanvasView: View {
     /// "4 frames · 2 here": the page's frames and the people currently on it.
     private func pageSummary(_ page: CanvasPage) -> String {
         let frames = model.canvas.map { canvas in canvas.frames.filter { canvas.pageID(for: $0) == page.id }.count } ?? 0
-        var parts = ["\(frames) \(frames == 1 ? "frame" : "frames")"]
+        var parts = [frames == 1 ? String(localized: "1 frame") : String(localized: "\(frames) frames")]
         // Only collaborators known to be on this page; agents report no page.
         let here = model.presences.filter { $0.viewport?.pageId == page.id }.count
-        if here > 0 { parts.append("\(here) here") }
+        if here > 0 { parts.append(String(localized: "\(here) here")) }
         return parts.joined(separator: " · ")
     }
 
@@ -852,8 +852,8 @@ struct NativeCanvasView: View {
     }
 
     private var promptPlaceholder: String {
-        guard let scope = promptScope else { return "Ask your agent to design…" }
-        return scope.isElement ? "Ask your agent to change this element…" : "Ask your agent to change this frame…"
+        guard let scope = promptScope else { return String(localized: "Ask your agent to design…") }
+        return scope.isElement ? String(localized: "Ask your agent to change this element…") : String(localized: "Ask your agent to change this frame…")
     }
 
     private func sendPrompt() {
@@ -869,7 +869,7 @@ struct NativeCanvasView: View {
             // would go out with no runner and quietly run on the server's default instead.
             if storedPick != nil && runners == nil { await loadModels() }
             if storedPick != nil && runners == nil {
-                model.error = "Couldn’t load your models, so the task wasn’t sent. Try again."
+                model.error = String(localized: "Couldn’t load your models, so the task wasn’t sent. Try again.")
                 sending = false
                 return
             }
@@ -921,26 +921,26 @@ struct NativeCanvasView: View {
 
     private var actionButtons: some View {
         HStack(spacing: 0) {
-            selectionAction(copiedSelection ? "Copied" : "Copy", symbol: copiedSelection ? "checkmark" : "doc.on.doc", id: "copy", disabled: model.selection == nil) {
+            selectionAction(copiedSelection ? String(localized: "Copied") : String(localized: "Copy"), symbol: copiedSelection ? "checkmark" : "doc.on.doc", id: "copy", disabled: model.selection == nil) {
                 guard let selection = model.selection else { return }
                 runSelectionAction { try await model.copySelection(selection); clipboardAvailable = true; copiedSelection = true }
             }
             if !model.editingDisabled {
-                selectionAction("Paste", symbol: "doc.on.clipboard", id: "paste", disabled: !clipboardAvailable || !model.canEdit) {
+                selectionAction(String(localized: "Paste"), symbol: "doc.on.clipboard", id: "paste", disabled: !clipboardAvailable || !model.canEdit) {
                     let selection = model.selection
                     runSelectionAction { try await model.pasteSelection(selection) }
                 }
-                selectionAction("Duplicate", symbol: "plus.square.on.square", id: "duplicate", disabled: !canEditSelection) {
+                selectionAction(String(localized: "Duplicate"), symbol: "plus.square.on.square", id: "duplicate", disabled: !canEditSelection) {
                     guard let selection = model.selection else { return }
                     runSelectionAction { try await model.duplicateSelection(selection) }
                 }
-                selectionAction("Delete", symbol: "trash", id: "delete", disabled: !canEditSelection) {
+                selectionAction(String(localized: "Delete"), symbol: "trash", id: "delete", disabled: !canEditSelection) {
                     guard let selection = model.selection else { return }
                     runSelectionAction { try await model.deleteSelection(selection) }
                 }
             }
-            selectionAction("Comment", symbol: "bubble.left", id: "comment", disabled: model.selected == nil) { model.startCommentOnSelection() }
-            selectionAction("Export", symbol: "square.and.arrow.up", id: "export", disabled: model.selection == nil) { openExport() }
+            selectionAction(String(localized: "Comment"), symbol: "bubble.left", id: "comment", disabled: model.selected == nil) { model.startCommentOnSelection() }
+            selectionAction(String(localized: "Export"), symbol: "square.and.arrow.up", id: "export", disabled: model.selection == nil) { openExport() }
         }.padding(.horizontal, 4).padding(.vertical, 1)
     }
 
@@ -1277,15 +1277,15 @@ private struct FrameInspector: View {
     }
     private func save() {
         guard width.isFinite, height.isFinite, (1...10000).contains(width), (1...10000).contains(height), !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            error = "Enter a name and dimensions between 1 and 10,000."; return
+            error = String(localized: "Enter a name and dimensions between 1 and 10,000."); return
         }
-        guard let current = model.canvas?.frames.first(where: { $0.id == original.id }) else { error = "This frame was deleted."; return }
+        guard let current = model.canvas?.frames.first(where: { $0.id == original.id }) else { error = String(localized: "This frame was deleted."); return }
         var patch: [String: Any] = [:]
         if name != original.name { patch["name"] = name }
         if width != original.width { patch["width"] = width }
         if height != original.height { patch["height"] = height }
         if html != original.html {
-            guard current.html == original.html else { error = "This frame was edited by a collaborator. Close and reopen properties before changing its HTML."; return }
+            guard current.html == original.html else { error = String(localized: "This frame was edited by a collaborator. Close and reopen properties before changing its HTML."); return }
             patch["html"] = html
         }
         saving = true
@@ -1307,7 +1307,7 @@ private struct TasksPanel: View {
                         Image(systemName: task.failedAt != nil ? "exclamationmark.circle" : task.endedAt != nil ? "checkmark.circle" : "sparkles").foregroundStyle(task.failedAt != nil ? .orange : .primary)
                         VStack(alignment: .leading, spacing: 6) {
                             Text(task.status).font(.body)
-                            Text(task.agentName.isEmpty ? "Waiting for an agent" : task.agentName).font(.caption).foregroundStyle(.secondary)
+                            Text(task.agentName.isEmpty ? String(localized: "Waiting for an agent") : task.agentName).font(.caption).foregroundStyle(.secondary)
                             if let reason = task.failureReason { Text(reason).font(.caption).foregroundStyle(.orange) }
                         }
                     }.padding(.vertical, 8)
@@ -1354,7 +1354,7 @@ private struct CommentsPanel: View {
             byKey[key, default: []].append(thread)
         }
         return order.map { key in
-            let title = key == "canvas" ? "Canvas" : (model.canvas?.frames.first { $0.id == key }?.name ?? "Deleted frame")
+            let title = key == "canvas" ? String(localized: "Canvas") : (model.canvas?.frames.first { $0.id == key }?.name ?? String(localized: "Deleted frame"))
             return Group(id: key, title: title, threads: byKey[key] ?? [])
         }
     }
@@ -1427,8 +1427,9 @@ private struct CommentsPanel: View {
             VStack(alignment: .leading, spacing: 6) {
                 CommentRow(comment: thread.root, lineLimit: 3)
                 if !thread.replies.isEmpty {
-                    Text("\(thread.replies.count) \(thread.replies.count == 1 ? "reply" : "replies") · "
-                         + Date(timeIntervalSince1970: thread.lastAt / 1000).formatted(.relative(presentation: .named)))
+                    let count = thread.replies.count
+                    let replies = count == 1 ? String(localized: "1 reply") : String(localized: "\(count) replies")
+                    Text(replies + " · " + Date(timeIntervalSince1970: thread.lastAt / 1000).formatted(.relative(presentation: .named)))
                         .font(.caption.weight(.medium)).foregroundStyle(.tint)
                         .padding(.leading, 38)
                 }

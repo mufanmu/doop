@@ -10,7 +10,7 @@ import { store } from './store.ts'
 import { hasDurableCanvasAccess } from './access.ts'
 import { canvasLink, commentLink, frameLink, settingsLink } from './links.ts'
 import * as authSchema from './db/auth-schema.ts'
-import { mailerConfigured, sendMail } from './mailer.ts'
+import { mailerConfigured, mailText, sendMail } from './mailer.ts'
 import {
   MAX_AGENT_WEBHOOKS_PER_CANVAS,
   WEBHOOK_EVENTS,
@@ -274,8 +274,14 @@ export function agentWebhookEmail(
 ) {
   return {
     to: person.email,
-    subject: `${hook.createdByAgent ?? 'An agent'} added a webhook to ${canvas.name || 'a canvas'}`,
-    text: `Hi ${person.name || 'there'},\n\nYour agent “${hook.createdByAgent ?? 'unknown'}” added a webhook on ${canvas.name || 'your canvas'} (${canvasLink(canvas.id)}). From now on doop sends these events on that canvas to ${hook.url}:\n\n  ${hook.events.join('\n  ')}\n\nIf you did not ask for this, remove it under Settings → Webhooks:\n${settingsLink('webhooks')}\n`,
+    subject: mailText(
+      `${hook.createdByAgent ?? 'An agent'} added a webhook to ${canvas.name || 'a canvas'}`,
+      `${hook.createdByAgent ?? '智能体'}为${canvas.name || '画布'}添加了 Webhook`,
+    ),
+    text: mailText(
+      `Hi ${person.name || 'there'},\n\nYour agent “${hook.createdByAgent ?? 'unknown'}” added a webhook on ${canvas.name || 'your canvas'} (${canvasLink(canvas.id)}). From now on doop sends these events on that canvas to ${hook.url}:\n\n  ${hook.events.join('\n  ')}\n\nIf you did not ask for this, remove it under Settings → Webhooks:\n${settingsLink('webhooks')}\n`,
+      `${person.name || '你好'}，\n\n智能体「${hook.createdByAgent ?? '未知'}」为${canvas.name || '你的画布'}（${canvasLink(canvas.id)}）添加了 Webhook。此画布发生以下事件时，Doop 将发送请求至 ${hook.url}。\n\n  ${hook.events.join('\n  ')}\n\n如果你未请求此操作，可在「设置 → Webhook」中移除。\n${settingsLink('webhooks')}\n`,
+    ),
   }
 }
 

@@ -1,4 +1,5 @@
 import { env } from './env.ts'
+import { dataDir } from './dataDir.ts'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { S3Client } from '@aws-sdk/client-s3'
@@ -12,8 +13,8 @@ import type { S3Client } from '@aws-sdk/client-s3'
  * PGlite. Either way the assets table is the source of truth for what exists.
  */
 
-const BUCKET = env.BUCKET
-const DISK_DIR = path.join(process.cwd(), 'data', 'assets')
+const BUCKET = env.DOOP_LOCAL_PERSONAL ? undefined : env.BUCKET
+const DISK_DIR = path.join(dataDir, 'assets')
 
 export const storageMode: 'bucket' | 'disk' = BUCKET ? 'bucket' : 'disk'
 

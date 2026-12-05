@@ -4,6 +4,10 @@ export const home: Catalog['home'] = {
   /* header */
   import: 'Importar',
   newCanvas: 'Novo canvas',
+  untitledCanvas: 'Canvas sem título',
+  emptyPreview: 'vazio',
+  emptyCanvasPreview: 'canvas vazio',
+  previewUnavailable: 'prévia indisponível',
   newShort: 'Novo',
   hidePromptBox: 'Ocultar a caixa de prompt',
   hidePromptBoxTitle: 'Ocultar a caixa de prompt?',

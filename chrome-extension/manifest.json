@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
-  "name": "Doop Capture",
+  "name": "__MSG_captureName__",
+  "default_locale": "en",
   "version": "0.1.2",
-  "description": "Capture a page or section as editable HTML and paste it into Doop.",
+  "description": "__MSG_description__",
   "permissions": ["activeTab", "scripting", "clipboardWrite"],
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Doop Capture",
+    "default_title": "__MSG_captureName__",
     "default_icon": {
       "16": "icon-16.png",
       "32": "icon-32.png",

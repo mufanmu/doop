@@ -56,7 +56,13 @@ pub fn default_url() -> String {
 /// The server this launch opens, without a trailing slash. Read from disk on
 /// the first call (the menu or setup, both before any page loads).
 pub fn active(app: &AppHandle) -> &'static str {
-    ACTIVE.get_or_init(|| chosen(app).unwrap_or_else(default_url))
+    ACTIVE.get_or_init(|| {
+        if crate::PERSONAL_DESKTOP {
+            default_url()
+        } else {
+            chosen(app).unwrap_or_else(default_url)
+        }
+    })
 }
 
 /// The server this launch opens, for code with no app handle; only valid
@@ -372,6 +378,9 @@ pub fn server_status(app: AppHandle) -> Value {
 /// Resolves false when nothing changed: the same server, or a cancel.
 #[tauri::command]
 pub async fn server_choose(app: AppHandle, url: String) -> Result<bool, String> {
+    if crate::PERSONAL_DESKTOP {
+        return Err("The personal workspace uses the local server.".into());
+    }
     // the default needs no check: the bundled grant already covers it
     let typed = parse_origin(&url)?.origin().ascii_serialization();
     let server = if same_server(&typed, &default_url()) {

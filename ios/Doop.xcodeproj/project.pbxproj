@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		0000000000000000000003C1 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000003C0 /* Localizable.xcstrings */; };
+		0000000000000000000003C2 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000003C0 /* Localizable.xcstrings */; };
 		000000000000000000000383 /* SelectionDOM.js in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000382 /* SelectionDOM.js */; };
 		000000000000000000000381 /* CanvasSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000380 /* CanvasSelection.swift */; };
 		000000000000000000000371 /* Fonts in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000370 /* Fonts */; };
@@ -73,6 +75,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		0000000000000000000003C0 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; name = Localizable.xcstrings; path = Shared/Localizable.xcstrings; sourceTree = "<group>"; };
 		000000000000000000000382 /* SelectionDOM.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = SelectionDOM.js; sourceTree = "<group>"; };
 		000000000000000000000380 /* CanvasSelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasSelection.swift; sourceTree = "<group>"; };
 		000000000000000000000370 /* Fonts */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Fonts; sourceTree = "<group>"; };
@@ -137,6 +140,7 @@
 			children = (
 				000000000000000000000258 /* Doop/Core/AgentActivityState.swift */,
 				000000000000000000000259 /* Shared/AgentActivityAttributes.swift */,
+				0000000000000000000003C0 /* Localizable.xcstrings */,
 				00000000000000000000025A /* Doop/AgentLiveActivities.swift */,
 				00000000000000000000025B /* Doop/GlassDock.swift */,
 				00000000000000000000025C /* DoopActivity/DoopActivity.swift */,
@@ -250,6 +254,7 @@
 			knownRegions = (
 				en,
 				Base,
+				"zh-Hans",
 			);
 			mainGroup = 000000000000000000000002;
 			packageReferences = (
@@ -271,6 +276,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				0000000000000000000000D2 /* Assets.xcassets in Resources */,
+				0000000000000000000003C1 /* Localizable.xcstrings in Resources */,
 				000000000000000000000383 /* SelectionDOM.js in Resources */,
 				000000000000000000000371 /* Fonts in Resources */,
 				000000000000000000000332 /* PrivacyInfo.xcprivacy in Resources */,
@@ -282,6 +288,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				000000000000000000000333 /* DoopActivity/PrivacyInfo.xcprivacy in Resources */,
+				0000000000000000000003C2 /* Localizable.xcstrings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

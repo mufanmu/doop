@@ -8,7 +8,7 @@ import * as authSchema from './db/auth-schema.ts'
 import { store } from './store.ts'
 import { afterCommit, recordUndo } from './journal.ts'
 import * as billing from './billing.ts'
-import { mailerConfigured, sendMail } from './mailer.ts'
+import { mailerConfigured, mailText, sendMail } from './mailer.ts'
 import { dropWorkspaceFonts } from './fonts.ts'
 import { dropWorkspaceAgents } from './customAgents.ts'
 import { dropWorkspaceSkills } from './skills.ts'
@@ -769,8 +769,14 @@ workspacesRouter.post('/:id/members', async (req, res) => {
   if (mailerConfigured) {
     sendMail({
       to: email,
-      subject: `${req.user!.name} invited you to "${ws.name}" on doop`,
-      text: `${req.user!.name} invited you to the "${ws.name}" workspace on doop.\n\nCreate an account with this email address and you'll be in:\n\n${ORIGIN}/\n`,
+      subject: mailText(
+        `${req.user!.name} invited you to "${ws.name}" on doop`,
+        `${req.user!.name} 邀请你加入 Doop 工作空间「${ws.name}」`,
+      ),
+      text: mailText(
+        `${req.user!.name} invited you to the "${ws.name}" workspace on doop.\n\nCreate an account with this email address and you'll be in:\n\n${ORIGIN}/\n`,
+        `${req.user!.name} 邀请你加入 Doop 工作空间「${ws.name}」。\n\n使用收到这封邮件的邮箱注册，即可加入。\n\n${ORIGIN}/\n`,
+      ),
     }).catch((err) => console.error('[workspaces] invite email failed', err))
   }
   const pending: WorkspaceInvite = {

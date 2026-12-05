@@ -6,6 +6,7 @@ import { getIdentity } from './identity'
 import { pageReady } from './pages'
 import { useStore } from './store'
 import { noteTheirSave } from './theirSaves'
+import { isPersonalLocal } from './personalLocal'
 
 let socket: WebSocket | null = null
 let currentCanvasId: string | null = null
@@ -294,6 +295,7 @@ function handle(msg: ServerMessage) {
       }
       s.setPresences(msg.presences)
       s.setActivity(msg.activity)
+      s.setMcpWorking(msg.mcpWorking ?? [])
       s.setTasks(msg.tasks)
       s.setFeedback(msg.feedback)
       s.setComments(msg.comments)
@@ -358,16 +360,24 @@ function handle(msg: ServerMessage) {
     case 'frame:created':
       s.upsertFrame(msg.frame)
       if (msg.actor.clientId !== me) noteTheirSave(msg.frame.id, msg.frame.updatedAt)
-      if (msg.actor.clientId !== me) s.flash(msg.frame.id, msg.actor.color)
+      if (msg.actor.clientId !== me && !(isPersonalLocal() && msg.actor.kind === 'agent'))
+        s.flash(msg.frame.id, msg.actor.color)
       break
     case 'frame:updated':
       s.upsertFrame(msg.frame)
       if (msg.actor.clientId !== me) noteTheirSave(msg.frame.id, msg.frame.updatedAt)
       /* during a live stream the marching border replaces per-chunk flashes */
-      if (msg.actor.clientId !== me && !s.streams[msg.frame.id]) s.flash(msg.frame.id, msg.actor.color)
+      if (msg.actor.clientId !== me && !s.streams[msg.frame.id] && !(isPersonalLocal() && msg.actor.kind === 'agent'))
+        s.flash(msg.frame.id, msg.actor.color)
       break
     case 'frame:streaming':
-      s.setStream(msg.frameId, msg.active ? msg.actor : null)
+      if (!isPersonalLocal()) s.setStream(msg.frameId, msg.active ? msg.actor : null)
+      break
+    case 'mcp:working':
+      s.updateMcpWorking(msg.target.id, msg.target)
+      break
+    case 'mcp:finished':
+      s.updateMcpWorking(msg.id)
       break
     case 'frame:deleted':
       s.removeFrame(msg.frameId)
