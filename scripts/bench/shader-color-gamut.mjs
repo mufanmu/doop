@@ -18,6 +18,7 @@ const wide = parseColor(css).color
 assert(!inGamut(wide, 'srgb'))
 const title = 'Display P3 shader sample'
 const shader = 'canvas[data-doop-shader-effect="mesh-gradient"]'
+const nativeShader = '#native-p3-sample'
 const gamut = 'data-v-shader-color-space'
 const picker = '[data-shader-inspector="mesh-gradient"] button[aria-label="Pick Colors 1"]'
 const popover = '[data-slot="popover-content"]'
@@ -45,9 +46,9 @@ const approx = (actual, expected, tolerance = 0.012) => {
   )
 }
 
-async function inspect(frame, offline) {
+async function inspect(frame, offline, selector = shader) {
   return frame.$eval(
-    shader,
+    selector,
     (el, offline) => {
       const settings = JSON.parse(el.getAttribute('data-doop-shader-settings'))
       const uniform = (attr) => JSON.parse(el.getAttribute(attr) || 'null')?.u_colors || null
@@ -197,13 +198,31 @@ try {
   const fixture = frames.find(({ id }) => id === source.frame)
   assert(fixture)
   const html = await page.evaluate(
-    (html, css) => {
+    (html, css, shader, nativeId) => {
       const doc = new DOMParser().parseFromString(html, 'text/html')
       doc.querySelector('#solid').style.background = css
+      const native = doc.querySelector(shader).cloneNode(true)
+      native.id = nativeId
+      native.width = native.height = 48
+      native.style.cssText = 'position:absolute;left:8px;bottom:8px;width:48px;height:48px'
+      native.removeAttribute('data-doop-id')
+      native.removeAttribute('data-doop-shader-effect')
+      const settings = JSON.parse(native.getAttribute('data-doop-shader-settings'))
+      const uniforms = JSON.parse(native.getAttribute('data-doop-shader-uniforms'))
+      settings.values.colors = [css]
+      native.setAttribute('data-doop-shader-settings', JSON.stringify(settings))
+      native.setAttribute(
+        'data-doop-shader-uniforms',
+        JSON.stringify({ ...uniforms, u_colors: [[0, 1, 0, 0.65]], u_colorsCount: 1 }),
+      )
+      native.setAttribute('data-doop-shader-p3-uniforms', '{"u_colors":[[0,1,0,0.65]]}')
+      doc.body.append(native)
       return '<!doctype html>\n' + doc.documentElement.outerHTML
     },
     fixture.html,
     css,
+    shader,
+    nativeShader.slice(1),
   )
   const canvas = await api('/api/canvases', 'POST', { name: 'Isolated Display P3 shader replay' })
   const board = await api(`/api/canvases/${canvas.id}/frames`, 'POST', {
@@ -235,21 +254,21 @@ try {
     ['Opacity', '65'],
   ])
     await enter(page, `${popover} input[aria-label="${label}"]`, value)
-  await readsSettled(frame, before.settings.length, 'display-p3', css)
+  await readsSettled(frame, before.settings.length, 'srgb', css)
   await page.screenshot({ path: path.join(run, 'editor-p3-input.png') })
   await closePicker(page)
   frame = await openEditor(page, url)
-  await readsSettled(frame, before.settings.length, 'display-p3', css)
+  await readsSettled(frame, before.settings.length, 'srgb', css)
   await page.locator(picker).click()
   await page.waitForSelector(`${popover} input[aria-label="P3 Red"]`)
   await (await page.$$(tabs))[0].click()
   await page.waitForSelector(`${popover} input[aria-label="Hex color"]`)
   await closePicker(page)
-  await readsSettled(frame, before.settings.length, 'display-p3', css)
+  await readsSettled(frame, before.settings.length, 'srgb', css)
   const inline = '[data-shader-inspector="mesh-gradient"] input[aria-label="Colors 1 · Display P3"]'
   const changed = 'color(display-p3 0.08 1 0 / 0.65)'
   await enter(page, inline, changed)
-  await readsSettled(frame, before.settings.length, 'display-p3', changed)
+  await readsSettled(frame, before.settings.length, 'srgb', changed)
   record.inputAndReopen = true
   record.inlineP3Input = true
   record.switchingViewPreservedP3 = true
@@ -258,15 +277,21 @@ try {
   await page.waitForSelector('[data-shader-palette-picker]')
   const point = await (await frame.$('#solid')).clickablePoint()
   await page.mouse.click(point.x, point.y)
-  await readsSettled(frame, 1, 'display-p3', css)
+  await readsSettled(frame, 1, 'srgb', css)
   const supported = await inspect(frame, false)
   assert.deepEqual(supported.p3Uniforms, [[0, 1, 0, 0.65]])
   assert.deepEqual(supported.fallbackUniforms, [[0, 1, 0, 0.65]])
-  assert.equal(supported.rendererSpace, 'display-p3')
-  assert.equal(supported.readings['display-p3'].space, 'display-p3')
-  approx(supported.readings['display-p3'].data, [0, 1, 0, 0.65])
-  await savePng(supported, 'editor-p3-buffer.png', page)
-  assert.equal(supported.png.profile, 'Display P3')
+  assert.equal(supported.rendererSpace, 'srgb')
+  approx(supported.readings.srgb.data, [0, 1, 0, 0.65])
+  await savePng(supported, 'editor-mesh-buffer.png', page)
+  assert.equal(supported.png.profile, null)
+  await frame.waitForSelector(`${nativeShader}[${gamut}="display-p3"][data-v-shader-status="ready"]`)
+  const native = await inspect(frame, false, nativeShader)
+  assert.equal(native.rendererSpace, 'display-p3')
+  approx(native.readings['display-p3'].data, [0, 1, 0, 0.65])
+  await savePng(native, 'editor-native-p3-buffer.png', page)
+  assert.equal(native.png.profile, 'Display P3')
+  record.editorNative = native
   await page.screenshot({ path: path.join(run, 'editor-p3-sample.png') })
   record.editor = supported
   const fallback = await editorPage()
@@ -320,9 +345,12 @@ try {
     await api(`/api/agent-keys/${key.id}`, 'DELETE')
   }
   const manifest = JSON.parse(await readFile(path.join(release, 'handoff.json'), 'utf8'))
-  const shaderObject = manifest.objects.find(({ kind }) => kind === 'shader')
-  assert.deepEqual(shaderObject.values.p3Uniforms.u_colors, [[0, 1, 0, 0.65]])
-  record.manifestShader = shaderObject.id
+  const shaders = manifest.objects.filter(({ kind }) => kind === 'shader')
+  const meshObject = shaders.find(({ values }) => values.effect === 'mesh-gradient')
+  const nativeObject = shaders.find(({ values }) => !values.effect)
+  for (const shader of [meshObject, nativeObject])
+    assert.deepEqual(shader.values.p3Uniforms.u_colors, [[0, 1, 0, 0.65]])
+  record.manifestShaders = { mesh: meshObject.id, native: nativeObject.id }
   await page.close()
 
   for (const mode of ['display-p3', 'srgb']) {
@@ -345,22 +373,23 @@ try {
     if (mode === 'srgb') await offline.evaluateOnNewDocument(hideWideGamutApis)
     await offline.goto(pathToFileURL(path.join(release, 'index.html')).href)
     const child = await (await offline.waitForSelector('iframe')).contentFrame()
-    await child.waitForSelector(`${shader}[${gamut}="${mode}"] img[data-v-shader-presentation]`, { timeout: 15000 })
+    await child.waitForSelector(`${shader}[${gamut}="srgb"] img[data-v-shader-presentation]`, { timeout: 15000 })
     const result = await inspect(child, true)
     assert.deepEqual(result.settings, [css])
     assert.deepEqual(result.p3Uniforms, [[0, 1, 0, 0.65]])
     assert.equal(result.hasBufferAPI, mode === 'display-p3')
     assert.deepEqual(network, [])
-    if (mode === 'display-p3') approx(result.readings['display-p3'].data, [0, 1, 0, 0.65])
-    else {
-      approx(result.readings.srgb.data, [0, 1, 0, 0.65])
-      assert(result.readings['display-p3'].data[0] > 0.4, 'sRGB fallback should land inside the P3 primaries')
-    }
-    await savePng(result, `offline-${mode}-buffer.png`, offline)
-    if (mode === 'display-p3') assert.equal(result.png.profile, 'Display P3')
-    else assert.notEqual(result.png.profile, 'Display P3')
+    approx(result.readings.srgb.data, [0, 1, 0, 0.65])
+    approx(result.readings['display-p3'].data, supported.readings['display-p3'].data)
+    await savePng(result, `offline-mesh-${mode}-browser-buffer.png`, offline)
+    assert.equal(result.png.profile, null)
+    await child.waitForSelector(`${nativeShader}[${gamut}="${mode}"] img[data-v-shader-presentation]`)
+    const native = await inspect(child, true, nativeShader)
+    approx(native.readings[mode].data, [0, 1, 0, 0.65])
+    await savePng(native, `offline-native-${mode}-buffer.png`, offline)
+    assert.equal(native.png.profile, mode === 'display-p3' ? 'Display P3' : null)
     await offline.screenshot({ path: path.join(run, `offline-${mode}.png`) })
-    record[`offline-${mode}`] = { ...result, network, capabilityMasked: mode === 'srgb' }
+    record[`offline-${mode}`] = { mesh: result, native, network, capabilityMasked: mode === 'srgb' }
     await offline.close()
   }
   await writeFile(path.join(run, 'gamut.json'), JSON.stringify(record, null, 2) + '\n')

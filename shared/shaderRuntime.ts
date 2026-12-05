@@ -73,7 +73,7 @@ function createShaderRenderer(
     return 'srgb'
   }
 
-  function mount(canvas: HTMLCanvasElement, original: ShaderDefinition, key: string) {
+  function mount(canvas: HTMLCanvasElement, original: ShaderDefinition, key: string, preferDisplayP3: boolean) {
     const cleanups: (() => void)[] = []
     let definition = original
     let phase = original.time
@@ -156,7 +156,7 @@ function createShaderRenderer(
       const gl = surface.getContext(responsive ? 'webgl2' : 'webgl', options) as WebGLRenderingContext | null
       if (!gl) throw new Error('webgl-unavailable')
       const imageTexture = Object.keys(original.textures).some((name) => name !== 'u_noiseTexture')
-      const space = colorSpace(gl, !!original.p3Uniforms, imageTexture)
+      const space = colorSpace(gl, preferDisplayP3, imageTexture)
       canvas.setAttribute('data-v-shader-color-space', space)
       const program = gl.createProgram()
       if (!program) throw new Error('webgl-program-unavailable')
@@ -483,17 +483,19 @@ function createShaderRenderer(
           return
         }
         const { definition } = result
+        // The Paper Mesh Gradient reference matches the sRGB rendering of its authored P3 colors.
+        const preferDisplayP3 = !!definition.p3Uniforms && canvas.getAttribute(attrs.shaderEffect) !== 'mesh-gradient'
         const key = JSON.stringify([
           definition.source,
           definition.vertex,
           definition.textures,
           definition.mipmaps,
-          !!definition.p3Uniforms,
+          preferDisplayP3,
           definition.vertex ? null : [canvas.width, canvas.height],
         ])
         if (current?.key === key) return current.update(definition)
         current?.dispose()
-        const next = mount(canvas, definition, key)
+        const next = mount(canvas, definition, key, preferDisplayP3)
         surfaces.set(canvas, next)
         return next.update(definition)
       }),
