@@ -501,10 +501,19 @@ body[data-panel-resizing] * {
 
 [data-doop-personal] {
   --selection-badge: #4c94fc;
+  --canvas-hover-ink: var(--brand);
+  --canvas-hover-title: var(--brand);
 }
 
 .dark[data-doop-personal] {
+  --canvas-hover-ink: #619ffa;
+  --canvas-hover-title: #9dc6ff;
   --canvas-measure-ink: #ef406f;
+}
+
+/* A measured layer wears the distance overlay while Option is held. */
+.world:has([data-measure]) [data-hover-outline][data-selection-hover] {
+  visibility: hidden;
 }
 
 /* The measurement overlay owns the Flex parent's edge while it is the target. */

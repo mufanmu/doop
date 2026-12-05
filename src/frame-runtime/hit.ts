@@ -302,15 +302,19 @@ export function probe(x: number, y: number, grouped: boolean, selected: Selected
   return el ? hitInfo(el) : null
 }
 
-/** Modifier-click reaches inside groups, including groups on the canvas. */
-export function deepProbe(x: number, y: number): HitInfo | null {
+/** The layer under a modifier-click, including inside canvas groups. */
+function deepTarget(x: number, y: number): Element | null {
   const el = elementAt(x, y, undefined, true)
   if (!el) return null
   const drawing = el.closest(`[${DOOP_ATTR.drawing}]:not([${DOOP_ATTR.drawing}="group"])`)
   // Imported drawing layers own their geometry. An authored SVG can be
   // inspected one painted path at a time with an explicit deep pick.
-  const layer = drawing ?? (el instanceof SVGGeometryElement ? el : (el.closest('svg') ?? el))
-  return hitInfo(layer)
+  return drawing ?? (el instanceof SVGGeometryElement ? el : (el.closest('svg') ?? el))
+}
+
+export function deepProbe(x: number, y: number): HitInfo | null {
+  const el = deepTarget(x, y)
+  return el ? hitInfo(el) : null
 }
 
 function linkAt(x: number, y: number): Element | null {
@@ -361,11 +365,9 @@ export function describe(selector: unknown): HitInfo | null {
   return hitInfo(el)
 }
 
-/* hover inspection, fired on every (throttled) pointer move: outlines what
-   a click there would pick (a drawing is hovered as a whole, the way
-   probe() picks it, so the hover and the pick agree) */
-export function hoverProbe(x: number, y: number, selected: Selected): HoverHit | null {
-  const el = probeTarget(x, y, true, selected, false)
+/* Both hover modes use the same layer as their corresponding click. */
+export function hoverProbe(x: number, y: number, selected: Selected, deep?: boolean): HoverHit | null {
+  const el = deep ? deepTarget(x, y) : probeTarget(x, y, true, selected, false)
   if (!el) return null
   /* the link around the pointer, so the editor can outline the link itself
      (not the span inside it) while its follow modifier is held */

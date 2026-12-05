@@ -171,6 +171,68 @@ describe.skipIf(!findBrowserPath())('page camera and snapping', { timeout: 30_00
     expect(await page.$('iframe[title="original"]')).toBeNull()
   })
 
+  it('updates personal canvas hover at a stationary pointer when the deep-pick chord changes', async () => {
+    await page.evaluateOnNewDocument(() => Object.assign(window, { __DOOP_PERSONAL_DESKTOP__: true }))
+    await load(
+      canvas([
+        {
+          ...frame('hover', 'first', 0),
+          html: `<body style="margin:0">
+            <div id="group" data-doop-drawing="group" style="width:140px;height:100px;background:#ccc">
+              <div id="rectangle" data-doop-drawing="rectangle" style="width:50px;height:40px;background:#fb9"></div>
+            </div>
+          </body>`,
+        },
+      ]),
+    )
+    const host = (await page.waitForSelector('iframe[title="hover"]'))!
+    const doc = (await host.contentFrame())!
+    await doc.waitForSelector('#rectangle')
+    const box = (await host.boundingBox())!
+    const child = { x: box.x + box.width / 8, y: box.y + box.height / 10 }
+    const blank = { x: box.x + box.width * 0.9, y: box.y + box.height * 0.9 }
+    const mod = (await page.evaluate(() => /mac/i.test(navigator.platform))) ? 'Meta' : 'Control'
+    const outlineWidth = (width: string) =>
+      page.waitForFunction(
+        (width) =>
+          document.querySelector<HTMLElement>('[data-hover-outline][data-selection-hover]')?.style.width === width,
+        {},
+        width,
+      )
+
+    await page.mouse.move(child.x, child.y)
+    await outlineWidth('140px')
+    expect(await page.$('[data-hover-wash], [data-hover-outline] span')).toBeNull()
+    await page.keyboard.down(mod)
+    await outlineWidth('50px')
+    await page.keyboard.up(mod)
+    await outlineWidth('140px')
+    await page.mouse.click(child.x, child.y)
+    await waitState(
+      'a normal click picks the outlined group',
+      () => window.pageState().selectedElement?.selector === '#group',
+    )
+
+    await page.keyboard.down(mod)
+    try {
+      await page.mouse.click(child.x, child.y)
+      await waitState(
+        'a deep click picks the child',
+        () => window.pageState().selectedElement?.selector === '#rectangle',
+      )
+      await page.mouse.move(blank.x, blank.y)
+      await page.waitForSelector('[data-artboard-hover]')
+      await page.mouse.click(blank.x, blank.y)
+      await waitState('a deep click on blank space picks the artboard', () => {
+        const state = window.pageState()
+        return state.selectedId === 'hover' && !state.selectedElement
+      })
+    } finally {
+      await page.keyboard.up(mod)
+    }
+    await page.waitForSelector('[data-artboard-hover]', { hidden: true })
+  })
+
   it('opens the web link under a ⌘-click, not the one hovered a moment before', async () => {
     const source = {
       ...frame('links', 'first', 0),

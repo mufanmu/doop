@@ -144,7 +144,7 @@ export interface FrameRequests {
   /** the crop editor draws its own copy: hide the underlying image/background while cropping */
   'doop:crop-editing': { send: { selector: string | null; kind?: 'img' | 'background' }; reply: NoFields }
   'doop:drawing-moving': { send: { selector: string | null }; reply: NoFields }
-  'doop:hover': { send: { x: number; y: number } & Picked; reply: { hit: HoverHit | null } }
+  'doop:hover': { send: { x: number; y: number; deep?: boolean } & Picked; reply: { hit: HoverHit | null } }
   'doop:measure': {
     send: { selector: string; x: number; y: number; selected: string[] }
     reply: { measure: ElementMeasure | null }
