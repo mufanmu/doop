@@ -5,7 +5,14 @@ import { useT, type PlainMessageKey } from '../lib/i18n'
 import { cssInput } from '../lib/objectProperties'
 import type { LayerStyles } from './ObjectAppearance'
 import { Button } from './ui/button'
-import { AlignCenterHorizontalIcon, AlignEndHorizontalIcon, AlignStartHorizontalIcon, SlidersIcon } from './ui/icons'
+import {
+  AlignCenterHorizontalIcon,
+  AlignEndHorizontalIcon,
+  AlignStartHorizontalIcon,
+  HorizontalPaddingIcon,
+  SlidersIcon,
+  VerticalPaddingIcon,
+} from './ui/icons'
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover'
 import { PropertyRow, PropertySection, SelectField, TextField } from './ui/property-field'
 import { Segmented, SegmentedItem } from './ui/segmented'
@@ -41,6 +48,7 @@ export function TextSpacing({ selection, apply, children }: Controls & { childre
           <TextField
             key={property}
             label={t(label)}
+            prefix={key === 'lineHeight' ? <VerticalPaddingIcon size="rail" /> : <HorizontalPaddingIcon size="rail" />}
             value={value ?? ''}
             mixed={value === null}
             placeholder={value === null ? t('inspector.mixed') : t(label)}

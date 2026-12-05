@@ -635,10 +635,12 @@ async function rectsOf(frameId: string, selectors: string[]): Promise<Box[]> {
  *  between the layers becomes the gap and their margins along the flow go,
  *  so nothing moves. */
 export async function addAutoLayout(): Promise<boolean> {
-  const p = pickedLayers()
   const topLevel = selectedFrames()
   const shapes = groupableCanvasShapes(topLevel)
   if (shapes) return groupCanvasShapes(shapes, t('actions.frameName'), flowOf(shapes.map(boxOf)))
+  const shell = topLevel.length === 1 ? topLevel[0] : undefined
+  const selector = shell && standaloneSelector(shell)
+  const p = pickedLayers() ?? (shell && selector ? { frame: shell, selectors: [selector], standalone: true } : null)
   if (!p || p.frame.locked || topLevel.length > 1) return false
   if (p.standalone) {
     const grouped = groupElements(p.frame.html, p.selectors, {

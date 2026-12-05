@@ -346,6 +346,7 @@ export function NumberField({
 
 export function TextField({
   label,
+  prefix,
   value,
   mixed = false,
   unit: u,
@@ -357,6 +358,7 @@ export function TextField({
   disabled,
 }: {
   label?: string
+  prefix?: ReactNode
   value: string
   mixed?: boolean
   unit?: string
@@ -405,6 +407,11 @@ export function TextField({
   }
   return (
     <label className={cn(fieldCls, className)}>
+      {prefix && (
+        <span aria-hidden className="grid w-3.5 flex-none place-items-center text-ink-faint" title={label}>
+          {prefix}
+        </span>
+      )}
       <input
         ref={input}
         aria-label={label}

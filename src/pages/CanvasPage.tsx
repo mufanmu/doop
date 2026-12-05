@@ -773,8 +773,17 @@ export function CanvasPage({
       (selectedElement.frameId !== primary?.frame.id || selectedElement.selector !== primary.selector)
     return !innerPick && picks.length === selectedIds.length ? picks : undefined
   }, [canvas, selectedElement, selectedIds])
+  const shellSelector =
+    personal && selectedFrame && selectedIds.length === 1 && !selectedElement ? standaloneSelector(selectedFrame) : null
+  const shellPick = shellSelector && selectedFrame ? { frameId: selectedFrame.id, selector: shellSelector } : null
   const panelElement =
-    canvasPicks && !propertiesClosed ? canvasPicks.at(-1) : elementPanelOpen && elementPicked ? selectedElement : null
+    canvasPicks && !propertiesClosed
+      ? canvasPicks.at(-1)
+      : elementPanelOpen && elementPicked
+        ? selectedElement
+        : !propertiesClosed
+          ? shellPick
+          : null
   /* with nothing selected the slot is the page's own settings, once opened
      from the rail, until closed */
   const pagePanelOpen = useStore((s) => s.pagePanelOpen)

@@ -108,6 +108,8 @@ export interface ElementInfo {
    *  bounds) grows past; the selection furniture is drawn on this box */
   box?: { width: number; height: number }
   position: string
+  /** The absolute box's pre-transform static inset, relative to its containing block. */
+  positionedOffset?: { x: number; y: number }
   display: string
   flexDirection: string
   flexWrap: string
@@ -162,6 +164,7 @@ export interface ElementInfo {
     lineCap: string
     lineJoin: string
     dashArray: string
+    shapes: { selector: string; name: string }[]
     mixed: Partial<
       Record<
         | 'fill'
