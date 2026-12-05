@@ -23,6 +23,13 @@ describe('rgbToHex', () => {
   it('passes a hex through', () => {
     expect(rgbToHex('#ABCDEF')).toBe('#abcdef')
   })
+  it('preserves a paint and fractional alpha when the box picker writes modern sRGB', () => {
+    const paint = colorWithAlpha('#a64bc7', 0.285, true)
+    expect(paint).toBe('color(srgb 0.65098 0.29412 0.78039 / 0.285)')
+    expect(rgbToHex(paint)).toBe('#a64bc7')
+    expect(colorAlpha(paint)).toBe(0.285)
+    expect(colorWithAlpha('#a64bc7', 0.29, true)).toBe('rgba(166, 75, 199, 0.29)')
+  })
 })
 
 describe('lengthValue', () => {

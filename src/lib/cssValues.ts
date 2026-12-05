@@ -6,9 +6,14 @@ import { formatColor, parseColor } from '@orshot/colorshot'
  * turned into a CSS value the element can carry inline.
  */
 
-/** `rgb(…)` / `rgba(…)` as `#rrggbb`; null for a fully transparent colour
- *  or anything that is not an rgb triplet. */
+/** An sRGB paint as `#rrggbb`; null for a fully transparent colour
+ *  or anything that is not an sRGB triplet. */
 export function rgbToHex(color: string, includeTransparent = false): string | null {
+  if (/^color\(\s*srgb\s/i.test(color.trim())) {
+    const parsed = parseColor(color)?.color
+    if (!parsed || (!includeTransparent && parsed.alpha === 0)) return null
+    return formatColor({ ...parsed, alpha: 1 }, 'hex')
+  }
   const m = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+)\s*)?\)$/.exec(color.trim())
   if (!m) return /^#[0-9a-f]{6}$/i.test(color.trim()) ? color.trim().toLowerCase() : null
   if (!includeTransparent && m[4] !== undefined && Number(m[4]) === 0) return null
@@ -32,9 +37,15 @@ export function parseDisplayP3(css: string) {
   return parsed.color
 }
 
-export function colorWithAlpha(color: string, alpha: number): string {
+export function colorWithAlpha(color: string, alpha: number, preserveFractionalAlpha = false): string {
   const clamped = Math.min(1, Math.max(0, alpha))
   if (/^#[0-9a-f]{6}$/i.test(color)) {
+    const percent = clamped * 100
+    if (preserveFractionalAlpha && Math.abs(percent - Math.round(percent)) > 1e-9) {
+      // Legacy rgba() is serialized through 8-bit alpha. The modern sRGB
+      // form retains a decimal percentage in the browser's computed style.
+      return formatColor({ ...parseColor(color)!.color, alpha: clamped }, 'srgb')
+    }
     const channels = [1, 3, 5].map((start) => parseInt(color.slice(start, start + 2), 16))
     return `rgba(${channels.join(', ')}, ${clamped})`
   }
