@@ -199,4 +199,43 @@ describe.skipIf(!findBrowserPath())('⌥ distances', () => {
     await page.keyboard.up('Meta')
     await expect.poll(html).toBe(original)
   })
+
+  it('snaps a mixed selection from the Flex grip and commits the displayed result once', async () => {
+    await openCanvas(true)
+    const html = () => page.evaluate(() => window.canvasPageHarness.frameHtml('left'))
+    const original = await html()
+    const absolute = await pointIn(0, 80, 65)
+    const flex = await pointIn(0, 75, 140)
+    await page.mouse.click(absolute.x, absolute.y)
+    await page.waitForSelector('[data-element-outline]')
+    await page.keyboard.down('Shift')
+    await page.mouse.click(flex.x, flex.y)
+    await page.keyboard.up('Shift')
+
+    const flexGrip = '[data-selection-group][data-selection-count="1"] [data-resize-handle="se"]'
+    const from = await pointIn(0, 90, 152)
+    const to = await pointIn(0, 128, 168)
+    await page.waitForSelector(flexGrip)
+    expect(
+      await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.getAttribute('data-resize-handle'), from),
+    ).toBe('se')
+    const badges = () =>
+      page.$$eval('[data-selection-group] [data-element-size]', (nodes) => nodes.map((node) => node.textContent))
+    await page.mouse.move(from.x, from.y)
+    await page.mouse.down()
+    try {
+      await page.mouse.move(to.x, to.y, { steps: 10 })
+      await expect.poll(badges).toContain('70 × 42')
+      await page.waitForSelector('[data-snap-guide]')
+    } finally {
+      await page.mouse.up()
+    }
+    await page.waitForSelector('[data-snap-guide]', { hidden: true })
+    await expect.poll(html).not.toBe(original)
+    expect(await badges()).toContain('70 × 42')
+    await page.keyboard.down('Meta')
+    await page.keyboard.press('z')
+    await page.keyboard.up('Meta')
+    await expect.poll(html).toBe(original)
+  })
 })

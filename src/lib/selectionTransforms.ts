@@ -1,4 +1,5 @@
 import { rotateVector, rotatedBounds } from '../../shared/frameRotation'
+import type { CanvasGuide } from '../../shared/types'
 import {
   MIN_ELEMENT_SIZE,
   movesHeight,
@@ -12,7 +13,11 @@ import {
 import type { Bounds } from './elementRotate'
 import { flexSizeAxis } from './flexLayout'
 import type { InspectedLayer, PickedLayerEdit } from './frameBridge'
+import { movingEdges } from './frameResize'
 import { boundsOf } from './rulers'
+import { snapFrame } from './snap'
+
+const FLEX_RESIZE_SNAP_PX = 4
 
 export interface LayerSelectionGroup {
   parent: string
@@ -68,6 +73,35 @@ function proportionalHandle(handle: ResizeHandle, reference: Bounds, delta: Resi
   if (Math.abs(delta.dx / reference.width) >= Math.abs(delta.dy / reference.height))
     return handle.includes('w') ? 'w' : 'e'
   return handle.includes('n') ? 'n' : 's'
+}
+
+/** Snap the dragged edges in their original coordinate system. The shapes
+ *  may reflow after sizing, but that doesn't pull the handle's anchor along. */
+export function snapFlexSelection(
+  bounds: Bounds,
+  handle: ResizeHandle,
+  delta: ResizeDelta,
+  targets: readonly Bounds[],
+  zoom: number,
+  guides: readonly CanvasGuide[],
+) {
+  const edges = movingEdges(handle)
+  const left = edges.x === 'start' ? delta.dx : 0
+  const top = edges.y === 'start' ? delta.dy : 0
+  const raw = {
+    x: bounds.x + left,
+    y: bounds.y + top,
+    width: bounds.width + (edges.x === 'end' ? delta.dx : -left),
+    height: bounds.height + (edges.y === 'end' ? delta.dy : -top),
+  }
+  const snapped = snapFrame('resize', raw, targets, zoom, guides, handle, FLEX_RESIZE_SNAP_PX)
+  return {
+    delta: {
+      dx: delta.dx + (edges.x === 'start' ? snapped.x - raw.x : snapped.width - raw.width),
+      dy: delta.dy + (edges.y === 'start' ? snapped.y - raw.y : snapped.height - raw.height),
+    },
+    guides: snapped.guides,
+  }
 }
 
 /** The box under the grip sets the scale. Each parent keeps its own anchor,

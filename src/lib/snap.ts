@@ -41,6 +41,7 @@ interface Target {
   at: number
   from: number
   to: number
+  tolerance?: number
 }
 
 /* start / center / end of a span */
@@ -49,10 +50,10 @@ const lines = (pos: number, size: number) => [pos, pos + size / 2, pos + size]
 const edgeOffset = (edge: 'start' | 'end' | null, size: number) =>
   edge === 'start' ? [0] : edge === 'end' ? [size] : []
 
-function frameTargets(others: readonly Rect[], key: 'x' | 'y'): Target[] {
+function frameTargets(others: readonly Rect[], key: 'x' | 'y', tolerance: number): Target[] {
   return others.flatMap((o) =>
     lines(o[key], key === 'x' ? o.width : o.height).map((at) =>
-      key === 'x' ? { at, from: o.y, to: o.y + o.height } : { at, from: o.x, to: o.x + o.width },
+      key === 'x' ? { at, from: o.y, to: o.y + o.height, tolerance } : { at, from: o.x, to: o.x + o.width, tolerance },
     ),
   )
 }
@@ -66,7 +67,8 @@ function closest(ownOffsets: number[], base: number, targets: readonly Target[],
   for (const target of targets) {
     for (const offset of ownOffsets) {
       const delta = target.at - (base + offset)
-      if (Math.abs(delta) <= tol && (!hit || Math.abs(delta) < Math.abs(hit.delta))) hit = { delta, target }
+      if (Math.abs(delta) <= (target.tolerance ?? tol) && (!hit || Math.abs(delta) < Math.abs(hit.delta)))
+        hit = { delta, target }
     }
   }
   return hit
@@ -83,11 +85,12 @@ export function snapFrame(
   zoom: number,
   guides: readonly CanvasGuide[] = [],
   handle: ResizeHandle = 'se',
+  nearbyPx = SNAP_PX,
 ): Rect & { guides: SnapGuide[] } {
   const tol = SNAP_PX / zoom
   let { x, y, width, height } = rect
-  const xTargets = [...frameTargets(others, 'x'), ...guideTargets(guides, 'v')]
-  const yTargets = [...frameTargets(others, 'y'), ...guideTargets(guides, 'h')]
+  const xTargets = [...frameTargets(others, 'x', nearbyPx / zoom), ...guideTargets(guides, 'v')]
+  const yTargets = [...frameTargets(others, 'y', nearbyPx / zoom), ...guideTargets(guides, 'h')]
   const edges = movingEdges(handle)
   let gx = closest(mode === 'move' ? lines(0, width) : edgeOffset(edges.x, width), x, xTargets, tol)
   let gy = closest(mode === 'move' ? lines(0, height) : edgeOffset(edges.y, height), y, yTargets, tol)
