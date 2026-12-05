@@ -2,22 +2,34 @@ import { useEffect, useRef, type CSSProperties, type PointerEvent as ReactPointe
 import { pointerAngle, rotatedBy } from '../../shared/frameRotation'
 import type { Frame } from '../../shared/types'
 import { movesHeight, movesWidth, type ResizeHandle } from '../lib/elementResize'
-import { derotateDelta, selectionBox } from '../lib/elementRotate'
-import { editPickedLayers, frameShows, type InspectedLayer, type PickedLayerEdit } from '../lib/frameBridge'
+import { derotateDelta, selectionBox, type Bounds } from '../lib/elementRotate'
+import { flexSizeAxis } from '../lib/flexLayout'
+import {
+  editPickedLayers,
+  frameShows,
+  requestFrame,
+  type InspectedLayer,
+  type PickedLayerEdit,
+} from '../lib/frameBridge'
 import { gesture } from '../lib/gesture'
 import { visibleGuides } from '../lib/guides'
 import {
   canTransformSelection,
   resizeSelectedLayers,
   rotateSelectedLayers,
+  snapFlexSelection,
   type LayerSelectionGroup,
 } from '../lib/selectionTransforms'
-import { guideDelta } from '../lib/snap'
+import { guideDelta, type SnapGuide } from '../lib/snap'
 import { useStore } from '../lib/store'
 import { ElementTransformGrips } from './ElementResizeHandles'
 import { SelectionSizeBadge } from './SelectionSizeBadge'
 
-type PrepareEdits = (position: PointerEvent, activated: PointerEvent) => PickedLayerEdit[][]
+type PrepareEdits = (
+  position: PointerEvent,
+  activated: PointerEvent,
+  snapRects: Bounds[],
+) => { edits: PickedLayerEdit[][]; guides?: SnapGuide[] }
 const ROTATION_TRAVEL_PX = 10
 const HALF_STROKE = 'calc(-0.5px / var(--zoom, 1))'
 const SELECTION_STROKE = {
@@ -46,7 +58,11 @@ export function LayerSelectionOverlay({
   const canRotate = editable && canTransformSelection(layers)
   const canResize = canRotate && layers.every(({ info }) => !info.geometry.rotation)
 
-  function start(e: ReactPointerEvent, prepare: PrepareEdits, minTravel = 2) {
+  function start(
+    e: ReactPointerEvent,
+    prepare: PrepareEdits,
+    { minTravel = 2, snapAnchor }: { minTravel?: number; snapAnchor?: string } = {},
+  ) {
     if (e.button !== 0 || !e.isPrimary) return
     e.stopPropagation()
     e.preventDefault()
@@ -59,19 +75,47 @@ export function LayerSelectionOverlay({
     let latest: PointerEvent | null = null
     let pending: PointerEvent | null = null
     let work: Promise<void> | null = null
+    let snapRects: Bounds[] = []
+    let applied: PointerEvent | null = null
+
+    async function readGeometry() {
+      const result = await requestFrame(frame.id, 'doop:design-selection', {
+        targets: selections,
+        phase: 'read',
+        snapAnchor,
+      })
+      snapRects = result?.snapRects ?? []
+      return result?.layers
+    }
     onResizing(true)
     const ready = (async () => {
       if (!(await frameShows(frame.id, frame.html))) return false
       await editPickedLayers(frame.id, selections, 'begin')
+      if (snapAnchor) await readGeometry()
       return true
     })()
 
     async function preview(event: PointerEvent, show: boolean) {
       if (!(await ready) || !activated) return
-      for (const changes of prepare(event, activated)) await editPickedLayers(frame.id, changes, 'preview')
-      if (show && !stopped) {
-        const read = await editPickedLayers(frame.id, selections, 'read')
-        if (read?.length === selections.length && !stopped) onGeometry(read)
+      // Releasing at the last point commits its preview. Reapplying it after
+      // Flex reflows could choose a different sibling edge with no pointer move.
+      if (
+        snapAnchor &&
+        applied?.clientX === event.clientX &&
+        applied.clientY === event.clientY &&
+        applied.shiftKey === event.shiftKey &&
+        applied.altKey === event.altKey
+      )
+        return
+      const { edits, guides } = prepare(event, activated, snapRects)
+      for (const changes of edits) await editPickedLayers(frame.id, changes, 'preview')
+      applied = event
+      if (show && (!stopped || snapAnchor)) {
+        const read = await readGeometry()
+        if (read?.length === selections.length && !stopped) {
+          onGeometry(read)
+          if (guides) useStore.getState().setSnapGuides(guides)
+        }
       }
     }
     function pump() {
@@ -90,6 +134,7 @@ export function LayerSelectionOverlay({
       stopped = true
       settling.current = true
       cancel.current = null
+      if (snapAnchor) useStore.getState().setSnapGuides([])
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', release)
       window.removeEventListener('pointercancel', abort)
@@ -153,28 +198,47 @@ export function LayerSelectionOverlay({
   function resize(group: LayerSelectionGroup, e: ReactPointerEvent, handle: ResizeHandle) {
     const origin = { x: e.clientX, y: e.clientY }
     const { bounds } = group
+    const turn = frame.rotation ?? 0
+    const snapAnchor =
+      !turn && group.layers.every(({ info }) => info.position === 'static' && flexSizeAxis(info))
+        ? group.layers[0]?.selector
+        : undefined
     let ratioUsed = false
-    start(e, (position) => {
-      const zoom = useStore.getState().viewport.zoom
-      const turn = frame.rotation ?? 0
-      const delta = derotateDelta(
-        { dx: (position.clientX - origin.x) / zoom, dy: (position.clientY - origin.y) / zoom },
-        turn,
-      )
-      if (!turn && !position.altKey) {
-        const guides = visibleGuides()
-        if (movesWidth(handle)) {
-          const x = bounds.x + (handle.includes('w') ? 0 : bounds.width)
-          delta.dx += guideDelta(frame.x + x + delta.dx, guides, 'v', zoom)
+    start(
+      e,
+      (position, _, snapRects) => {
+        const zoom = useStore.getState().viewport.zoom
+        let delta = derotateDelta(
+          { dx: (position.clientX - origin.x) / zoom, dy: (position.clientY - origin.y) / zoom },
+          turn,
+        )
+        let shown: SnapGuide[] | undefined = snapAnchor ? [] : undefined
+        if (!turn && !position.altKey) {
+          const guides = visibleGuides()
+          if (snapRects.length && !position.shiftKey) {
+            const world = (rect: Bounds) => ({ ...rect, x: frame.x + rect.x, y: frame.y + rect.y })
+            const snapped = snapFlexSelection(world(bounds), handle, delta, snapRects.map(world), zoom, guides)
+            delta = snapped.delta
+            shown = snapped.guides
+          } else {
+            if (movesWidth(handle)) {
+              const x = bounds.x + (handle.includes('w') ? 0 : bounds.width)
+              delta.dx += guideDelta(frame.x + x + delta.dx, guides, 'v', zoom)
+            }
+            if (movesHeight(handle)) {
+              const y = bounds.y + (handle.includes('n') ? 0 : bounds.height)
+              delta.dy += guideDelta(frame.y + y + delta.dy, guides, 'h', zoom)
+            }
+          }
         }
-        if (movesHeight(handle)) {
-          const y = bounds.y + (handle.includes('n') ? 0 : bounds.height)
-          delta.dy += guideDelta(frame.y + y + delta.dy, guides, 'h', zoom)
+        ratioUsed ||= position.shiftKey
+        return {
+          edits: [resizeSelectedLayers(groups, bounds, handle, delta, position.shiftKey, ratioUsed)],
+          guides: shown,
         }
-      }
-      ratioUsed ||= position.shiftKey
-      return [resizeSelectedLayers(groups, bounds, handle, delta, position.shiftKey, ratioUsed)]
-    })
+      },
+      { snapAnchor },
+    )
   }
 
   function rotate(group: LayerSelectionGroup, e: ReactPointerEvent) {
@@ -191,9 +255,9 @@ export function LayerSelectionOverlay({
           snap: position.shiftKey,
         })
         turned ||= degrees !== 0
-        return turned ? rotateSelectedLayers(layers, shared, degrees) : []
+        return { edits: turned ? rotateSelectedLayers(layers, shared, degrees) : [] }
       },
-      ROTATION_TRAVEL_PX,
+      { minTravel: ROTATION_TRAVEL_PX },
     )
   }
 

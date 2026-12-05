@@ -121,18 +121,27 @@ export function hitInfo(el: Element): HitInfo {
 
 /* what a moved element lines up with: its parent box and the visible
    elements beside it (the frame itself is the stage's to add) */
-function snapRects(el: Element): Rect[] {
-  const parent = el.parentElement
+function snapRects(el: Element, parent: Element | null = el.parentElement, selected?: ReadonlySet<Element>): Rect[] {
   if (!parent) return []
   const rects = parent === document.body || parent === document.documentElement ? [] : [designRect(parent)]
   for (let i = 0; i < parent.children.length && rects.length < 80; i++) {
     const sibling = parent.children[i]!
-    if (sibling === el || sibling.hasAttribute(DOOP_ATTR.defs)) continue
+    if (sibling === el || selected?.has(sibling) || sibling.hasAttribute(DOOP_ATTR.defs)) continue
     if (getComputedStyle(sibling).visibility !== 'visible') continue
     const r = designRect(sibling)
     if (r.width > 0 && r.height > 0) rects.push(r)
   }
   return rects
+}
+
+/** Flex can reflow unpicked siblings on each preview. Read their live edges. */
+export function flexResizeSnapRects(anchor: string, selectors: string[]): Rect[] {
+  const el = styleTarget(anchor)
+  if (!el || !selectors.includes(anchor)) return []
+  const parent = flexParentOf(el)
+  if (!parent) return []
+  const selected = new Set(selectors.map(styleTarget).filter((node) => node !== null))
+  return snapRects(el, parent, selected)
 }
 
 /* the picked element that holds the element pressed, so a press on a child

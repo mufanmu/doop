@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import type { ElementInfo } from '../src/lib/frameBridge'
-import { layerSelectionGroups, resizeSelectedLayers, rotateSelectedLayers } from '../src/lib/selectionTransforms'
+import {
+  layerSelectionGroups,
+  resizeSelectedLayers,
+  rotateSelectedLayers,
+  snapFlexSelection,
+} from '../src/lib/selectionTransforms'
 
 function layer(selector: string, parent: string, x: number, width: number, flow = false) {
   const info = {
@@ -49,5 +54,32 @@ describe('layer selection transforms', () => {
         { selector: '#b', geometry: { kind: 'rotate', value: 30 } },
       ],
     ])
+  })
+
+  it('snaps the original drag edges in screen pixels before Flex reflows', () => {
+    const box = { x: 98, y: 283, width: 36, height: 34 }
+    const parent = { x: 70, y: 251, width: 220, height: 98 }
+    const delta = { dx: 40, dy: 24 }
+    const atHalf = snapFlexSelection(box, 'se', delta, [parent], 0.5, [])
+    expect(atHalf.delta).toEqual({ dx: 46, dy: 32 })
+    expect(atHalf.guides.map((g) => [g.axis, g.at])).toEqual([
+      ['v', 180],
+      ['h', 349],
+    ])
+    expect(snapFlexSelection(box, 'se', delta, [parent], 1, []).delta).toEqual(delta)
+    expect(snapFlexSelection(box, 'se', { dx: 37.5, dy: 23.5 }, [parent], 0.5, []).guides).toEqual([])
+  })
+
+  it('uses the closest live sibling and can snap west and north independently', () => {
+    const box = { x: 98, y: 283, width: 36, height: 34 }
+    const parent = { x: 70, y: 251, width: 220, height: 98 }
+    const sibling = { x: 152, y: 283, width: 44, height: 34 }
+    const delta = { dx: 40, dy: 24 }
+    expect(snapFlexSelection(box, 'se', delta, [parent, sibling], 0.5, []).delta).toEqual({ dx: 40, dy: 32 })
+    expect(snapFlexSelection(box, 'se', delta, [parent, { ...sibling, x: 192 }], 0.5, []).delta).toEqual({
+      dx: 46,
+      dy: 32,
+    })
+    expect(snapFlexSelection(box, 'nw', { dx: -24, dy: -28 }, [parent], 0.5, []).delta).toEqual({ dx: -28, dy: -32 })
   })
 })

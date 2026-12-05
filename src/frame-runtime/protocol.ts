@@ -80,8 +80,8 @@ export interface FrameRequests {
   'doop:nudge': { send: { selectors: string[]; dx: number; dy: number }; reply: { ok: boolean } }
   /** a Design panel edit across every picked layer, read back per layer except on begin and preview */
   'doop:design-selection': {
-    send: { targets: PickedLayerEdit[]; phase: PanelEditPhase; batch?: string }
-    reply: { layers?: InspectedLayer[] }
+    send: { targets: PickedLayerEdit[]; phase: PanelEditPhase; batch?: string; snapAnchor?: string }
+    reply: { layers?: InspectedLayer[]; snapRects?: Rect[] }
   }
   'doop:selection-colors': {
     send: { selectors: string[]; multiple: boolean; edit?: SelectionColorEdit; batch?: string }
