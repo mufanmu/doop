@@ -1,9 +1,12 @@
-import { useState } from 'react'
-import { useT } from '../lib/i18n'
+import { useMemo, useState } from 'react'
+import { ColorPicker, defaultLabels, type Labels } from '@orshot/colorshot/react'
+import '@orshot/colorshot/styles.css'
+import { translateIn, useLocale, useT } from '../lib/i18n'
 import type { StylePatch } from '../lib/frameBridge'
 import { gradientLayers, withGradientLayer } from '../lib/gradientFill'
 import { colorAlpha, colorWithAlpha, rgbToHex } from '../lib/cssValues'
 import { authoredList, backgroundLayerPatch, cssList, moveListItem } from '../lib/objectProperties'
+import { useTheme } from '../lib/theme'
 import { GradientFill } from './GradientFill'
 import { PropertyAction, StackButtons } from './ObjectAppearance'
 import { Button } from './ui/button'
@@ -26,6 +29,75 @@ function solidLayer(layer: string) {
   if (!args) return null
   const [angle, first, last, extra] = cssList(args)
   return !extra && angle === '0deg' && first === last && first && CSS.supports('color', first) ? first : null
+}
+
+export function FillColorPicker({
+  label,
+  value,
+  onCommit,
+}: {
+  label: string
+  value: string
+  onCommit: (color: string) => void
+}) {
+  const t = useT()
+  const { locale } = useLocale()
+  const { resolved } = useTheme()
+  const pickerLabel = t('inspector.pickLabel', { label: label.toLowerCase() })
+  const labels = useMemo(
+    () =>
+      Object.fromEntries(
+        (Object.keys(defaultLabels) as (keyof Labels)[]).map((key) => [key, translateIn(locale, `gradient.${key}`)]),
+      ) as Labels,
+    [locale],
+  )
+
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button
+          variant="bare"
+          size="inline"
+          className="relative size-4 rounded-tag shadow-ring before:absolute before:-inset-1"
+          aria-label={pickerLabel}
+          title={pickerLabel}
+          style={{ backgroundColor: value || 'transparent' }}
+        />
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        side="left"
+        aria-label={pickerLabel}
+        className="w-fit"
+        onOpenAutoFocus={(event) => {
+          const input = event.currentTarget instanceof HTMLElement && event.currentTarget.querySelector('input')
+          if (!input) return
+          event.preventDefault()
+          input.focus()
+          input.select()
+        }}
+        onEscapeKeyDown={(e) => e.stopPropagation()}
+      >
+        <ColorPicker
+          value={value || '#ffffff'}
+          outputFormat="hex"
+          modes={['solid']}
+          alpha={false}
+          eyeDropper={false}
+          formats={['hex', 'rgb', 'hsl', 'oklch']}
+          size="sm"
+          storageKey={null}
+          shortcuts={false}
+          labels={labels}
+          theme={resolved}
+          variant="inset"
+          onChangeComplete={(next) => {
+            if (next !== value) onCommit(next)
+          }}
+        />
+      </PopoverContent>
+    </Popover>
+  )
 }
 
 export function AddBackgroundFill({

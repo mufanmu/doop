@@ -409,6 +409,29 @@ html.dark[data-doop-personal] {
   outline-offset: var(--personal-input-outline-offset);
 }
 
+/* The opacity field sits on the colour field's surface with its own focus ring. */
+.fill-opacity-inline[data-property-field] {
+  gap: 0;
+  padding-inline: 0 5px;
+  background: transparent;
+}
+
+.fill-opacity-inline[data-property-field]:is(:hover, :focus-within) {
+  border-color: transparent;
+  background: transparent;
+}
+
+.fill-opacity-inline input {
+  text-align: right;
+}
+
+.fill-opacity-inline [data-unit] {
+  margin-right: 0;
+  padding-inline: 1px 0;
+  font: inherit;
+  color: inherit;
+}
+
 [data-page-background][data-property-section] {
   padding-right: 8px;
 }

@@ -48,7 +48,13 @@ import { Input } from './ui/input'
 import { Pressable } from './ui/pressable'
 import { Textarea } from './ui/textarea'
 import { ImageFill } from './ImageFill'
-import { AddBackgroundFill, BackgroundLayers, PaintToggle, addBackgroundLayer } from './BackgroundLayers'
+import {
+  AddBackgroundFill,
+  BackgroundLayers,
+  FillColorPicker,
+  PaintToggle,
+  addBackgroundLayer,
+} from './BackgroundLayers'
 import {
   BlendControls,
   LINE_STYLES,
@@ -212,7 +218,9 @@ export function ElementPanel({
 
   const tree = useMemo(() => buildLayerTree(frame.html), [frame.html])
   const node = useMemo(() => findLayer(tree, selector), [tree, selector])
-  const parentNode = useMemo(() => ancestorsOf(tree, selector)?.at(-1) ?? null, [tree, selector])
+  const ancestors = useMemo(() => ancestorsOf(tree, selector), [tree, selector])
+  const parentNode = ancestors?.at(-1) ?? null
+  const ordinaryLayer = !!node && !node.component && !ancestors?.some((ancestor) => ancestor.component)
   const hasText = useMemo(() => {
     if (info) return info.hasText
     try {
@@ -420,6 +428,8 @@ export function ElementPanel({
                   apply={apply}
                   editGeometry={editGeometry}
                   editCanvasBox={standalone && !frame.locked ? (change) => editCanvasBox(change(info)) : undefined}
+                  ordinaryLayer={ordinaryLayer}
+                  dockedPersonal={dockedPersonal}
                 />
                 {info.hasChildren && !info.textOnly && !frame.locked && (
                   <SelectionColors picks={[{ frameId: frame.id, selector }]} />
@@ -1156,6 +1166,7 @@ export function FillSection({
   selection: picked,
   applyEach,
   showAddLabel = false,
+  inlineColor = false,
 }: {
   frame: Frame
   selector: string
@@ -1164,6 +1175,7 @@ export function FillSection({
   applyEach?: (patch: (info: PaintInfo) => StylePatch) => void
   apply: (styles: StylePatch) => void
   showAddLabel?: boolean
+  inlineColor?: boolean
 }) {
   const selection = picked ?? [info]
   const t = useT()
@@ -1202,9 +1214,66 @@ export function FillSection({
   ) : info.vector ? (
     <PaintToggle active={hasVectorFill} onClick={addFill} />
   ) : undefined
+  const fillLabel = t('inspector.fillColor')
+  const token = chip(paint.fill, fillLiteral)
+  const tokenMenu = menu(
+    paint.fill,
+    ['color'],
+    fillLiteral,
+    inlineColor ? 'beside' : 'inline',
+    /* a token carries its own alpha: a vector's earlier fill-opacity goes */
+    info.vector ? { 'fill-opacity': '1' } : {},
+  )
+
+  function commitColor(color: string | null) {
+    editPaint((item) => {
+      const { fill, fillAlpha } = fillOf(item)
+      return fillPatch(item, color, fillAlpha === 0 && (!fill || fill === '#000000') ? 1 : fillAlpha)
+    })
+  }
+
+  const colorFields = (
+    <>
+      <ColorField
+        label={fillLabel}
+        selectOnFocus={inlineColor}
+        commitPickerOnChange
+        value={shown || null}
+        mixed={shown === null}
+        placeholder={shown === null ? t('inspector.mixed') : undefined}
+        className={inlineColor ? 'col-span-2 col-start-1 row-start-1 gap-1 pr-[52px] pl-[3px]' : undefined}
+        token={token}
+        trailing={inlineColor ? undefined : tokenMenu}
+        swatch={
+          inlineColor && !token ? (
+            <FillColorPicker label={fillLabel} value={shown ?? ''} onCommit={commitColor} />
+          ) : undefined
+        }
+        onCommit={commitColor}
+      />
+      <NumberField
+        label={t('inspector.fillOpacity')}
+        prefix={inlineColor ? undefined : <DropletIcon size="rail" />}
+        className={inlineColor ? 'fill-opacity-inline z-10 col-start-2 row-start-1' : undefined}
+        max={100}
+        slider={[0, 100]}
+        value={alpha}
+        placeholder={t('inspector.mixed')}
+        unit="%"
+        onCommit={(v) =>
+          editPaint((item) => {
+            const { fill, fillColor } = fillOf(item)
+            return item.vector && !fill
+              ? { 'fill-opacity': String(v / 100) }
+              : fillPatch(item, fill ?? fillColor, v / 100)
+          })
+        }
+      />
+    </>
+  )
   return (
     <PropertySection title={t('inspector.sectionFill')} action={showAddRow ? undefined : action}>
-      {showAddRow && <div className="mb-2 flex h-8 items-center">{action}</div>}
+      {showAddRow && <div className={cn('flex h-8 items-center', inlineColor ? 'mb-[9px]' : 'mb-2')}>{action}</div>}
       {!picked && boxFill && info.image && (
         <ImageFill key={`${frame.id}:${selector}`} frame={frame} selector={selector} image={info.image} apply={apply} />
       )}
@@ -1225,46 +1294,22 @@ export function FillSection({
         </StaticField>
       )}
       {(!info.vector || hasVectorFill) && (
-        <div className={cn(COLOR_ROW, boxFill && info.backgroundImage !== 'none' && 'mt-1.5')}>
-          <ColorField
-            label={t('inspector.fillColor')}
-            commitPickerOnChange
-            value={shown || null}
-            mixed={shown === null}
-            placeholder={shown === null ? t('inspector.mixed') : undefined}
-            token={chip(paint.fill, fillLiteral)}
-            trailing={menu(
-              paint.fill,
-              ['color'],
-              fillLiteral,
-              'inline',
-              /* a token carries its own alpha: a vector's earlier fill-opacity goes */
-              info.vector ? { 'fill-opacity': '1' } : {},
-            )}
-            onCommit={(v) =>
-              editPaint((item) => {
-                const { fill, fillAlpha } = fillOf(item)
-                return fillPatch(item, v, fillAlpha === 0 && (!fill || fill === '#000000') ? 1 : fillAlpha)
-              })
-            }
-          />
-          <NumberField
-            label={t('inspector.fillOpacity')}
-            prefix={<DropletIcon size="rail" />}
-            max={100}
-            slider={[0, 100]}
-            value={alpha}
-            placeholder={t('inspector.mixed')}
-            unit="%"
-            onCommit={(v) =>
-              editPaint((item) => {
-                const { fill, fillColor } = fillOf(item)
-                return item.vector && !fill
-                  ? { 'fill-opacity': String(v / 100) }
-                  : fillPatch(item, fill ?? fillColor, v / 100)
-              })
-            }
-          />
+        <div
+          className={cn(
+            inlineColor ? 'flex items-center gap-1 [&>button]:size-6' : COLOR_ROW,
+            boxFill && info.backgroundImage !== 'none' && 'mt-1.5',
+          )}
+        >
+          {inlineColor ? (
+            <>
+              <div className="isolate grid w-full max-w-[208px] min-w-0 grid-cols-[minmax(0,1fr)_48px]">
+                {colorFields}
+              </div>
+              {tokenMenu}
+            </>
+          ) : (
+            colorFields
+          )}
         </div>
       )}
     </PropertySection>
@@ -1644,6 +1689,8 @@ function DesignTab({
   editCanvasBox,
   canvasBoxes,
   selection: picked,
+  ordinaryLayer = false,
+  dockedPersonal = false,
 }: {
   frame: Frame
   selector: string
@@ -1653,6 +1700,8 @@ function DesignTab({
   editGeometry: (edit: GeometryEdit) => void
   editCanvasBox?: (patch: BoxChange) => void
   canvasBoxes?: Frame[]
+  ordinaryLayer?: boolean
+  dockedPersonal?: boolean
 }) {
   const selection = picked ?? [info]
   const library = useCanvasFonts((state) => state.fonts)
@@ -1714,6 +1763,8 @@ function DesignTab({
     !info.hasChildren &&
     info.image?.kind !== 'img' &&
     !shader
+  const inlineColor = compactBox && ordinaryLayer
+  const positionRows = inlineColor && dockedPersonal
   const alignment = !editCanvasBox && selection.every((el) => el.geometry.canAlign) && (
     <div className={compactBox ? 'mt-2' : 'mt-1.5'}>
       <div className="flex gap-1" role="group" aria-label={t('inspector.layerAlignment')}>
@@ -1794,6 +1845,7 @@ function DesignTab({
         <>
           <PropertySection
             title={t('inspector.sectionLayout')}
+            headerClassName={positionRows ? 'mb-0.75' : undefined}
             action={
               <div className="flex items-center gap-1">
                 {!editCanvasBox && (
@@ -1866,7 +1918,7 @@ function DesignTab({
                 onCommit={(value) => editGeometry({ kind: 'rotate', value })}
               />
             </div>
-            <div className="mt-1.5 grid grid-cols-3 gap-2">
+            <div className={cn('grid grid-cols-3 gap-2', positionRows ? 'mt-2' : 'mt-1.5')}>
               {(['width', 'height'] as const).map((axis) => (
                 <div key={axis} className={cn('flex min-w-0 self-start flex-col', compactBox ? 'gap-2' : 'gap-1')}>
                   <NumberField
@@ -2048,6 +2100,7 @@ function DesignTab({
           apply={apply}
           applyEach={apply}
           showAddLabel={compactBox}
+          inlineColor={inlineColor}
         />
       )}
       {boxes && <OutlineControls selection={selection} apply={apply} />}
