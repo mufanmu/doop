@@ -138,10 +138,18 @@ try {
     await inner.waitForSelector(target)
     const bounds = await inner.$eval(target, (el) => {
       const r = el.getBoundingClientRect()
-      return { x: r.left + Math.min(32, r.width / 2), y: r.top + r.height / 2 }
+      return {
+        x: r.left + Math.min(32, r.width / 2),
+        y: r.top + r.height / 2,
+        width: innerWidth,
+        height: innerHeight,
+      }
     })
     if (deep) await page.keyboard.down(modifier)
-    await page.mouse.click(box.x + bounds.x, box.y + bounds.y)
+    await page.mouse.click(
+      box.x + (bounds.x * box.width) / bounds.width,
+      box.y + (bounds.y * box.height) / bounds.height,
+    )
     if (deep) await page.keyboard.up(modifier)
     return inner
   }
@@ -223,6 +231,7 @@ try {
   await page.waitForFunction((sel) => globalThis.document.querySelector(sel)?.value === '93', {}, field('宽度'))
   await capture('04-rectangle', '04-rectangle')
   checks.rectangleWidth = await dimensions(field('宽度'))
+  await page.waitForSelector(field('圆角半径'))
   checks.radius = await dimensions(field('圆角半径'))
   await page.click(field('宽度'), { count: 3 })
   checks.widthFocus = await dimensions(field('宽度'))
