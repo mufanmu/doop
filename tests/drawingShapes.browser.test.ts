@@ -664,6 +664,30 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
     expect(saved[0]?.html).toBe(source.html)
   })
 
+  it('keeps a quickly reselected rectangle picked without saving the frame', async () => {
+    const source = layerFrame(
+      '<div id="rect" data-doop-drawing="rectangle" style="position:absolute;left:50px;top:60px;width:100px;height:80px;background:coral"></div>',
+    )
+    await seedFrames([source])
+    await page.evaluate(() => window.drawingHarness.viewport({ x: 40, y: 20, zoom: 1 }))
+    const rect = await visibleDrawing('Layers', '#rect')
+    const x = rect.x + rect.width / 2
+    const y = rect.y + rect.height / 2
+    await page.evaluate(() => {
+      window.addEventListener('message', (event) => {
+        if (event.data?.type === 'doop:edit-esc') document.documentElement.dataset.editExited = 'true'
+      })
+    })
+    await page.mouse.click(x, y)
+    await page.waitForFunction(() => window.drawingHarness.state().selectedElement?.selector === '#rect')
+    await page.mouse.click(x, y)
+    await page.waitForFunction(() => document.documentElement.dataset.editExited === 'true')
+    await frameBarrier(page, 'iframe[title="Layers"]')
+    await page.waitForFunction(() => document.activeElement?.tagName !== 'IFRAME')
+    expect(saved[0]!.html).toBe(source.html)
+    expect(patchRequests).toBe(0)
+  })
+
   it('still enters text editing on double-click and moves the whole frame from its title', async () => {
     const source = layerFrame('<p id="text" style="width:100px;height:80px;margin:50px">Edit me</p>')
     await seedFrames([source])

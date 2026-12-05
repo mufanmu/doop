@@ -356,15 +356,21 @@ const handlers: { [T in CommandType]: (d: EditorMessageOf<T>, ev: MessageEvent) 
   },
   'doop:cursor': (d) => setCanvasCursor(d.cursor),
   'doop:edit': (d) => {
-    setEdit(!!d.on)
     if (d.on && typeof d.selector === 'string') {
       const el = styleTarget(d.selector)
       const found = el && candidate(el)
       if (found) {
+        setEdit(true)
         activate(found, 0, 0, true)
         selectAllIn(found)
-      } else endEditFromFrame()
-    } else if (d.on && typeof d.x === 'number' && typeof d.y === 'number') {
+      } else {
+        // A named layer without text returns focus without starting a session to flush.
+        endEditFromFrame()
+      }
+      return
+    }
+    setEdit(!!d.on)
+    if (d.on && typeof d.x === 'number' && typeof d.y === 'number') {
       const dblEl = candidate(document.elementFromPoint(viewX(d.x), viewX(d.y)))
       if (dblEl) {
         activate(dblEl, d.x, d.y, true)
