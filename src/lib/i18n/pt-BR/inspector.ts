@@ -113,6 +113,7 @@ export const inspector: Catalog['inspector'] = {
   textUnderline: 'Sublinhado',
   textOutlineWidth: 'Largura do contorno do texto',
   sizingConstraints: 'Restrições de tamanho',
+  layoutDetails: 'Detalhes do layout',
   maximumWidth: 'Largura máxima',
   minimumHeight: 'Altura mínima',
   maximumHeight: 'Altura máxima',

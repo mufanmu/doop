@@ -114,6 +114,7 @@ export const inspector = {
   textUnderline: 'Underline',
   textOutlineWidth: 'Text stroke width',
   sizingConstraints: 'Size constraints',
+  layoutDetails: 'Layout details',
   maximumWidth: 'Maximum width',
   minimumHeight: 'Minimum height',
   maximumHeight: 'Maximum height',

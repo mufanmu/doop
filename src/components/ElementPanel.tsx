@@ -1155,6 +1155,7 @@ export function FillSection({
   apply,
   selection: picked,
   applyEach,
+  showAddLabel = false,
 }: {
   frame: Frame
   selector: string
@@ -1162,6 +1163,7 @@ export function FillSection({
   selection?: PaintInfo[]
   applyEach?: (patch: (info: PaintInfo) => StylePatch) => void
   apply: (styles: StylePatch) => void
+  showAddLabel?: boolean
 }) {
   const selection = picked ?? [info]
   const t = useT()
@@ -1189,21 +1191,20 @@ export function FillSection({
   const hasColor = selection.some((el) => fillOf(el).fillAlpha > 0)
   const boxFill = !info.vector && !info.textOnly
   const addFill = () => editPaint((item) => fillPatch(item, '#000000', 1))
+  const showAddRow = boxFill && showAddLabel
+  const action = boxFill ? (
+    <AddBackgroundFill
+      hasColor={hasColor}
+      addBase={addFill}
+      addLayer={(value) => editPaint((item) => addBackgroundLayer(item, value))}
+      showLabel={showAddRow}
+    />
+  ) : info.vector ? (
+    <PaintToggle active={hasVectorFill} onClick={addFill} />
+  ) : undefined
   return (
-    <PropertySection
-      title={t('inspector.sectionFill')}
-      action={
-        boxFill ? (
-          <AddBackgroundFill
-            hasColor={hasColor}
-            addBase={addFill}
-            addLayer={(value) => editPaint((item) => addBackgroundLayer(item, value))}
-          />
-        ) : info.vector ? (
-          <PaintToggle active={hasVectorFill} onClick={addFill} />
-        ) : undefined
-      }
-    >
+    <PropertySection title={t('inspector.sectionFill')} action={showAddRow ? undefined : action}>
+      {showAddRow && <div className="mb-2 flex h-8 items-center">{action}</div>}
       {!picked && boxFill && info.image && (
         <ImageFill key={`${frame.id}:${selector}`} frame={frame} selector={selector} image={info.image} apply={apply} />
       )}
@@ -1572,14 +1573,17 @@ function SizeConstraints({
   apply,
   showMinWidth,
   details,
+  layoutDetails = false,
 }: {
   selection: ElementInfo[]
   apply: (styles: LayerStyles) => void
   showMinWidth: boolean
   details?: ReactNode
+  layoutDetails?: boolean
 }) {
   const t = useT()
-  const label = t('inspector.sizingConstraints')
+  const constraints = t('inspector.sizingConstraints')
+  const label = layoutDetails ? t('inspector.layoutDetails') : constraints
   const fields = [
     ['min-width', 'inspector.minimumWidth', 'auto'],
     ['max-width', 'inspector.maximumWidth', 'none'],
@@ -1600,7 +1604,7 @@ function SizeConstraints({
         </Button>
       </PopoverTrigger>
       <PopoverContent side="left" align="start" className="p-2.5" aria-label={label}>
-        <h4 className="mb-1 text-label font-medium">{label}</h4>
+        <h4 className="mb-1 text-label font-medium">{constraints}</h4>
         {fields
           .filter(([property]) => property !== 'min-width' || showMinWidth)
           .map(([property, label, initial]) => {
@@ -1624,6 +1628,7 @@ function SizeConstraints({
               </PropertyRow>
             )
           })}
+        {layoutDetails && <h4 className="mt-3 text-label font-medium">{label}</h4>}
         {details}
       </PopoverContent>
     </Popover>
@@ -1700,28 +1705,53 @@ function DesignTab({
           : el.textAlign,
     ) ?? ''
   const compactLayout = plainText && flexParent
+  const compactBox =
+    isPersonalLocal() &&
+    !multiple &&
+    !editCanvasBox &&
+    boxes &&
+    !info.hasText &&
+    !info.hasChildren &&
+    info.image?.kind !== 'img' &&
+    !shader
+  const alignment = !editCanvasBox && selection.every((el) => el.geometry.canAlign) && (
+    <div className={compactBox ? 'mt-2' : 'mt-1.5'}>
+      <div className="flex gap-1" role="group" aria-label={t('inspector.layerAlignment')}>
+        {LAYER_ALIGNS.map(({ axis, edge, label, Icon }) => (
+          <Button
+            key={`${axis}-${edge}`}
+            variant="bare"
+            size="icon-sm"
+            className="h-[26px] min-w-0 flex-1 rounded-row bg-sub text-ink-soft hover:bg-paper-deep"
+            aria-label={t(label)}
+            title={t('inspector.withinParent', { label: t(label) })}
+            disabled={!!editCanvasBox || !selection.every((el) => el.geometry.canAlign)}
+            onClick={() => editGeometry({ kind: 'align', axis, edge })}
+          >
+            <Icon size="rail" />
+          </Button>
+        ))}
+      </div>
+    </div>
+  )
+  const clipControl = canClip &&
+    !editCanvasBox &&
+    (selection.some((el) => el.hasChildren || el.clipsContent) || !plainText) && (
+      <label className="mt-2 flex h-5 cursor-pointer items-center justify-between text-caption text-ink-soft">
+        {t('inspector.clipContent')}
+        {clipped === null && <span className="ml-auto mr-1 text-ink-faint">{t('inspector.mixed')}</span>}
+        <Switch
+          size="sm"
+          aria-description={clipped === null ? t('inspector.mixed') : undefined}
+          aria-label={t('inspector.clipContent')}
+          checked={clipped === true}
+          onCheckedChange={(on) => apply({ overflow: on ? 'hidden' : 'visible' })}
+        />
+      </label>
+    )
   const layoutDetails = (
     <>
-      {!editCanvasBox && selection.every((el) => el.geometry.canAlign) && (
-        <div className="mt-1.5">
-          <div className="flex gap-1" role="group" aria-label={t('inspector.layerAlignment')}>
-            {LAYER_ALIGNS.map(({ axis, edge, label, Icon }) => (
-              <Button
-                key={`${axis}-${edge}`}
-                variant="bare"
-                size="icon-sm"
-                className="h-[26px] min-w-0 flex-1 rounded-row bg-sub text-ink-soft hover:bg-paper-deep"
-                aria-label={t(label)}
-                title={t('inspector.withinParent', { label: t(label) })}
-                disabled={!!editCanvasBox || !selection.every((el) => el.geometry.canAlign)}
-                onClick={() => editGeometry({ kind: 'align', axis, edge })}
-              >
-                <Icon size="rail" />
-              </Button>
-            ))}
-          </div>
-        </div>
-      )}
+      {compactLayout && alignment}
       {!editCanvasBox && (
         <PropertyRow label={t('inspector.rowType')}>
           <SelectField
@@ -1755,6 +1785,7 @@ function DesignTab({
           />
         </PropertyRow>
       )}
+      {compactBox && clipControl}
     </>
   )
   return (
@@ -1770,7 +1801,8 @@ function DesignTab({
                     selection={selection}
                     apply={apply}
                     showMinWidth={minWidth === ''}
-                    details={compactLayout ? layoutDetails : undefined}
+                    details={compactLayout || compactBox ? layoutDetails : undefined}
+                    layoutDetails={compactBox}
                   />
                 )}
                 <Tooltip
@@ -1836,7 +1868,7 @@ function DesignTab({
             </div>
             <div className="mt-1.5 grid grid-cols-3 gap-2">
               {(['width', 'height'] as const).map((axis) => (
-                <div key={axis} className="flex min-w-0 self-start flex-col gap-1">
+                <div key={axis} className={cn('flex min-w-0 self-start flex-col', compactBox ? 'gap-2' : 'gap-1')}>
                   <NumberField
                     label={axis === 'width' ? t('inspector.width') : t('inspector.height')}
                     prefix={axis === 'width' ? 'W' : 'H'}
@@ -1908,7 +1940,8 @@ function DesignTab({
                 })}
               </div>
             </div>
-            {!compactLayout && layoutDetails}
+            {!compactLayout && alignment}
+            {!compactLayout && !compactBox && layoutDetails}
             {!editCanvasBox && (minWidth !== '' || selection.some((el) => el.inline['min-width'])) && (
               <PropertyRow label={t('inspector.rowMinWidth')}>
                 <LengthField
@@ -1977,19 +2010,7 @@ function DesignTab({
                 )}
               </Button>
             )}
-            {canClip && !editCanvasBox && (selection.some((el) => el.hasChildren || el.clipsContent) || !plainText) && (
-              <label className="mt-2 flex h-5 cursor-pointer items-center justify-between text-caption text-ink-soft">
-                {t('inspector.clipContent')}
-                {clipped === null && <span className="ml-auto mr-1 text-ink-faint">{t('inspector.mixed')}</span>}
-                <Switch
-                  size="sm"
-                  aria-description={clipped === null ? t('inspector.mixed') : undefined}
-                  aria-label={t('inspector.clipContent')}
-                  checked={clipped === true}
-                  onCheckedChange={(on) => apply({ overflow: on ? 'hidden' : 'visible' })}
-                />
-              </label>
-            )}
+            {!compactBox && clipControl}
           </PropertySection>
           {isFlex && <FlexLayoutControls selection={selection} apply={apply} />}
         </>
@@ -2019,7 +2040,15 @@ function DesignTab({
       )}
       {shader && <ShaderProperties key={`${frame.id}:${selector}`} frame={frame} selector={selector} effect={shader} />}
       {paintMatches && (
-        <FillSection frame={frame} selector={selector} info={info} selection={picked} apply={apply} applyEach={apply} />
+        <FillSection
+          frame={frame}
+          selector={selector}
+          info={info}
+          selection={picked}
+          apply={apply}
+          applyEach={apply}
+          showAddLabel={compactBox}
+        />
       )}
       {boxes && <OutlineControls selection={selection} apply={apply} />}
       {paintMatches && !plainText && <StrokeSection frame={frame} selection={selection} apply={apply} />}

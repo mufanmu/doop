@@ -111,6 +111,7 @@ export const inspector = {
   textUnderline: '下划线',
   textOutlineWidth: '文字描边宽度',
   sizingConstraints: '尺寸约束',
+  layoutDetails: '布局详情',
   maximumWidth: '最大宽度',
   minimumHeight: '最小高度',
   maximumHeight: '最大高度',
