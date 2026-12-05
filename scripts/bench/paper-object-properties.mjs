@@ -138,6 +138,13 @@ try {
     await inner.waitForSelector(target)
     const bounds = await inner.$eval(target, (el) => {
       const r = el.getBoundingClientRect()
+      if (el instanceof SVGGeometryElement) {
+        const transform = el.getScreenCTM()
+        if (transform) {
+          const point = el.getPointAtLength(el.getTotalLength() * 0.25).matrixTransform(transform)
+          return { x: point.x, y: point.y, width: innerWidth, height: innerHeight }
+        }
+      }
       return {
         x: r.left + Math.min(32, r.width / 2),
         y: r.top + r.height / 2,

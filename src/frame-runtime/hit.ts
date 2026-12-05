@@ -252,7 +252,10 @@ export function probe(x: number, y: number, grouped: boolean, selected: Selected
 export function deepProbe(x: number, y: number): HitInfo | null {
   const el = elementAt(x, y, undefined, true)
   if (!el) return null
-  const layer = el.closest(`[${DOOP_ATTR.drawing}]:not([${DOOP_ATTR.drawing}="group"]), svg`) ?? el
+  const drawing = el.closest(`[${DOOP_ATTR.drawing}]:not([${DOOP_ATTR.drawing}="group"])`)
+  // Imported drawing layers own their geometry. An authored SVG can be
+  // inspected one painted path at a time with an explicit deep pick.
+  const layer = drawing ?? (el instanceof SVGGeometryElement ? el : (el.closest('svg') ?? el))
   return hitInfo(layer)
 }
 
