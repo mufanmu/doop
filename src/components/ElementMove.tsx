@@ -186,12 +186,14 @@ export function useElementMove(frame: Frame, layoutZoom: number) {
     const pageId = s.activePageId
     const owner = {}
     const pointerId = e.pointerId
+    const pointerPress = gesture.pointerPress
     const startX = e.clientX
     const startY = e.clientY
     let closed = false
     let moved = false
     let lastMove: PointerEvent | null = null
     let released: PointerEvent | null = null
+    const supersededClick = () => !moved && gesture.pointerPress !== pointerPress
     let hit: DrawingHit | null = null
     let bounds: DrawingRect | null = null
     let rect: DrawingRect | null = null
@@ -788,7 +790,9 @@ export function useElementMove(frame: Frame, layoutZoom: number) {
     const dropRect = (start: DrawingRect, moved: DrawingRect) =>
       standalone && !target ? moved : turnedDropRect(start, moved, frame, target ?? undefined)
     function onUp(ev: PointerEvent) {
-      if (ev.pointerId !== pointerId || closed) return
+      /* A delayed hit replays this press's release. A later press in
+         another frame can reuse the mouse's pointer ID. */
+      if (ev.pointerId !== pointerId || closed || (released && released !== ev)) return
       released = ev
       onMove(ev)
       if (closed) return
@@ -931,7 +935,7 @@ export function useElementMove(frame: Frame, layoutZoom: number) {
     })
     void drawingHit.then(async (reply) => {
       if (closed) return
-      if (reply === undefined) return cancel()
+      if (reply === undefined || supersededClick()) return cancel()
       hit = reply?.hit ?? null
       const askMoveHit = () =>
         requestFrame(frame.id, 'doop:move-hit', {
@@ -944,6 +948,7 @@ export function useElementMove(frame: Frame, layoutZoom: number) {
       if (hit && !standalone) {
         moveHit = (await askMoveHit())?.hit ?? null
         if (closed) return
+        if (supersededClick()) return cancel()
         if (moveHit?.selector === hit.selector) {
           leaving = hit
           hit = null
@@ -952,6 +957,7 @@ export function useElementMove(frame: Frame, layoutZoom: number) {
       if (!hit) {
         const response = moveHit && leaving ? { hit: moveHit } : await askMoveHit()
         if (closed) return
+        if (supersededClick()) return cancel()
         layer = response?.hit ?? null
         /* the standalone's own root moves with its shell, by the frame drag */
         if (layer && layer.selector === shell) layer = null
