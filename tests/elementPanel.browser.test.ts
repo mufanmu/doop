@@ -712,6 +712,44 @@ describe.skipIf(!findBrowserPath())('element design controls', () => {
     )
   }, 20_000)
 
+  it('keeps a shared gap and physical alignment when the personal flex direction changes', async () => {
+    await page.evaluateOnNewDocument(() => Object.defineProperty(window, '__DOOP_PERSONAL_DESKTOP__', { value: true }))
+    await page.reload()
+    await page.waitForFunction(() => !!window.elementPanelHarness)
+    const frame = await seedPanel(
+      '<body><div id="flex" style="width:420px;height:224px;box-sizing:border-box;display:flex;gap:20px;padding:12px 16px;align-items:start"><div style="width:60px;height:40px"></div><div style="width:84px;height:54px"></div><div style="width:44px;height:32px"></div></div></body>',
+      '#flex',
+      '420',
+    )
+    await page.waitForSelector('[aria-label="Align children top left"][aria-pressed="true"]')
+    await number('Gap', 28)
+    await expect.poll(() => saved.html).toContain('gap: 28px')
+    await page.click('[aria-label="Align children top right"]')
+    await expect.poll(() => saved.html).toContain('justify-content: flex-end')
+    await page.click('[aria-label="Column direction"]')
+    await frame.waitForFunction(() => {
+      const parent = document.querySelector('#flex')!
+      const style = getComputedStyle(parent)
+      if (style.flexDirection !== 'column' || style.rowGap !== '28px' || style.columnGap !== '28px') return false
+      const box = parent.getBoundingClientRect()
+      const first = parent.children[0]!.getBoundingClientRect()
+      const second = parent.children[1]!.getBoundingClientRect()
+      return first.top - box.top === 12 && first.right === box.right - 16 && second.top - first.bottom === 28
+    })
+    await expect.poll(() => saved.html).toContain('flex-direction: column')
+    await page.waitForSelector('[aria-label="Align children top right"][aria-pressed="true"]')
+    await page.evaluate(() => window.elementPanelHarness.undo())
+    await frame.waitForFunction(() => {
+      const parent = document.querySelector('#flex')!
+      const style = getComputedStyle(parent)
+      return (
+        style.flexDirection === 'row' &&
+        style.columnGap === '28px' &&
+        parent.children[2]!.getBoundingClientRect().right === parent.getBoundingClientRect().right - 16
+      )
+    })
+  })
+
   it.each([
     ['row', 'ltr', 'horizontal-tb', 'nowrap'],
     ['column', 'ltr', 'horizontal-tb', 'nowrap'],
