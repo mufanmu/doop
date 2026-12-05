@@ -1099,7 +1099,7 @@ app.use(express.json({ limit: '10mb' }))
 app.use(emptyBodyByDefault)
 mountEditorPublicRoutes(app)
 mountCliPublicRoutes(app)
-/* agent keys, not browser sessions: ahead of the session gate on /api */
+/* The agent API handles its own keys and desktop frame sessions ahead of the /api gate. */
 mountAgentApi(app)
 app.all('/gemini-cloud/mcp/:id', (req, res, next) => {
   handleGeminiCloudMcp(req, res).catch(next)

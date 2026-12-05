@@ -11,7 +11,9 @@ export interface ChatTurn {
   /** the agent that answered or is answering; empty while nobody has it */
   agentName: string
   reply?: string
-  state: 'queued' | 'working' | 'done' | 'failed'
+  state: 'queued' | 'working' | 'done' | 'failed' | 'cancelled'
+  /** This turn's live reply can be shown before it finishes. */
+  streaming?: boolean
   failureReason?: string
 }
 
@@ -60,5 +62,5 @@ export function chatTurns(tasks: AgentTask[], feedback: TaskFeedback[], userId: 
 
 /** Every turn as one string, so the chat can tell it grew or an answer landed. */
 export function chatTurnsKey(turns: ChatTurn[]): string {
-  return turns.map((t) => `${t.id}:${t.state}:${t.reply?.length ?? 0}`).join('|')
+  return turns.map((t) => `${t.id}:${t.state}:${t.reply?.length ?? 0}:${t.failureReason?.length ?? 0}`).join('|')
 }

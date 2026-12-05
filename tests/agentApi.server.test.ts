@@ -65,7 +65,7 @@ describe('the agent API', () => {
     })
     expect(badKey.status).toBe(401)
     expect(((await badKey.json()) as { error: { code: string } }).error.code).toBe('unauthorized')
-    /* a browser session is not a way in: these routes sit ahead of the session gate */
+    /* A session alone cannot take the place of an agent key. */
     const withCookie = await owner.req(`/api/v1/canvases/${canvasId}/frames?name=X`, {
       method: 'POST',
       body: '<p>x</p>',
@@ -175,5 +175,38 @@ describe('the agent API', () => {
     /* the source names the token; the rendered form carries its value */
     expect(await (await api(`/frames/${frameId}/html`)).text()).toBe(source)
     expect(await (await api(`/frames/${frameId}/html?form=rendered`)).text()).toContain('#0177d3')
+  })
+
+  it('uses same-origin canvas sessions for Codex and requires the version on every write', async () => {
+    const created = await api(`/canvases/${canvasId}/frames?name=Codex`, { method: 'POST', body: '<h1>Before</h1>' })
+    expect(created.status).toBe(201)
+    const { frame } = (await created.json()) as Written
+    const path = `/api/v1/frames/${frame.id}/html`
+    const { id: userId } = (await (await owner.get('/api/me')).json()) as { id: string }
+    const headers = { 'Doop-Codex-Canvas': canvasId, 'Doop-Codex-User': userId, 'Sec-Fetch-Site': 'same-origin' }
+
+    const read = await owner.req(path, { headers })
+    expect(read.status).toBe(200)
+    expect(await read.text()).toBe('<h1>Before</h1>')
+    const etag = read.headers.get('ETag')!
+    expect(etag).toBe(`"${frame.version}"`)
+    expect((await owner.req(path, { headers: { ...headers, 'Sec-Fetch-Site': 'cross-site' } })).status).toBe(403)
+    expect((await owner.req(path, { headers: { ...headers, 'Doop-Codex-Canvas': 'another-canvas' } })).status).toBe(404)
+    expect((await owner.req(path, { headers: { ...headers, 'Doop-Codex-User': 'another-user' } })).status).toBe(403)
+    expect((await new Client(server).req(path, { headers })).status).toBe(401)
+
+    const write = (text: string, ifMatch?: string) =>
+      owner.req(path, {
+        method: 'PUT',
+        body: `<h1>${text}</h1>`,
+        headers: { ...headers, 'Content-Type': 'text/html', ...(ifMatch ? { 'If-Match': ifMatch } : {}) },
+      })
+    expect((await write('No version')).status).toBe(428)
+    expect((await write('Wildcard', '*')).status).toBe(428)
+    const saved = await write('Newer edit', etag)
+    expect(saved.status).toBe(200)
+    expect(((await saved.json()) as Written).frame.updatedBy).toBe('Codex')
+    expect((await write('Stale edit', etag)).status).toBe(409)
+    expect(await (await owner.req(path, { headers })).text()).toBe('<h1>Newer edit</h1>')
   })
 })

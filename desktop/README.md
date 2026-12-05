@@ -254,6 +254,44 @@ shells display an update hint; browser sessions display a desktop-only hint.
 Subscription availability is governed by Anthropic's current terms and account
 policy; an existing CLI login is not a promise of unlimited usage.
 
+## Codex in canvas chat on macOS
+
+Sign in to the local Codex CLI with `codex login`. In a canvas you can edit, open **Agents**,
+choose **Codex** beside Send, and send a prompt. On first use in this app launch, the shell
+asks to use the local login for this Doop account. Select an existing frame before asking
+Codex to edit its text or style. A follow-up on the same canvas continues the Codex thread
+while the page stays open. The chat is local to that desktop window.
+
+Doop starts [Codex App Server](https://learn.chatgpt.com/docs/app-server) over stdio and
+streams its replies into the chat. Codex's native frame tools use the signed-in page to
+read and write the selected frames over `/api/v1/frames/:id/html`. Each write carries the
+ETag of the HTML read in that turn. A `409` leaves the newer frame in place and asks for
+a new prompt. **Stop** interrupts the current turn. Edits that already saved stay on the
+canvas. Codex retains its own login and thread history locally.
+
+For an isolated check, use a fresh worktree and a Codex home outside the project containing
+only a local Codex login. Check it with `codex login status` and `codex mcp list` under that
+same `CODEX_HOME`. The latter should report an empty list. After installing the dependencies,
+start a loopback Doop instance from the root:
+
+```sh
+HOST=127.0.0.1 PORT=14400 VITE_PORT=14300 BETTER_AUTH_URL=http://localhost:14300 bun run dev
+```
+
+From `desktop/src-tauri-chromium`, launch with an independent app identifier and matching
+dev URL. Set `doop_test_codex_dir` to the isolated Codex home:
+
+```sh
+CODEX_HOME="$doop_test_codex_dir" DOOP_DEV_URL=http://localhost:14300 DOOP_CEF_DEBUG_PORT=19333 \
+  bunx @tauri-apps/cli@3.0.0-alpha.6 dev --no-watch \
+  --config '{"identifier":"design.doop.desktop.codex-verify","productName":"Doop Codex Verify","build":{"devUrl":"http://localhost:14300"}}'
+```
+
+Use a test account and frame in that app. In the Chromium network log, verify the frame GET
+and its ETag, then the PUT with the same `If-Match`. To check a conflict, save a different edit
+after the GET and before the Codex PUT. The canvas should show the newer frame after reload,
+and the PUT should return `409`.
+
 ## Build
 
 ```sh

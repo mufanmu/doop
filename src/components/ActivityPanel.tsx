@@ -28,6 +28,7 @@ import { CommentsPanel } from './CommentsPanel'
 import { PromptBar, SCOPE_ROW_CLEARANCE } from './PromptBar'
 import { AgentChat } from './AgentChat'
 import { isChatCard } from '../lib/agentChat'
+import { codexChatKey, useCodexChat } from '../lib/codexChat'
 import { clampRecentHeight, MIN_CHAT_PX, MIN_RECENT_PX, readRecentHeight, writeRecentHeight } from '../lib/agentsSplit'
 import { taskFrameId } from '../lib/taskFrame'
 import { useOpenThreadCount } from '../lib/comments'
@@ -83,8 +84,13 @@ export function ActivityPanel({
   const tab = useStore((s) => (canEdit ? s.panelTab : 'comments'))
   const [, tick] = useState(0)
   const openThreads = useOpenThreadCount()
-  const working = useStore((s) => s.tasks.filter((t) => t.agentName && !t.endedAt && !t.failedAt).length)
-  const hasChat = useStore((s) => s.tasks.some(isChatCard))
+  const { data: session } = authClient.useSession()
+  const codexKey = codexChatKey(session?.user.id, canvasId)
+  const codexWorking = useCodexChat((s) => s.running?.key === codexKey)
+  const codexChat = useCodexChat((s) => Boolean(s.conversations[codexKey]?.turns.length))
+  const working =
+    useStore((s) => s.tasks.filter((t) => t.agentName && !t.endedAt && !t.failedAt).length) + Number(codexWorking)
+  const hasChat = useStore((s) => s.tasks.some(isChatCard)) || codexChat
   const t = useT()
 
   /* refresh relative timestamps and running durations */
@@ -151,7 +157,7 @@ export function ActivityPanel({
             conversation with them under it, the prompt composer docked below */}
         <PanelTabPanel value="tasks" className={tabEnter}>
           {hasChat ? (
-            <AgentsSplit />
+            <AgentsSplit canvasId={canvasId} />
           ) : (
             /* the strip scrolls itself, so the clearance for the composer's
                scope chip is kept here, under it, and its pinned toggle stays
@@ -183,7 +189,7 @@ const SPLIT_STEP_PX = 16
 /* Recent tasks over the chat, with a line between them to drag: up gives the
    chat more room, down gives it to the tasks. Until someone drags it, Recent
    tasks takes what it needs up to 45%; a double-click goes back to that. */
-function AgentsSplit() {
+function AgentsSplit({ canvasId }: { canvasId: string }) {
   const column = useRef<HTMLDivElement>(null)
   const recent = useRef<HTMLDivElement>(null)
   /* where the line started, and where the latest move put it: a release can
@@ -275,7 +281,7 @@ function AgentsSplit() {
         <span className="h-px w-full bg-line-soft transition-[height,background-color] group-hover:h-[3px] group-hover:bg-line group-focus-visible:h-[3px] group-focus-visible:bg-brand group-active:h-[3px] group-active:bg-brand" />
       </div>
       {/* its end stays clear for the composer's scope chip, which floats there */}
-      <AgentChat className={cn('flex-1', SCOPE_ROW_CLEARANCE)} />
+      <AgentChat canvasId={canvasId} className={cn('flex-1', SCOPE_ROW_CLEARANCE)} />
     </div>
   )
 }

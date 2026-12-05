@@ -106,13 +106,13 @@ pub struct Migration {
 
 /// The marker sits in the profile it describes, so a debug build's
 /// migration into cef-dev leaves the release profile's own still to come.
-fn marker() -> Option<PathBuf> {
-    crate::chromium_profile_dir().map(|profile| profile.join(MARKER))
+fn marker(app: &AppHandle) -> Option<PathBuf> {
+    crate::chromium_profile_dir(&app.config().identifier).map(|profile| profile.join(MARKER))
 }
 
 /// True until the move has run once into this build's profile.
-pub fn pending() -> bool {
-    marker().is_some_and(|marker| !marker.exists())
+pub fn pending(app: &AppHandle) -> bool {
+    marker(app).is_some_and(|marker| !marker.exists())
 }
 
 /// The URL the window opens on while migrating.
@@ -210,12 +210,13 @@ fn apply_when_ready(app: &AppHandle) {
     let origin = state.origin.clone();
     set_cookies(&window, &origin, data.cookies.clone());
     let entry = state.entry.clone();
+    let marker = marker(app);
     // cookies_for_url waits on the main thread, so the wait runs off it
     std::thread::spawn(move || {
         wait_for_cookies(&window, &origin, &data.cookies);
         // marked before the hand-over: a crash in between costs a sign-in,
         // never a second migration over what Chromium has since stored
-        if let Some(marker) = marker() {
+        if let Some(marker) = marker {
             if let Some(profile) = marker.parent() {
                 let _ = std::fs::create_dir_all(profile);
             }

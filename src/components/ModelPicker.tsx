@@ -80,13 +80,19 @@ function modelName(models: RunnerOption[], id: string): string {
  * nothing connected there is nothing to choose between, so it says so and
  * links to Settings.
  */
-export function ModelPicker({ disabled = false }: { disabled?: boolean }) {
+export function ModelPicker({
+  disabled = false,
+  codex,
+}: {
+  disabled?: boolean
+  codex?: { selected: boolean; select: (selected: boolean) => void }
+}) {
   const t = useT()
   const [open, setOpen] = useState(false)
   const runners = useAgentRunners()
   const stored = useRunnerPick((s) => s.stored)
   const setPick = useRunnerPick((s) => s.setPick)
-  const resolved = resolveRunnerPick(runners, stored)
+  const resolved = codex?.selected ? undefined : resolveRunnerPick(runners, stored)
   /* the picked account's live catalog, asked for once the menu opens; the
      other connections show their curated menus */
   const liveKind = resolved && !isLocalProvider(resolved.runner.provider) ? resolved.runner.provider : undefined
@@ -111,8 +117,12 @@ export function ModelPicker({ disabled = false }: { disabled?: boolean }) {
   const modelsOf = (runner: AgentRunner): RunnerOption[] =>
     runner.provider === liveKind && catalog?.live ? catalog.models : runner.models
 
-  const label = resolved ? modelName(modelsOf(resolved.runner), resolved.pick.model ?? '') : 'Doop Agent'
-  const mark = resolved ? PROVIDER_MARK[resolved.runner.provider] : undefined
+  const label = codex?.selected
+    ? 'Codex'
+    : resolved
+      ? modelName(modelsOf(resolved.runner), resolved.pick.model ?? '')
+      : 'Doop Agent'
+  const mark = codex?.selected ? 'openai' : resolved ? PROVIDER_MARK[resolved.runner.provider] : undefined
   /* the effort reads after the model, lighter, as in Settings */
   const efforts = resolved ? runnerEfforts(resolved.runner, resolved.pick.model ?? resolved.runner.model) : undefined
   const effortId = resolved?.pick.effort
@@ -122,6 +132,7 @@ export function ModelPicker({ disabled = false }: { disabled?: boolean }) {
   function choose(runner: AgentRunner, model: string) {
     const effort = resolved?.runner.provider === runner.provider ? resolved.pick.effort : runner.effort
     setPick({ provider: runner.provider, model, ...(effort ? { effort } : {}) })
+    codex?.select(false)
     posthog.capture('agent_runner_picked', { provider: runner.provider, model, via: 'composer' })
   }
 
@@ -138,7 +149,7 @@ export function ModelPicker({ disabled = false }: { disabled?: boolean }) {
       <DropdownMenuTrigger asChild>
         <MenuButton
           variant="quiet"
-          disabled={disabled || !runners}
+          disabled={disabled || (!runners && !codex)}
           aria-label={t('panels.modelAria', { label })}
           className={cn('min-w-0 shrink gap-[5px]')}
           icon={
@@ -158,6 +169,21 @@ export function ModelPicker({ disabled = false }: { disabled?: boolean }) {
         </MenuButton>
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="end" width="auto">
+        {codex && (
+          <>
+            <DropdownMenuRadioGroup value={codex.selected ? 'codex' : runners?.runners.length ? '' : 'doop'}>
+              <DropdownMenuRadioItem value="codex" onSelect={() => codex.select(true)} title={t('panels.modelCodex')}>
+                Codex
+              </DropdownMenuRadioItem>
+              {!runners?.runners.length && (
+                <DropdownMenuRadioItem value="doop" onSelect={() => codex.select(false)}>
+                  Doop Agent
+                </DropdownMenuRadioItem>
+              )}
+            </DropdownMenuRadioGroup>
+            <DropdownMenuSeparator />
+          </>
+        )}
         {runners && runners.runners.length > 0 ? (
           <>
             {runners.runners.map((runner) => (

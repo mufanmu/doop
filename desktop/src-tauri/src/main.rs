@@ -57,10 +57,12 @@ mod app_menu;
 #[cfg(target_os = "linux")]
 mod appimage;
 mod acp;
+mod agent_stdio;
 mod claude;
 mod claude_extension;
 mod cli_agents;
 mod codex;
+mod codex_chat;
 mod external;
 mod fonts;
 mod host_env;
@@ -279,9 +281,9 @@ impl MenuEntries {
 /// CDP client), which is how the frames' renderer processes are inspected;
 /// release builds never listen.
 #[cfg(chromium)]
-fn chromium_runtime() -> tauri_runtime_cef::Cef {
+fn chromium_runtime(identifier: &str) -> tauri_runtime_cef::Cef {
     let mut cef = tauri_runtime_cef::Cef::default().persist_session_cookies(true);
-    if let Some(profile) = chromium_profile_dir() {
+    if let Some(profile) = chromium_profile_dir(identifier) {
         cef = cef.root_cache_path(profile);
     }
     let port = std::env::var("DOOP_CEF_DEBUG_PORT")
@@ -297,12 +299,9 @@ fn chromium_runtime() -> tauri_runtime_cef::Cef {
     }
 }
 
-/// Application Support/<identifier>/cef, worked out by hand: the runtime is
-/// configured before the app (and its path resolver) exists. Keep the
-/// identifier in step with both tauri.conf.json files.
+/// The runtime is configured before the app (and its path resolver) exists.
 #[cfg(chromium)]
-fn chromium_profile_dir() -> Option<PathBuf> {
-    const IDENTIFIER: &str = "design.doop.desktop";
+fn chromium_profile_dir(identifier: &str) -> Option<PathBuf> {
     let home = std::env::var_os("HOME")?;
     let profile = if cfg!(debug_assertions) {
         "cef-dev"
@@ -312,7 +311,7 @@ fn chromium_profile_dir() -> Option<PathBuf> {
     Some(
         PathBuf::from(home)
             .join("Library/Application Support")
-            .join(IDENTIFIER)
+            .join(identifier)
             .join(profile),
     )
 }
@@ -321,15 +320,17 @@ fn chromium_profile_dir() -> Option<PathBuf> {
 // the entry point hands those to Chromium before any of main() runs.
 #[cfg_attr(chromium, tauri_runtime_cef::cef_entry_point)]
 fn main() {
+    let context = tauri::generate_context!();
     let builder = tauri::Builder::default();
     #[cfg(chromium)]
-    let builder = builder.runtime(chromium_runtime());
+    let builder = builder.runtime(chromium_runtime(&context.config().identifier));
     // single-instance must be the first plugin so a second launch is caught
     // before anything else initialises; it hands the launch's URL args to
     // the deep-link plugin through the `deep-link` feature.
     let builder = builder
         .manage(claude::ClaudeState::default())
         .manage(cli_agents::CliAgentState::default())
+        .manage(codex_chat::CodexChatState::default())
         .manage(fonts::LocalFonts::default())
         .manage(app_menu::AppMenu::default())
         .invoke_handler(tauri::generate_handler![
@@ -347,6 +348,9 @@ fn main() {
             cli_agents::cli_agent_connect,
             cli_agents::cli_agent_run,
             cli_agents::cli_agent_stop,
+            codex_chat::codex_chat_run,
+            codex_chat::codex_chat_stop,
+            codex_chat::codex_chat_tool_reply,
             codex::codex_add_mcp,
             vibe::vibe_add_mcp,
             external::open_external,
@@ -423,7 +427,7 @@ fn main() {
             // the app's origin and brings the WebKit storage over before the
             // app loads (src/webkit_migration.rs).
             #[cfg(all(chromium, target_os = "macos"))]
-            let migrating = webkit_migration::pending();
+            let migrating = webkit_migration::pending(app.handle());
             #[cfg(not(all(chromium, target_os = "macos")))]
             let migrating = false;
             let first_url: Url = if migrating {
@@ -458,6 +462,10 @@ fn main() {
                 cfg!(target_os = "macos"),
                 // the CLIs this shell can run tasks on over ACP (cli_agents.rs)
                 serde_json::json!(cli_agents::ids())
+            );
+            let desktop_marker = format!(
+                "{desktop_marker} window.__DOOP_CODEX_CHAT__ = {};",
+                cfg!(target_os = "macos")
             );
             // macOS never reports the saved path on `Finished`, so remember
             // the destinations chosen on `Requested`, keyed by URL. The same
@@ -577,12 +585,13 @@ fn main() {
             }
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("failed to start doop")
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::ExitRequested { .. }) {
                 claude::shutdown(&app.state::<claude::ClaudeState>());
                 cli_agents::shutdown(&app.state::<cli_agents::CliAgentState>());
+                codex_chat::shutdown(&app.state::<codex_chat::CodexChatState>());
                 updates::install_on_quit(app);
             }
         });

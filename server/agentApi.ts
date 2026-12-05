@@ -1,4 +1,5 @@
 import express from 'express'
+import { fromNodeHeaders } from 'better-auth/node'
 import { resolveAgentBrand } from '../shared/agentBrand.ts'
 import { roleAllows, type CanvasRole } from '../shared/canvasRole.ts'
 import { canvasPages } from '../shared/pages.ts'
@@ -7,7 +8,7 @@ import { canvasRole } from './access.ts'
 import * as actions from './actions.ts'
 import { isAgentKeySecret, verifyAgentKey } from './agentKeys.ts'
 import { captureThrottled } from './analytics.ts'
-import { getUserName, isBanned } from './auth.ts'
+import { auth, getUserName, isBanned } from './auth.ts'
 import { FrameVersionConflict, runCanvasWrite } from './canvasWrites.ts'
 import { compactFrameHtml } from './componentActions.ts'
 import { componentWriteNotes } from './componentTools.ts'
@@ -17,8 +18,8 @@ import { store } from './store.ts'
 import { withArgsCanvases } from './toolLoads.ts'
 
 /**
- * The agent API (`/api/v1`): frames as files over plain HTTP, for a process that holds an agent
- * key (the `doop` CLI, a CI job). It is a second front end on the write path the MCP tools use
+ * The agent API (`/api/v1`): frames as files over plain HTTP, for the `doop` CLI and the
+ * desktop Codex chat. It is a second front end on the write path the MCP tools use
  * (`runCanvasWrite`, the same roles, the same inline-data rule, one operation per request), with
  * the things a tool result cannot carry: the HTML as the body both ways, a status code per kind
  * of failure, and the frame's version as an `ETag` so `If-Match` makes an overwrite of somebody
@@ -36,10 +37,19 @@ import { withArgsCanvases } from './toolLoads.ts'
 /** the largest frame `/mcp` accepts as a tool argument, kept for the raw body */
 const MAX_HTML_BYTES = '10mb'
 const AGENT_HEADER = 'doop-agent'
+const CODEX_CANVAS_HEADER = 'doop-codex-canvas'
 /** what the CLI is to presence and analytics: the client name an MCP client states in `initialize` */
 const CLIENT_NAME = 'doop-cli'
 
-type ErrorCode = 'unauthorized' | 'forbidden' | 'not_found' | 'conflict' | 'refused' | 'invalid' | 'too_large'
+type ErrorCode =
+  | 'unauthorized'
+  | 'forbidden'
+  | 'not_found'
+  | 'conflict'
+  | 'precondition_required'
+  | 'refused'
+  | 'invalid'
+  | 'too_large'
 
 function fail(
   res: express.Response,
@@ -54,6 +64,8 @@ function fail(
 interface Agent {
   userId: string
   actor: Actor
+  /** A Codex chat uses the signed-in desktop page's session on a single canvas. */
+  canvasId?: string
 }
 
 /** The frame's version: what `ETag` carries and `If-Match` is held against. */
@@ -110,7 +122,7 @@ const COMPONENT_ISSUE = 'COMPONENT: '
  *  than it was sent (a client then reads it back), `warnings` for what could not be done as
  *  written (an instance of a component that does not exist), `notes` for what it should have
  *  reused, and what people on the canvas asked for meanwhile. */
-function written(frame: Frame, sent: string, actor: Actor) {
+function written(frame: Frame, sent: string, agent: Agent) {
   const heard = componentWriteNotes(frame, { review: true })
   return {
     frame: summaryOf(frame),
@@ -120,7 +132,9 @@ function written(frame: Frame, sent: string, actor: Actor) {
       .map((note) => note.slice(COMPONENT_ISSUE.length)),
     notes: heard.filter((note) => !note.startsWith(COMPONENT_ISSUE)),
     /* claimed with the write, as the MCP tools claim it */
-    feedback: describeFeedback(frame.canvasId, actions.takeFeedbackFor(frame.canvasId, actor), actor),
+    feedback: agent.canvasId
+      ? []
+      : describeFeedback(frame.canvasId, actions.takeFeedbackFor(frame.canvasId, agent.actor), agent.actor),
   }
 }
 
@@ -137,9 +151,32 @@ function agentNameOf(req: express.Request): string {
 export function mountAgentApi(app: express.Express): void {
   const api = express.Router()
 
-  /* an agent key and nothing else: a browser session reaches frames through /api proper */
   api.use(async (req, res, next) => {
     try {
+      const codexCanvas = req.get(CODEX_CANVAS_HEADER)
+      if (codexCanvas !== undefined && !req.headers.authorization) {
+        // A sandboxed frame or foreign site cannot supply same-origin Fetch Metadata.
+        if (!codexCanvas || req.get('sec-fetch-site') !== 'same-origin' || !['GET', 'PUT'].includes(req.method))
+          return fail(res, 403, 'forbidden', 'Codex frame requests must come from the signed-in Doop page')
+        const session = await auth.api.getSession({ headers: fromNodeHeaders(req.headers) })
+        if (!session) return fail(res, 401, 'unauthorized', 'sign in to Doop to use Codex on this canvas')
+        if (req.get('doop-codex-user') !== session.user.id)
+          return fail(res, 403, 'forbidden', 'the signed-in Doop account changed since this Codex turn started')
+        if (await isBanned(session.user.id))
+          return fail(res, 403, 'forbidden', 'this account has been disabled on this server')
+        if (req.method === 'PUT' && (session.session as { impersonatedBy?: string | null }).impersonatedBy)
+          return fail(res, 403, 'forbidden', 'viewing as another user — read only')
+        const actor = actions.resolveActor({
+          name: 'Codex',
+          kind: 'agent',
+          owner: session.user.name,
+          brand: resolveAgentBrand('Codex', 'Codex'),
+          agentKey: `desktop-codex:${session.user.id}`,
+        })
+        res.locals.agent = { userId: session.user.id, actor, canvasId: codexCanvas } satisfies Agent
+        res.set('Cache-Control', 'no-store')
+        return next()
+      }
       const bearer = /^Bearer\s+(.+)$/i.exec(req.headers.authorization ?? '')?.[1]
       const key = bearer && isAgentKeySecret(bearer) ? await verifyAgentKey(bearer) : null
       if (!key)
@@ -171,8 +208,9 @@ export function mountAgentApi(app: express.Express): void {
   const agentOf = (res: express.Response) => res.locals.agent as Agent
   /* a canvas the account can read but not change says so, rather than claiming it is not there */
   const allowed = (res: express.Response, canvasId: string | undefined, need: CanvasRole, what: string): boolean => {
-    const canvas = canvasId ? store.getCanvas(canvasId) : undefined
-    const role = canvas ? canvasRole(agentOf(res).userId, canvas) : null
+    const agent = agentOf(res)
+    const canvas = canvasId && (!agent.canvasId || agent.canvasId === canvasId) ? store.getCanvas(canvasId) : undefined
+    const role = canvas ? canvasRole(agent.userId, canvas) : null
     if (roleAllows(role, need)) return true
     if (role) fail(res, 403, 'forbidden', `this account can only ${role} on that canvas`)
     else fail(res, 404, 'not_found', `no ${what} with that id accessible to this account`)
@@ -207,8 +245,10 @@ export function mountAgentApi(app: express.Express): void {
       (req, res) => {
         const frame = store.getFrame(req.params.id ?? '')
         if (!allowed(res, frame?.canvasId, 'view', 'frame') || !frame) return
-        actions.heartbeatAgent(frame.canvasId, agentOf(res).actor)
+        const agent = agentOf(res)
+        actions.heartbeatAgent(frame.canvasId, agent.actor)
         const headers = headersOf(frame)
+        if (agent.canvasId) headers['Content-Security-Policy'] = "sandbox; default-src 'none'"
         const body = req.query.form === 'rendered' ? composedHtml(frame.canvasId, frame.html) : compactFrameHtml(frame)
         return (): void => void res.set(headers).type('html').send(body)
       },
@@ -227,14 +267,16 @@ export function mountAgentApi(app: express.Express): void {
         const ifUpdatedAt = expectedVersion(req)
         if (ifUpdatedAt === 'invalid')
           return fail(res, 400, 'invalid', 'If-Match takes the version from this frame’s ETag')
+        const agent = agentOf(res)
+        if (agent.canvasId && ifUpdatedAt === undefined)
+          return fail(res, 428, 'precondition_required', 'read the frame and send its ETag as If-Match')
         const body = bodyOf(req)
         if (body === undefined) return fail(res, 400, 'invalid', NOT_HTML)
-        const { actor } = agentOf(res)
         const frame = await runCanvasWrite(current.canvasId, {
           type: 'write-frame',
           frameId: current.id,
           patch: { html: body },
-          actor,
+          actor: agent.actor,
           replace: true,
           inline: 'mcp',
           ...(ifUpdatedAt === undefined ? {} : { ifUpdatedAt }),
@@ -242,7 +284,7 @@ export function mountAgentApi(app: express.Express): void {
         if (frame && 'inline' in frame) return fail(res, 422, 'refused', frame.inline)
         if (!frame) return fail(res, 404, 'not_found', 'no frame with that id accessible to this account')
         const headers = headersOf(frame)
-        const answer = written(frame, body, actor)
+        const answer = written(frame, body, agent)
         return (): void => void res.set(headers).json(answer)
       },
     ),
@@ -273,17 +315,17 @@ export function mountAgentApi(app: express.Express): void {
         if (page && !pageId) return fail(res, 404, 'not_found', `no page “${page}” on this canvas`)
         const body = bodyOf(req)
         if (body === undefined) return fail(res, 400, 'invalid', NOT_HTML)
-        const { actor } = agentOf(res)
+        const agent = agentOf(res)
         const frame = await runCanvasWrite(canvasId, {
           type: 'create-frame',
           input: { name, pageId, html: body, width: size('width'), height: size('height') },
-          actor,
+          actor: agent.actor,
           inline: 'mcp',
         })
         if (frame && 'inline' in frame) return fail(res, 422, 'refused', frame.inline)
         if (!frame) return fail(res, 404, 'not_found', 'no canvas with that id accessible to this account')
         const headers = headersOf(frame)
-        const answer = written(frame, body, actor)
+        const answer = written(frame, body, agent)
         return (): void => void res.status(201).set(headers).json(answer)
       },
     ),

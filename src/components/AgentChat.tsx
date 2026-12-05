@@ -7,6 +7,7 @@ import { AgentIcon } from './AgentIcon'
 import { DotMatrix } from './ui/dot-matrix'
 import { Markdown } from './Markdown'
 import { chatTurns, chatTurnsKey, type ChatTurn } from '../lib/agentChat'
+import { codexChatKey, useCodexChat } from '../lib/codexChat'
 
 /** How close to the bottom still counts as reading the latest answer. */
 const STICK_PX = 48
@@ -14,12 +15,16 @@ const STICK_PX = 48
 /* The Agents tab's conversation: each prompt sent from the composer (or
    feedback left on one) and the agent's answer under it, oldest at the top,
    kept scrolled to the newest unless the reader has scrolled up. */
-export function AgentChat({ className }: { className?: string }) {
+export function AgentChat({ canvasId, className }: { canvasId: string; className?: string }) {
   const tasks = useStore((s) => s.tasks)
   const feedback = useStore((s) => s.feedback)
   const { data: session } = authClient.useSession()
   const userId = session?.user.id
-  const turns = useMemo(() => chatTurns(tasks, feedback, userId), [tasks, feedback, userId])
+  const local = useCodexChat((s) => s.conversations[codexChatKey(userId, canvasId)]?.turns)
+  const turns = useMemo(
+    () => [...chatTurns(tasks, feedback, userId), ...(local ?? [])].sort((a, b) => a.at - b.at),
+    [tasks, feedback, userId, local],
+  )
   const key = chatTurnsKey(turns)
   const scroller = useRef<HTMLDivElement>(null)
   const stuck = useRef(true)
@@ -76,25 +81,27 @@ function ChatExchange({ turn }: { turn: ChatTurn }) {
 
 function AgentAnswer({ turn }: { turn: ChatTurn }) {
   const t = useT()
+  const failure = turn.failureReason ?? (turn.state === 'failed' ? t('panels.activityTaskUnfinished') : null)
+  const error = failure && <p className="break-words text-accent-ink">{failure}</p>
   /* a retry or the next stage of a pipeline keeps the last run's answer on
      the card until its own replaces it; while it runs, that one is stale */
   if (turn.state === 'working')
     return (
-      <span className="flex items-center gap-2 text-ink-faint">
-        <DotMatrix />
-        {t('panels.chatWorking')}
-      </span>
-    )
-  const failure = turn.state === 'failed' && (
-    <p className="break-words text-accent-ink">{turn.failureReason ?? t('panels.activityTaskUnfinished')}</p>
-  )
-  if (turn.reply)
-    return (
       <>
-        <Markdown source={turn.reply} />
-        {failure}
+        {turn.streaming && turn.reply && <Markdown source={turn.reply} />}
+        {turn.streaming && error}
+        <span role="status" className="flex items-center gap-2 text-ink-faint">
+          <DotMatrix />
+          {t('panels.chatWorking')}
+        </span>
       </>
     )
-  /* finished before answers were kept */
-  return failure || <p className="text-ink-faint">{t('panels.chatDone')}</p>
+  return (
+    <>
+      {turn.reply && <Markdown source={turn.reply} />}
+      {error}
+      {turn.state === 'cancelled' && <p className="text-ink-faint">{t('panels.chatCancelled')}</p>}
+      {!turn.reply && !failure && turn.state === 'done' && <p className="text-ink-faint">{t('panels.chatDone')}</p>}
+    </>
+  )
 }

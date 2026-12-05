@@ -158,6 +158,10 @@ export const panels: Catalog['panels'] = {
   chatLabel: 'Conversa com os agentes',
   chatQueued: 'Aguardando um agente…',
   chatWorking: 'Trabalhando nisso…',
+  chatStopping: 'Parando…',
+  chatCancelled: 'Interrompido.',
+  chatCodexConflict:
+    'O quadro mudou após a leitura do Codex. A edição mais recente foi preservada. Envie outra mensagem para tentar de novo.',
   chatDone: 'Pronto.',
   activityNoTasks:
     'Nenhuma tarefa ainda. Peça ao Doop Agent abaixo ou conecte o seu — o que os agentes fazem aparece aqui.',
@@ -186,6 +190,9 @@ export const panels: Catalog['panels'] = {
   promptRemoveFrameScope: 'Remover restrição ao frame',
   promptRemoveElementScope: 'Remover restrição ao elemento',
   promptAria: 'Pergunte ao Doop Agent',
+  promptCodexAria: 'Pergunte ao Codex',
+  promptCodexPlaceholder: 'Pergunte ao Codex…',
+  promptCodexAttachments: 'Remova os anexos de imagem antes de enviar ao Codex.',
   promptPlaceholderFrame: 'O que deve mudar neste frame…',
   promptPlaceholderElement: 'O que deve mudar neste elemento…',
   promptPlaceholder: 'Peça ao Doop para criar algo…',
@@ -198,6 +205,7 @@ export const panels: Catalog['panels'] = {
   promptReconnect: 'Reconectar',
 
   modelAria: 'Modelo: {label}',
+  modelCodex: 'Executar o Codex neste Mac',
   modelNoAccount: 'Nada conectado ainda — o Doop Agent usa o modelo do servidor quando houver um configurado.',
   modelSettings: 'Configurações do modelo…',
   modelConnect: 'Conectar um modelo…',

@@ -1,6 +1,16 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type DragEvent,
+  type KeyboardEvent,
+} from 'react'
 import { pickedSelectors, useStore, type ComposerSend } from '../lib/store'
 import { api, type Allowance } from '../lib/api'
+import { authClient } from '../lib/auth'
 import { posthog } from '../lib/posthog'
 import { uploadImageFrames } from '../lib/frameClipboard'
 import { arrivedDeliverable } from '../lib/composerFlight'
@@ -16,12 +26,13 @@ import { ModelPicker } from './ModelPicker'
 import { navigate } from '../App'
 import { useSkillMenu } from './SkillMenu'
 import { currentRunnerPick, useRunnerPick } from '../lib/runnerPick'
+import { codexChatKey, sendCodexPrompt, stopCodexTurn, supportsCodexChat, useCodexChat } from '../lib/codexChat'
 import { resolveRunnerPick } from '../../shared/agentRunner'
 import { AGENT_ROLES, DEFAULT_ROLE_ID, mentionedRoles } from '../../shared/agents'
 import { LayerKindIcon } from './LayerKindIcon'
 import { buildLayerTree, findLayer, layerName } from '../lib/layers'
 import type { CardScope, CardTarget } from '../../shared/types'
-import { exceedsCardTargetLimit, MAX_CARD_TARGETS, scopeFromTargets } from '../../shared/cardScope'
+import { exceedsCardTargetLimit, MAX_CARD_TARGETS, scopeFromTargets, scopeTargets } from '../../shared/cardScope'
 import type { LayerKind } from '../lib/layers'
 import { t as translate, useT } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
@@ -219,10 +230,17 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
   const focusAt = useStore((s) => s.composerFocusAt)
   const text = useStore((s) => s.composerDrafts[canvasId] ?? '')
   const setDraft = useStore((s) => s.setComposerDraft)
+  const { data: session } = authClient.useSession()
+  const canRunCodex = supportsCodexChat()
+  const codexSelected = useCodexChat((s) => s.selected) && canRunCodex
+  const selectCodex = useCodexChat((s) => s.select)
+  const codexRunning = useCodexChat((s) => s.running)
+  const codexKey = codexChatKey(session?.user.id, canvasId)
+  const ownCodexTurn = codexRunning?.key === codexKey ? codexRunning : null
   /* this canvas's send only: another canvas's outcome is not ours to show */
   const send = useStore((s) => (s.composerSend?.canvasId === canvasId ? s.composerSend : null))
-  const busy = send?.status === 'busy'
-  const sent = send?.status === 'sent'
+  const busy = send?.status === 'busy' || (codexSelected && !!codexRunning)
+  const sent = !codexSelected && send?.status === 'sent'
   const sendError = send?.status === 'error' ? send.message : null
   const { allowance } = useAllowance()
   /* the meter names the connection the next task goes to: the composer's pick */
@@ -275,7 +293,7 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
     /* the store keeps the draft per canvas, so leaving to add a skill loses nothing */
     offerNew: true,
   })
-  const meter = meterText(allowance, t, pickedProvider, picked?.runner.name)
+  const meter = codexSelected ? undefined : meterText(allowance, t, pickedProvider, picked?.runner.name)
 
   useLayoutEffect(() => {
     if (inputRef.current) autosize(inputRef.current)
@@ -304,6 +322,10 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
   function addFiles(list: Iterable<File>) {
     const images = [...list].filter((f) => f.type.startsWith('image/'))
     if (!images.length) return
+    if (codexSelected) {
+      showError(t('panels.promptCodexAttachments'))
+      return
+    }
     const oversize = images.find((f) => f.size > MAX_ATTACHMENT_BYTES)
     const fitting = images.filter((f) => f.size <= MAX_ATTACHMENT_BYTES)
     const room = MAX_ATTACHMENTS - attachments.length
@@ -326,6 +348,19 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
       showError(t('panels.promptTooManyTargets', { count: MAX_CARD_TARGETS }))
       return
     }
+    if (codexSelected) {
+      if (attachments.length) {
+        showError(t('panels.promptCodexAttachments'))
+        return
+      }
+      if (!session) {
+        showError(t('panels.promptSendFailed'))
+        return
+      }
+      const targets = chip ? scopeTargets(chip.scope).map(({ frameId, selector }) => ({ frameId, selector })) : []
+      if (sendCodexPrompt({ canvasId, userId: session.user.id, text: clean, targets })) setDraft(canvasId, '')
+      return
+    }
     const files = attachments.map((a) => a.file)
     await sendPrompt({ canvasId, text: clean, files, scope: chip?.scope, allowance })
     /* the thumbnails go once the card is queued: the files were handed to
@@ -337,7 +372,7 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
-    if (skillMenu.onKeyDown(e)) return
+    if (!codexSelected && skillMenu.onKeyDown(e)) return
     if (e.key === 'Escape' && chip) {
       e.preventDefault()
       setDismissed(JSON.stringify(chip.scope))
@@ -464,12 +499,12 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
             e.target.value = '' // same file can be re-picked after removal
           }}
         />
-        {skillMenu.menu}
+        {!codexSelected && skillMenu.menu}
         <Textarea
           ref={inputRef}
           variant="bare"
           rows={1}
-          aria-label={t('panels.promptAria')}
+          aria-label={t(codexSelected ? 'panels.promptCodexAria' : 'panels.promptAria')}
           className="block overflow-y-auto px-0.5 text-body placeholder:text-ink-ghost md:text-body"
           value={text}
           disabled={busy}
@@ -478,9 +513,11 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
               ? chip.kind === 'frame'
                 ? t('panels.promptPlaceholderFrame')
                 : t('panels.promptPlaceholderElement')
-              : t('panels.promptPlaceholder')
+              : t(codexSelected ? 'panels.promptCodexPlaceholder' : 'panels.promptPlaceholder')
           }
-          {...skillMenu.inputProps}
+          {...(codexSelected
+            ? { onChange: (e: ChangeEvent<HTMLTextAreaElement>) => setDraft(canvasId, e.target.value) }
+            : skillMenu.inputProps)}
           onKeyDown={onKeyDown}
           onPaste={(e) => {
             const images = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'))
@@ -497,7 +534,7 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
             className="size-7 rounded-row text-ink-faint hover:bg-paper-deep hover:text-ink"
             aria-label={t('panels.promptAttach')}
             title={t('panels.promptAttachTitle')}
-            disabled={busy}
+            disabled={busy || codexSelected}
             onClick={() => fileRef.current?.click()}
           >
             <AttachmentIcon className="size-3.5" />
@@ -508,7 +545,7 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
             className="size-7 rounded-row text-ink-faint hover:bg-paper-deep hover:text-ink"
             aria-label={t('skills.menuLabel')}
             title={t('skills.menuButton')}
-            disabled={busy}
+            disabled={busy || codexSelected}
             /* keep the field's caret: the / goes where the person was typing */
             onMouseDown={(e) => e.preventDefault()}
             onClick={skillMenu.openMenu}
@@ -516,33 +553,48 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
             <BookOpenIcon className="size-3.5" />
           </Button>
           <span className="flex-1" />
-          <ModelPicker disabled={busy} />
+          <ModelPicker
+            disabled={busy}
+            codex={canRunCodex ? { selected: codexSelected, select: selectCodex } : undefined}
+          />
           {/* the meter rides on the send button; a disabled button takes no
               pointer events, so the span under it is what the tooltip hangs on */}
-          <Tooltip label={meter ?? t('panels.promptSendTooltip')} side="top" align="end">
-            <span
-              className="inline-flex rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-faint"
-              /* while the button is disabled the wrapper takes its tab stop,
-                 so the meter can be reached and read without a pointer */
-              tabIndex={busy || !text.trim() ? 0 : -1}
-              aria-label={meter ?? undefined}
+          {ownCodexTurn ? (
+            <Button
+              type="button"
+              variant="danger"
+              size="sm"
+              disabled={ownCodexTurn.stopping}
+              onClick={() => stopCodexTurn(codexKey)}
             >
-              <Button
-                variant="primary"
-                size="icon-sm"
-                className="size-7 rounded-full"
-                type="submit"
-                aria-label={t('panels.promptSend')}
-                disabled={busy || !text.trim()}
+              {t(ownCodexTurn.stopping ? 'panels.chatStopping' : 'panels.activityStop')}
+            </Button>
+          ) : (
+            <Tooltip label={meter ?? t('panels.promptSendTooltip')} side="top" align="end">
+              <span
+                className="inline-flex rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-faint"
+                /* while the button is disabled the wrapper takes its tab stop,
+                 so the meter can be reached and read without a pointer */
+                tabIndex={busy || !text.trim() ? 0 : -1}
+                aria-label={meter ?? undefined}
               >
-                {busy ? <span aria-hidden>…</span> : <ArrowUpIcon className="size-3.5" strokeWidth={1.6} />}
-              </Button>
-            </span>
-          </Tooltip>
+                <Button
+                  variant="primary"
+                  size="icon-sm"
+                  className="size-7 rounded-full"
+                  type="submit"
+                  aria-label={t('panels.promptSend')}
+                  disabled={busy || !text.trim()}
+                >
+                  {busy ? <span aria-hidden>…</span> : <ArrowUpIcon className="size-3.5" strokeWidth={1.6} />}
+                </Button>
+              </span>
+            </Tooltip>
+          )}
         </div>
       </form>
       {/* the picked connection's sign-in lapsed: whatever is sent fails until it is reconnected */}
-      {picked?.runner.signedOut && (
+      {!codexSelected && picked?.runner.signedOut && (
         <div className="flex items-center gap-2">
           <Note tone="error" size="sm" className="min-w-0 text-caption">
             {t('panels.promptSignedOut', { name: picked.runner.name })}
