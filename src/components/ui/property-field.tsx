@@ -161,6 +161,9 @@ export function NumberField({
   onTextCommit,
   min = 0,
   max = Infinity,
+  step = 1,
+  scrub: scrubbable = true,
+  selectOnFocus = false,
   slider,
 }: {
   label?: string
@@ -178,6 +181,9 @@ export function NumberField({
   onTextCommit?: (v: string) => boolean
   min?: number
   max?: number
+  step?: number
+  scrub?: boolean
+  selectOnFocus?: boolean
   /** the field doubles as a slider over this range: press and drag across it
    *  to set the value by the pointer's place; a click still edits the text */
   slider?: readonly [number, number]
@@ -195,7 +201,7 @@ export function NumberField({
   const scrub = useValueScrub({
     ...scrubLifecycle,
     value: draft,
-    enabled: !disabled && draft.trim() !== '' && Number.isFinite(Number(draft)),
+    enabled: scrubbable && !disabled && draft.trim() !== '' && Number.isFinite(Number(draft)),
     min,
     max,
     onChange: (v) => {
@@ -315,6 +321,7 @@ export function NumberField({
             )}
             value={draft}
             inputMode={onTextCommit ? 'text' : 'decimal'}
+            onFocus={selectOnFocus ? (e) => e.currentTarget.select() : undefined}
             onSelect={selection.onSelect}
             onChange={(e) => {
               selection.onChange()
@@ -333,7 +340,8 @@ export function NumberField({
               if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
                 e.preventDefault()
                 const n = Number(draft) || 0
-                const next = Math.min(max, Math.max(min, n + (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : 1)))
+                const offset = (e.key === 'ArrowUp' ? step : -step) * (e.shiftKey ? 10 : 1)
+                const next = Math.min(max, Math.max(min, step === 1 ? n + offset : Number((n + offset).toFixed(10))))
                 setTyped(false)
                 setDraft(String(next))
                 onCommit(next)

@@ -50,13 +50,8 @@ import { Input } from './ui/input'
 import { Pressable } from './ui/pressable'
 import { Textarea } from './ui/textarea'
 import { ImageFill } from './ImageFill'
-import {
-  AddBackgroundFill,
-  BackgroundLayers,
-  FillColorPicker,
-  PaintToggle,
-  addBackgroundLayer,
-} from './BackgroundLayers'
+import { AddBackgroundFill, BackgroundLayers, PaintToggle, addBackgroundLayer } from './BackgroundLayers'
+import { FillColorPicker } from './FillColorPicker'
 import {
   BlendControls,
   LINE_STYLES,
@@ -1231,8 +1226,8 @@ export function FillSection({
     info.vector ? { 'fill-opacity': '1' } : {},
   )
 
-  function commitColor(color: string | null) {
-    const explicitAlpha = color?.includes('/') ? parseDisplayP3(color)?.alpha : undefined
+  function commitColor(color: string | null, opacity?: number) {
+    const explicitAlpha = opacity ?? (color?.includes('/') ? parseDisplayP3(color)?.alpha : undefined)
     editPaint((item) => {
       const { fill, fillAlpha } = fillOf(item)
       return fillPatch(item, color, explicitAlpha ?? (fillAlpha === 0 && (!fill || fill === '#000000') ? 1 : fillAlpha))
@@ -1258,7 +1253,12 @@ export function FillSection({
         trailing={inlineColor ? undefined : tokenMenu}
         swatch={
           inlineColor && !token ? (
-            <FillColorPicker label={fillLabel} value={shown ?? ''} onCommit={commitColor} />
+            <FillColorPicker
+              label={fillLabel}
+              value={shown ?? ''}
+              alpha={shown ? fillOf(info).fillAlpha : 1}
+              onCommit={commitColor}
+            />
           ) : undefined
         }
         parseText={inlineColor ? parseFillText : undefined}
