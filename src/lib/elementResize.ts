@@ -53,21 +53,23 @@ export function resizedSize(
   handle: ResizeHandle,
   base: Size,
   delta: ResizeDelta,
-  { keepRatio = false }: { keepRatio?: boolean } = {},
+  { keepRatio = false, precise = false }: { keepRatio?: boolean; precise?: boolean } = {},
 ): Size {
   const { dx, dy } = signedDelta(handle, delta)
   const width = base.width + dx
   const height = base.height + dy
-  if (!keepRatio || base.width <= 0 || base.height <= 0) return clamp({ width, height })
+  if (!keepRatio || base.width <= 0 || base.height <= 0) return clamp({ width, height }, precise)
   const ratio = base.width / base.height
   const widthLeads = !movesHeight(handle) || (movesWidth(handle) && Math.abs(dx) >= Math.abs(dy))
-  return widthLeads ? clamp({ width, height: width / ratio }) : clamp({ width: height * ratio, height })
+  return widthLeads
+    ? clamp({ width, height: width / ratio }, precise)
+    : clamp({ width: height * ratio, height }, precise)
 }
 
-function clamp(size: Size): Size {
+function clamp(size: Size, precise: boolean): Size {
   return {
-    width: Math.max(MIN_ELEMENT_SIZE, Math.round(size.width)),
-    height: Math.max(MIN_ELEMENT_SIZE, Math.round(size.height)),
+    width: Math.max(MIN_ELEMENT_SIZE, precise ? size.width : Math.round(size.width)),
+    height: Math.max(MIN_ELEMENT_SIZE, precise ? size.height : Math.round(size.height)),
   }
 }
 

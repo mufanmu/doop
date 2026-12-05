@@ -5,7 +5,7 @@ import { isPersonalLocal } from '../lib/personalLocal'
 import { roleAllows } from '../../shared/canvasRole'
 import { onViewCommand } from '../lib/viewMenu'
 import type { Frame } from '../../shared/types'
-import { frameWorldPoint, rotatedBounds } from '../../shared/frameRotation'
+import { frameDesignPoint, frameWorldPoint, rotatedBounds } from '../../shared/frameRotation'
 import { usePageCanvas, currentPageCanvas, usePageLoading } from '../lib/pages'
 import { sendWs } from '../lib/ws'
 import { wheelScrollUnder } from '../lib/wheelScroll'
@@ -36,6 +36,7 @@ import {
   followedAgent,
 } from '../lib/follow'
 import { MeasureOverlay } from './MeasureOverlay'
+import { ArtboardGroupSelection, useArtboardGroup } from './ArtboardGroupSelection'
 import { SnapGuides } from './SnapGuides'
 import { GuideLines, Rulers } from './Rulers'
 import { useIsMobile } from '../hooks/use-mobile'
@@ -317,6 +318,16 @@ export function Stage({
   /* view links get Select and Hand, comment links add the Comment tool */
   const role = useStore(roleOf)
   const readOnly = !roleAllows(role, 'edit')
+  const selectedIds = useStore((s) => s.selectedIds)
+  const selectedElement = useStore((s) => s.selectedElement)
+  const selectedArtboards = useMemo(() => {
+    if (!isPersonalLocal() || readOnly || selectedElement || selectedIds.length < 2) return []
+    const frames =
+      canvas?.frames.filter(
+        (frame) => selectedIds.includes(frame.id) && !frame.hidden && !frame.locked && !isCanvasElement(frame.html),
+      ) ?? []
+    return frames.length === selectedIds.length ? frames : []
+  }, [canvas?.frames, readOnly, selectedElement, selectedIds])
   const t = useT()
   const setTool = useStore((s) => s.setTool)
   const [panning, setPanning] = useState(false)
@@ -954,6 +965,56 @@ export function Stage({
       y: (clientY - rect.top - vp.y) / vp.zoom,
     }
   }, [])
+  const artboardGroup = useArtboardGroup(selectedArtboards, toWorld)
+
+  function pressArtboardGroup(e: React.PointerEvent<HTMLDivElement>) {
+    const group = artboardGroup.bounds
+    if (
+      !group ||
+      !e.isPrimary ||
+      e.button !== 0 ||
+      e.pointerType === 'touch' ||
+      e.shiftKey ||
+      e.altKey ||
+      e.metaKey ||
+      e.ctrlKey ||
+      tool !== 'select' ||
+      panMode
+    )
+      return
+    const target = e.target as HTMLElement
+    if (target.closest('[data-artboard-group-selection], [data-comment-ui], [role="menu"], button, input, textarea'))
+      return
+    const point = toWorld(e.clientX, e.clientY)
+    const titleId = target.closest<HTMLElement>('[data-frame-title]')?.dataset.frameTitle
+    const title = selectedArtboards.find((frame) => frame.id === titleId)
+    const inside =
+      point.x >= group.x && point.x <= group.x + group.width && point.y >= group.y && point.y <= group.y + group.height
+    if (!inside && !title) return
+    const frameId = target.closest<HTMLElement>('[data-frame-surface]')?.dataset.frameSurface
+    const frame = canvas?.frames.find((frame) => frame.id === frameId && !frame.locked)
+    const pointerPress = gesture.pointerPress
+    artboardGroup.start(e, 'move', () => {
+      if (title) {
+        select(title.id)
+        useStore.getState().showInspector()
+        return
+      }
+      if (!frame?.html) return select(null)
+      void frameShows(frame.id, frame.html)
+        .then((ready) =>
+          ready ? requestFrame(frame.id, 'doop:probe', { ...frameDesignPoint(point, frame), grouped: true }) : null,
+        )
+        .then((reply) => {
+          const state = useStore.getState()
+          const live = state.canvas?.frames.find((f) => f.id === frame.id)
+          if (gesture.pointerPress !== pointerPress || state.selectedIds !== selectedIds || live !== frame) return
+          if (!reply?.hit) return select(null)
+          select(frame.id)
+          state.pickElement({ frameId: frame.id, selector: reply.hit.selector }, true)
+        })
+    })
+  }
 
   /* space bar → pan mode: the stage drags the viewport instead of drawing a
      marquee, and frames let the press fall through to it. Held-space repeats
@@ -1460,6 +1521,7 @@ export function Stage({
               if (e.isPrimary && e.button === 0) gesture.pointerPress += 1
               leaveOutsideField(e)
               drawing.onPointerDown(e)
+              pressArtboardGroup(e)
             }}
             onDoubleClickCapture={drawing.onDoubleClick}
             onTouchStartCapture={drawing.onTouchStart}
@@ -1499,8 +1561,19 @@ export function Stage({
                     layoutZoom={layoutZoom}
                     onFollowLink={followFrameLink}
                     onArtboardMarquee={startMarquee}
+                    artboardGroup={!!artboardGroup.bounds}
+                    groupMoving={artboardGroup.active === 'move'}
+                    groupTransforming={!!artboardGroup.active}
                   />
                 </FrameLabelLayer.Provider>
+                {artboardGroup.bounds && artboardGroup.active !== 'move' && (
+                  <ArtboardGroupSelection
+                    bounds={artboardGroup.bounds}
+                    labelLayer={labelLayer}
+                    precise={selectedArtboards.some((frame) => !!frame.rotation)}
+                    onStart={tool === 'select' && !panMode ? artboardGroup.start : undefined}
+                  />
+                )}
                 <GhostFrames />
                 <FlowOverlay />
                 <GuideLines stage={ref} />
@@ -1742,11 +1815,17 @@ function FrameStack({
   layoutZoom,
   onFollowLink,
   onArtboardMarquee,
+  artboardGroup,
+  groupMoving,
+  groupTransforming,
 }: {
   frames: Frame[]
   layoutZoom: number
   onFollowLink: (source: Frame, href: string) => void
   onArtboardMarquee: (press: MarqueePress, artboard: ArtboardMarquee) => void
+  artboardGroup: boolean
+  groupMoving: boolean
+  groupTransforming: boolean
 }) {
   const mounted = useMemo(() => [...frames].sort(byCreation), [frames])
   const rank = useMemo(() => new Map(frames.map((f, i) => [f.id, i + 1])), [frames])
@@ -1769,6 +1848,9 @@ function FrameStack({
               layoutZoom={layoutZoom}
               onFollowLink={onFollowLink}
               onArtboardMarquee={onArtboardMarquee}
+              artboardGroup={artboardGroup}
+              groupMoving={groupMoving}
+              groupTransforming={groupTransforming}
             />
           </ErrorBoundary>
         ),

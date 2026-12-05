@@ -28,22 +28,23 @@ export function resizeFrameRect(
   handle: ResizeHandle,
   orig: FrameRect,
   delta: ResizeDelta,
-  { keepRatio = false, fromCenter = false }: { keepRatio?: boolean; fromCenter?: boolean } = {},
+  {
+    keepRatio = false,
+    fromCenter = false,
+    precise = false,
+  }: { keepRatio?: boolean; fromCenter?: boolean; precise?: boolean } = {},
 ): FrameRect {
   if (fromCenter) {
-    const size = resizedSize(handle, orig, { dx: delta.dx * 2, dy: delta.dy * 2 }, { keepRatio })
+    const size = resizedSize(handle, orig, { dx: delta.dx * 2, dy: delta.dy * 2 }, { keepRatio, precise })
     const width = Math.max(MIN_FRAME_SIZE, size.width)
     const height = Math.max(MIN_FRAME_SIZE, size.height)
-    return {
-      x: Math.round(orig.x + (orig.width - width) / 2),
-      y: Math.round(orig.y + (orig.height - height) / 2),
-      width,
-      height,
-    }
+    const x = orig.x + (orig.width - width) / 2
+    const y = orig.y + (orig.height - height) / 2
+    return { x: precise ? x : Math.round(x), y: precise ? y : Math.round(y), width, height }
   }
-  const size = resizedSize(handle, orig, delta, { keepRatio })
+  const size = resizedSize(handle, orig, delta, { keepRatio, precise })
   return {
-    ...anchored(handle, orig, size, keepRatio),
+    ...anchored(handle, orig, size, keepRatio, precise),
     width: Math.max(MIN_FRAME_SIZE, size.width),
     height: Math.max(MIN_FRAME_SIZE, size.height),
   }
@@ -57,17 +58,22 @@ function anchored(
   orig: FrameRect,
   size: { width: number; height: number },
   keepRatio: boolean,
+  precise = false,
 ): { x: number; y: number } {
   const edge = handle.length === 1
+  const centered = (position: number, before: number, after: number) => {
+    const result = position + (before - after) / 2
+    return precise ? result : Math.round(result)
+  }
   const x = handle.includes('w')
     ? orig.x + orig.width - size.width
     : edge && keepRatio && !movesWidth(handle)
-      ? Math.round(orig.x + (orig.width - size.width) / 2)
+      ? centered(orig.x, orig.width, size.width)
       : orig.x
   const y = handle.includes('n')
     ? orig.y + orig.height - size.height
     : edge && keepRatio && !movesHeight(handle)
-      ? Math.round(orig.y + (orig.height - size.height) / 2)
+      ? centered(orig.y, orig.height, size.height)
       : orig.y
   return { x, y }
 }
