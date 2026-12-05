@@ -226,8 +226,17 @@ try {
   await waitShadow(inner, '24px 2px 12px')
   await input('阴影颜色', '#CC3366')
   await waitShadow(inner, '204, 51, 102')
+  const opaqueShadow = (await textPaint(inner)).textShadow
   await input('阴影不透明度', 60)
   await waitShadow(inner, '0.6')
+  const changedOpacity = (await textPaint(inner)).textShadow
+  await undo(text)
+  await waitShadow(inner, opaqueShadow)
+  const restoredOpacity = (await textPaint(inner)).textShadow
+  await layer(text, '#glyph')
+  await input('阴影不透明度', 60)
+  await waitShadow(inner, changedOpacity)
+  checks.text.opacity = { before: opaqueShadow, changed: changedOpacity, undone: restoredOpacity }
   checks.text.clipped = { ...(await capture(text, 'glyph-clipped')), paint: await textPaint(inner) }
   checks.text.clipped.field = await readShadowField()
   assert.equal(checks.text.clipped.field.value.toUpperCase(), '#CC3366')
