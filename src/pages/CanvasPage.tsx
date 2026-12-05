@@ -154,6 +154,8 @@ const DOCKED_STAGE_MIN = 320
 const PANEL_WIDTH_KEY = 'doop:canvas-panel-widths'
 const PERSONAL_PANEL_WIDTH_KEY = 'doop:personal-layers-width'
 const PERSONAL_LAYERS_W = 240
+const PERSONAL_LAYERS_LIMITS = { min: 180, max: 600 }
+const PERSONAL_STAGE_MIN = 240
 const PERSONAL_TOOLS_W = 42
 const PERSONAL_PROPERTIES_W = 281
 
@@ -846,10 +848,12 @@ export function CanvasPage({
   const hasSelection = useStore((s) => s.selectedIds.length > 0)
 
   const fixedChrome = chromeLayout(layersOpen, propertiesShown, 0, docked, personalDesktop)
+  const stageMinimum = personalDesktop ? PERSONAL_STAGE_MIN : DOCKED_STAGE_MIN
   const layers = fitLayersWidth(
     savedLayersWidth,
     viewportWidth,
-    fixedChrome.left + fixedChrome.right + rulerInset + (docked ? DOCKED_STAGE_MIN : 0),
+    fixedChrome.left + fixedChrome.right + rulerInset + (docked ? stageMinimum : 0),
+    personalDesktop ? PERSONAL_LAYERS_LIMITS : undefined,
   )
   const chrome = chromeLayout(layersOpen, propertiesShown, layers.width, docked, personalDesktop)
 
@@ -1222,7 +1226,7 @@ export function CanvasPage({
                     label: t('canvas.resizeLayers'),
                     edge: 'right',
                     width: layers.width,
-                    min: LAYERS_MIN,
+                    min: personalDesktop ? PERSONAL_LAYERS_LIMITS.min : LAYERS_MIN,
                     max: layers.max,
                     onResize: setLayersWidth,
                   }}

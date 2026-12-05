@@ -1,17 +1,8 @@
-import {
-  Fragment,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type ReactNode,
-} from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Scan } from 'lucide-react'
 import { pickedSelectors, roleOf, toolAllowed, useStore, type Viewport } from '../lib/store'
-import { usePaper, type Paper } from '../lib/paper'
+import { PERSONAL_PAGE_DEFAULT, usePaper } from '../lib/paper'
+import { isPersonalLocal } from '../lib/personalLocal'
 import { roleAllows } from '../../shared/canvasRole'
 import { onViewCommand } from '../lib/viewMenu'
 import type { Frame } from '../../shared/types'
@@ -217,11 +208,6 @@ const sendViewport = throttle(
   50,
 )
 
-/** The stage's own paint when the page has a colour. */
-function paperStyle(paper: Paper): CSSProperties {
-  return paper.background ? { background: paper.background } : {}
-}
-
 export function Stage({
   onAddFrame,
   insets = NO_INSETS,
@@ -288,6 +274,7 @@ export function Stage({
   const pageLoading = usePageLoading()
   /* a page with a colour of its own paints the stage */
   const paper = usePaper()
+  const pagePaint = paper.background ?? (isPersonalLocal() ? PERSONAL_PAGE_DEFAULT[paper.tone] : undefined)
   const select = useStore((s) => s.select)
   const panMode = useStore((s) => s.panMode)
   const showCursors = useStore((s) => s.viewOptions.cursors)
@@ -1327,7 +1314,7 @@ export function Stage({
                             : 'cursor-crosshair! [&_:not([data-comment-ui]_*)]:cursor-crosshair!'
                         : 'cursor-default',
             )}
-            style={{ ...bounds, ...paperStyle(paper), ...(tool === 'comment' ? commentCursorStyle() : null) }}
+            style={{ ...bounds, background: pagePaint, ...(tool === 'comment' ? commentCursorStyle() : null) }}
             onPointerDownCapture={(e) => {
               leaveOutsideField(e)
               drawing.onPointerDown(e)
