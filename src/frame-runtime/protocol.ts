@@ -14,6 +14,7 @@
 
    Types only: nothing here is in the runtime's bundle. */
 
+import type { ArtboardOverflow } from '../../shared/artboardOverflow'
 import type { Interaction, SideButtonStep } from '../../shared/prototype'
 import type { ArtboardPaint } from '../../shared/artboardShadows'
 import type {
@@ -257,6 +258,8 @@ interface WheelRelay {
 export type RuntimePortMessage =
   | KeyRelay
   | WheelRelay
+  /** Modeled out-of-viewport paint can take pointer input in the editor. */
+  | { event: 'artboard-overflow'; paint: ArtboardOverflow }
   /** the edited document; `edit` counts the runtime's edits, `discrete` keeps it out of a typing run */
   | { event: 'edited'; html: string; discrete?: boolean; edit?: number; batch?: string }
   /** a mouse's Back or Forward button let go over a playing screen: the player's step, not the browser's */

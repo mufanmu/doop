@@ -160,6 +160,7 @@ export function useElementMove(frame: Frame, layoutZoom: number) {
       return { x: (clientX - box.left - vp.x) / vp.zoom, y: (clientY - box.top - vp.y) / vp.zoom }
     }
     const origin = toWorld(e.clientX, e.clientY)
+    let hasEnteredFrame = !(e.target instanceof Element && e.target.closest('[data-artboard-overflow]'))
     /* where the document sits inside the frame, in design px: the frame's
        border. Read off the iframe's centre, which a turned frame's bounds
        still share, rather than its top-left, which a turn moves */
@@ -597,13 +598,13 @@ export function useElementMove(frame: Frame, layoutZoom: number) {
         point[locked] = origin[locked]
       }
       const local = frameDesignPoint(point, frame)
+      const insideFrame = local.x >= 0 && local.y >= 0 && local.x <= frame.width && local.y <= frame.height
+      hasEnteredFrame ||= insideFrame
       /* only a single layer's copy leaves its frame: several move together
-         inside it, as a multi-pick move does */
+         inside it, as a multi-pick move does. A press on an already
+         overflowing part can move the layer within its frame from there. */
       const outside =
-        (altHeld || !!leaving) &&
-        !!layer &&
-        !planCopy()?.followers.length &&
-        (local.x < 0 || local.y < 0 || local.x > frame.width || local.y > frame.height)
+        (altHeld || (!!leaving && hasEnteredFrame)) && !!layer && !planCopy()?.followers.length && !insideFrame
       const start = outside && layer ? outsideBox(layer) : bounds
       rect = { ...start, x: start.x + point.x - origin.x, y: start.y + point.y - origin.y }
       /* off its frame, the copy lines up with the frames on the page */

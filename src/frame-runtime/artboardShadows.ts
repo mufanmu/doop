@@ -2,7 +2,8 @@ import { cssList, splitCssWords } from '../lib/objectProperties'
 import { SHADOW_MARGIN, type ArtboardPaint, type ArtboardShadow } from '../../shared/artboardShadows'
 import { DOOP_ATTR } from '../../shared/doopAttrs'
 import { frameHeight, frameWidth } from './bleed'
-import { postToEditor } from './channel'
+import { artboardOverflow } from './artboardOverflow'
+import { postToEditor, runtimePort, sendToEditor } from './channel'
 import { designRect, ownRotation, renderScale, sizable } from './geometry'
 import { textShadowPaint } from './textShadowPaint'
 import { requestAnimationFrame } from './timers'
@@ -110,6 +111,7 @@ function collectShadows(): ArtboardShadow[] {
 let observer: MutationObserver | null = null
 let pending = false
 let last = ''
+let lastOverflow = ''
 
 function clipsCorners(el: HTMLElement) {
   const { overflowX, overflowY } = getComputedStyle(el)
@@ -122,6 +124,14 @@ function schedule() {
   requestAnimationFrame(() => {
     pending = false
     if (!document.body) return
+    if (runtimePort) {
+      const overflow = artboardOverflow()
+      const next = JSON.stringify(overflow)
+      if (next !== lastOverflow) {
+        lastOverflow = next
+        sendToEditor({ event: 'artboard-overflow', paint: overflow })
+      }
+    }
     const paint: ArtboardPaint = {
       shadows: collectShadows(),
       clipsCorners: { html: clipsCorners(document.documentElement), body: clipsCorners(document.body) },

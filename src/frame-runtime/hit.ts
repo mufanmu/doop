@@ -1,4 +1,5 @@
 import type { ElementMeasure } from '../lib/frameBridge'
+import { overflowElementsAt } from './artboardOverflow'
 import { viewX } from './bleed'
 import { isLocked, styleTarget } from './dom'
 import { editing } from './edit'
@@ -198,7 +199,8 @@ function enteredStandalone(selected: Selected): boolean {
 /* the topmost unlocked element under a design-space point: a click on a
    locked element falls through to whatever sits beneath it, as in Figma */
 function elementAt(x: number, y: number, selected: Selected, deep = false): Element | null {
-  const stack = document.elementsFromPoint(viewX(x), viewX(y))
+  const native = document.elementsFromPoint(viewX(x), viewX(y))
+  const stack = native.length ? native : overflowElementsAt(x, y)
   const root = deep || enteredStandalone(selected) ? null : standaloneRoot()
   for (let el of stack) {
     if (el === document.documentElement || el === document.body) return null
@@ -274,7 +276,7 @@ export function linkHrefAt(x: number, y: number): string | null {
    right-click inside a layer of the multi-pick it is sent is that layer's,
    so the pick is kept and the menu acts on all of it. */
 export function contextHit(x: number, y: number, selected: Selected): HitInfo | null {
-  let el = document.elementFromPoint(viewX(x), viewX(y))
+  let el = document.elementFromPoint(viewX(x), viewX(y)) ?? overflowElementsAt(x, y)[0]
   if (!el || el === document.body || el === document.documentElement) return null
   const picked = pickedAt(selected, el) || pickedAround(selected, el)
   if (picked) return hitInfo(picked)
