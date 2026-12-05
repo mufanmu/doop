@@ -337,7 +337,8 @@ export const CanvasNibIcon = icon((props) => (
 ))
 export const CanvasTypeIcon = icon((props) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" {...props}>
-    <path d="m3.25 17.6 4.45-11.2 4.68 11.2m-7.45-4.05h5.67" />
+    {/* Paint the offset crossbar strokes together to keep the ink opacity uniform. */}
+    <path d="m3.25 17.6 4.45-11.2 4.68 11.2M4.93 13.46h5.67M4.93 13.61h5.67" />
     <path d="M14.5 11.2c.85-1 1.93-1.65 3.23-1.65 1.58 0 2.24 1.12 2.24 2.9v5.15m-.07-4.39h-2.7c-1.84 0-3 .91-3 2.52 0 1.33 1.01 1.92 2.53 1.92 1.38 0 2.39-.62 3.17-1.56" />
   </svg>
 ))
