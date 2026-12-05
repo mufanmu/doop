@@ -32,6 +32,7 @@
           }),
         page: (id) => useStore.getState().setActivePage(id),
         selectFrames: (ids) => useStore.getState().selectMany(ids),
+        upsertFrame: (frame) => useStore.getState().upsertFrame(frame),
         state: () => ({
           frames: useStore.getState().canvas?.frames,
           tool: useStore.getState().tool,

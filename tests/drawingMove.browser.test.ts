@@ -172,6 +172,47 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
       .toEqual(['#rect', '#second', '#third'])
   })
 
+  it.each([
+    { name: 'before release', releaseFirst: false, blank: false },
+    { name: 'after release', releaseFirst: true, blank: false },
+    { name: 'on blank space', releaseFirst: false, blank: true },
+  ])('keeps a personal artboard click when a peer color update lands $name', async ({ releaseFirst, blank }) => {
+    await page.evaluateOnNewDocument(() => Object.assign(window, { __DOOP_PERSONAL_DESKTOP__: true }))
+    await page.reload()
+    await page.waitForFunction(() => !!window.drawingHarness)
+    const source = layerFrame(rectangle.replace('id="rect"', 'id="rect" data-doop-drawing="rectangle"'))
+    await seedFrames([source])
+    await page.evaluate(() => window.drawingHarness.viewport({ x: 40, y: 20, zoom: 1 }))
+    const first = await visibleDrawing('Layers', '#rect')
+    const at = blank ? { x: first.x + first.width + 15, y: first.y + 15 } : { x: first.x + 25, y: first.y + 25 }
+    if (blank) {
+      await page.mouse.click(first.x + 25, first.y + 25)
+      await page.waitForFunction(() => window.drawingHarness.state().selectedElement?.selector === '#rect')
+    }
+    await holdReplies('doop:drawing-hit-result')
+    await page.mouse.move(at.x, at.y)
+    await page.mouse.down()
+    await page.waitForFunction(() => !!window.heldReplies?.events.length)
+    if (releaseFirst) await page.mouse.up()
+
+    const remote = { ...source, updatedAt: source.updatedAt + 1, html: source.html.replace('coral', '#5bd') }
+    await page.evaluate((updated) => window.drawingHarness.upsertFrame(updated), remote)
+    const outer = (await page.waitForSelector('iframe[title="Layers"]'))!
+    const inner = (await outer.contentFrame())!
+    await inner.waitForFunction(
+      () => getComputedStyle(document.querySelector('#rect')!).backgroundColor === 'rgb(85, 187, 221)',
+    )
+    if (!releaseFirst) await page.mouse.up()
+    await page.evaluate(() => window.releaseReplies())
+
+    await expect
+      .poll(() => page.evaluate(() => window.drawingHarness.state().selectedElement?.selector ?? null))
+      .toBe(blank ? null : '#rect')
+    if (blank) expect(await page.evaluate(() => window.drawingHarness.state().selectedIds)).toEqual([])
+    expect(await page.evaluate(() => window.drawingHarness.state().frames[0])).toEqual(remote)
+    expect(patchRequests).toBe(0)
+  })
+
   it('keeps released double-clicks in their own frames while move hits answer late', async () => {
     const group = (name: string) =>
       `<section id="${name}-group" data-doop-drawing="group" style="position:absolute;left:20px;top:20px;width:220px;height:110px;background:white"><p id="${name}-title" style="margin:0;width:180px">${name} title</p></section>`

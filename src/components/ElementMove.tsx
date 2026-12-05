@@ -47,7 +47,7 @@ import {
 import { currentPageCanvas } from '../lib/pages'
 import { pickedSelectors, useStore } from '../lib/store'
 import { DOOP_ATTR } from '../../shared/doopAttrs'
-import type { MarqueeLayer } from '../frame-runtime/hit'
+import type { HitInfo, MarqueeLayer } from '../frame-runtime/hit'
 
 interface Preview {
   rect: DrawingRect
@@ -76,6 +76,26 @@ type MarqueeFallback = (
   move: PointerEvent | null,
   release: PointerEvent | null,
 ) => void
+
+interface ArtboardPress {
+  marquee?: MarqueeFallback
+  select: (hit: HitInfo | null) => void
+}
+
+function sameClickTarget(pressed: HitInfo | null, current: HitInfo | null) {
+  if (!pressed || !current) return pressed === current
+  const a = pressed.rect
+  const b = current.rect
+  return (
+    pressed.selector === current.selector &&
+    pressed.elementId === current.elementId &&
+    pressed.tag === current.tag &&
+    a.x === b.x &&
+    a.y === b.y &&
+    a.width === b.width &&
+    a.height === b.height
+  )
+}
 
 export interface ElementMoveHit {
   selector: string
@@ -142,9 +162,10 @@ export function useElementMove(frame: Frame, layoutZoom: number) {
     onDoubleClick: (selector: string) => void,
     onLayerHit: (hit: ElementMoveHit) => void,
     selection?: MoveSelection,
-    onMarquee?: MarqueeFallback,
+    artboard?: ArtboardPress,
   ): boolean {
     const s = useStore.getState()
+    const onMarquee = artboard?.marquee
     /* ⌥-drag with a layer of this frame picked copies the layer, not the
        frame (every picked layer, when the press is on one of several). The
        chord is read live through the drag: while ⌥ is held a copy shows at
@@ -210,7 +231,17 @@ export function useElementMove(frame: Frame, layoutZoom: number) {
     let moved = false
     let lastMove: PointerEvent | null = null
     let released: PointerEvent | null = null
+    let releasedSelection: typeof s | undefined
+    let refreshedHtml: string | null = null
+    let refreshRequest = 0
     const supersededClick = () => !moved && gesture.pointerPress !== pointerPress
+    const selected = s.selectedElement?.frameId === frame.id ? s.selectedElement.selector : undefined
+    /* every picked layer of this frame: a press on one of them, or inside one,
+       moves (or, ⌥, copies) them all */
+    const pickedHere = selected ? pickedSelectors(s) : []
+    const clickPoint = { ...frameDesignPoint(origin, frame), grouped: true, selected: pickedHere }
+    // Read the rendered target at press time, before a pending peer update can reach it.
+    const pressedTarget = artboard ? requestFrame(frame.id, 'doop:probe', clickPoint) : null
     let hit: DrawingHit | null = null
     let bounds: DrawingRect | null = null
     let rect: DrawingRect | null = null
@@ -376,22 +407,58 @@ export function useElementMove(frame: Frame, layoutZoom: number) {
       } else if (hit && !standalone) useStore.getState().pickElement({ frameId: frame.id, selector: hit.selector })
     }
 
-    function sourceUnchanged(next = useStore.getState()) {
+    function frameAtPress(next = useStore.getState()) {
       const live = next.canvas?.frames.find((f) => f.id === frame.id)
-      return (
-        next.canvas?.id === frame.canvasId &&
+      return next.canvas?.id === frame.canvasId &&
         next.activePageId === pageId &&
         next.tool === 'select' &&
         !next.panMode &&
         !!live &&
         !live.locked &&
         !live.hidden &&
-        live.html === frame.html &&
         live.x === frame.x &&
         live.y === frame.y &&
         live.width === frame.width &&
         live.height === frame.height
-      )
+        ? live
+        : undefined
+    }
+
+    function sourceUnchanged() {
+      return frameAtPress()?.html === frame.html
+    }
+
+    function selectRefreshedClick(html: string) {
+      if (!artboard || !pressedTarget) return
+      const request = ++refreshRequest
+      const current = () => !closed && request === refreshRequest
+      const canSelect = () => {
+        const now = useStore.getState()
+        const live = frameAtPress(now)
+        return (
+          !supersededClick() &&
+          !gesture.pinching &&
+          live?.html === html &&
+          live.rotation === frame.rotation &&
+          now.viewport.x === s.viewport.x &&
+          now.viewport.y === s.viewport.y &&
+          now.viewport.zoom === s.viewport.zoom &&
+          now.selectedIds === releasedSelection?.selectedIds &&
+          now.selectedElement === releasedSelection?.selectedElement &&
+          now.selectedElements === releasedSelection?.selectedElements
+        )
+      }
+      // The original hit may be stale. A release can still select the same
+      // visible layer (or clear the same blank spot) using the new document.
+      void Promise.all([pressedTarget, frameShows(frame.id, html)]).then(async ([pressed, shown]) => {
+        if (!current()) return
+        if (!pressed || !shown || !canSelect()) return cancel()
+        const latest = await requestFrame(frame.id, 'doop:probe', clickPoint)
+        if (!current()) return
+        const select = latest && canSelect() && sameClickTarget(pressed.hit, latest.hit)
+        cancel()
+        if (select) artboard.select(latest.hit)
+      })
     }
 
     function updateLayer(info: ElementInfo | null) {
@@ -602,6 +669,7 @@ export function useElementMove(frame: Frame, layoutZoom: number) {
       if (gesture.pinching) return cancel()
       if (!moved && Math.hypot(ev.clientX - startX, ev.clientY - startY) < 4) return
       moved = true
+      if (refreshedHtml !== null) return cancel()
       if (!bounds) return
       pickHit()
       setMovingOwner(owner)
@@ -812,9 +880,14 @@ export function useElementMove(frame: Frame, layoutZoom: number) {
       /* A delayed hit replays this press's release. A later press in
          another frame can reuse the mouse's pointer ID. */
       if (ev.pointerId !== pointerId || closed || (released && released !== ev)) return
+      if (!released) releasedSelection = useStore.getState()
       released = ev
       onMove(ev)
       if (closed) return
+      if (refreshedHtml !== null) {
+        selectRefreshedClick(refreshedHtml)
+        return
+      }
       /* A released Shift click already has its own hit test. Submit it
          before a second press can cancel the still-pending drag hit. */
       if (!moved && press.shiftKey) {
@@ -910,6 +983,7 @@ export function useElementMove(frame: Frame, layoutZoom: number) {
         return
       }
       if (ev.key === 'Alt') {
+        if (refreshedHtml !== null) return cancel()
         /* a release heard for itself: without this the menu bar takes it */
         ev.preventDefault()
         setAlt(ev.type === 'keydown')
@@ -924,7 +998,15 @@ export function useElementMove(frame: Frame, layoutZoom: number) {
       cancel()
     }
     const unsubscribe = useStore.subscribe((next) => {
-      if (!sourceUnchanged(next)) cancel()
+      const live = frameAtPress(next)
+      if (!live) return cancel()
+      if (live.html === frame.html && refreshedHtml === null) return
+      // Version protection still cancels every move. A stationary plain
+      // press keeps only its release listener and read-only hit checks.
+      if (!pressedTarget || moved || altSeen || supersededClick()) return cancel()
+      if (live.html === refreshedHtml) return
+      refreshedHtml = live.html
+      if (released) selectRefreshedClick(refreshedHtml)
     })
     surface.setPointerCapture(pointerId)
     window.addEventListener('pointermove', onMove)
@@ -935,14 +1017,12 @@ export function useElementMove(frame: Frame, layoutZoom: number) {
     window.addEventListener('blur', onBlur)
     surface.addEventListener('lostpointercapture', onLostCapture)
     cleanup.current = cancel
-    const selected = s.selectedElement?.frameId === frame.id ? s.selectedElement.selector : undefined
-    /* every picked layer of this frame: a press on one of them, or inside one,
-       moves (or, ⌥, copies) them all */
-    const pickedHere = selected ? pickedSelectors(s) : []
+    const live = frameAtPress(s)
+    if (pressedTarget && live && live.html !== frame.html) refreshedHtml = live.html
     /* hit-test the document this gesture checks against, not the one the
        frame still shows while a newer version is on its way in */
     const drawingHit = finishing.current.then(async () => {
-      if (!(await frameShows(frame.id, frame.html))) return undefined
+      if (refreshedHtml !== null || !(await frameShows(frame.id, frame.html))) return undefined
       /* a copy is made of a layer, a drawing included, by the layer move */
       return frame.html.includes(DOOP_ATTR.drawing) && !duplicating
         ? requestFrame(frame.id, 'doop:drawing-hit', {
@@ -953,7 +1033,7 @@ export function useElementMove(frame: Frame, layoutZoom: number) {
         : null
     })
     void drawingHit.then(async (reply) => {
-      if (closed) return
+      if (closed || refreshedHtml !== null) return
       if (reply === undefined || supersededClick()) return cancel()
       hit = reply?.hit ?? null
       const askMoveHit = () =>
@@ -967,7 +1047,7 @@ export function useElementMove(frame: Frame, layoutZoom: number) {
       let moveHit: ElementMoveHit | null = null
       if (hit && !standalone) {
         moveHit = (await askMoveHit())?.hit ?? null
-        if (closed) return
+        if (closed || refreshedHtml !== null) return
         if (supersededClick()) return cancel()
         if (moveHit?.selector === hit.selector) {
           leaving = hit
@@ -976,7 +1056,7 @@ export function useElementMove(frame: Frame, layoutZoom: number) {
       }
       if (!hit) {
         const response = leaving ? null : await askMoveHit()
-        if (closed) return
+        if (closed || refreshedHtml !== null) return
         if (supersededClick()) return cancel()
         layer = leaving ? moveHit : (response?.hit ?? null)
         if (
@@ -993,7 +1073,8 @@ export function useElementMove(frame: Frame, layoutZoom: number) {
           const rect = selection.rect
           if (x >= rect.x && x <= rect.x + rect.width && y >= rect.y && y <= rect.y + rect.height) {
             const at = await requestFrame(frame.id, 'doop:select', { selector: selection.primary })
-            if (closed || supersededClick()) return cancel()
+            if (closed || refreshedHtml !== null) return
+            if (supersededClick()) return cancel()
             if (at?.hit && !at.hit.locked) layer = at.hit
           }
         }

@@ -651,12 +651,30 @@ export const FrameView = memo(function FrameView({
           setProbe(hit)
         },
         selectionMove,
-        marquee &&
-          ((press, layers, lastMove, release) => {
-            closePopovers()
-            clearHover()
-            marquee(press, { frame, layers, move: lastMove, release })
-          }),
+        clearsBlank && !editing
+          ? {
+              marquee:
+                marquee &&
+                ((press, layers, lastMove, release) => {
+                  closePopovers()
+                  clearHover()
+                  marquee(press, { frame, layers, move: lastMove, release })
+                }),
+              select: (hit) => {
+                const store = useStore.getState()
+                if (!canEditOpenCanvas(store)) return
+                closePopovers()
+                clearHover()
+                if (!hit) {
+                  select(null)
+                  return
+                }
+                select(frame.id)
+                store.pickElement({ frameId: frame.id, selector: hit.selector }, true)
+                setProbe(hit)
+              },
+            }
+          : undefined,
       )
     )
       return

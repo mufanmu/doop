@@ -20,6 +20,7 @@ declare global {
       peer: (cursor: { x: number; y: number }) => void
       page: (id: string) => void
       selectFrames: (ids: string[]) => void
+      upsertFrame: (frame: Frame) => void
       state: () => {
         frames: Frame[]
         tool: string
