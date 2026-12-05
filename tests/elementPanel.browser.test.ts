@@ -893,6 +893,18 @@ describe.skipIf(!findBrowserPath())('element design controls', () => {
     await page.waitForFunction(
       () => document.querySelector<HTMLInputElement>('[aria-label="Line height"]')?.value === '150%',
     )
+    await page.focus('[aria-label="Line height"]')
+    await page.keyboard.press('ArrowUp')
+    await frame.waitForFunction(() => getComputedStyle(document.querySelector('#spacing')!).lineHeight === '42.28px')
+    await expect.poll(() => saved.html).toContain('151%')
+    await page.evaluate(() => window.elementPanelHarness.undo())
+    await frame.waitForFunction(() => getComputedStyle(document.querySelector('#spacing')!).lineHeight === '42px')
+    await page.focus('[aria-label="Letter spacing"]')
+    await page.keyboard.press('ArrowDown')
+    await frame.waitForFunction(() => getComputedStyle(document.querySelector('#spacing')!).letterSpacing === '-0.28px')
+    await expect.poll(() => saved.html).toContain('letter-spacing: -0.01em')
+    await page.evaluate(() => window.elementPanelHarness.undo())
+    await frame.waitForFunction(() => getComputedStyle(document.querySelector('#spacing')!).letterSpacing === 'normal')
     await number('Line height', '1.75')
     await frame.waitForFunction(() => getComputedStyle(document.querySelector('#spacing')!).lineHeight === '49px')
     await number('Letter spacing', '5%')

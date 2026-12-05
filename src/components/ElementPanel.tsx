@@ -73,7 +73,7 @@ import { isPersonalLocal } from '../lib/personalLocal'
 import { InteractionsPanel } from './InteractionsPanel'
 import { ComponentSection } from './ComponentSection'
 import { Tooltip } from './ui/tooltip'
-import { familyWeights, fontStack, libraryFamilies } from '../../shared/fonts'
+import { faceLabel, familyWeights, fontStack, libraryFamilies } from '../../shared/fonts'
 import { WEB_FONTS, webFontStack } from '../../shared/webFonts'
 import { useCanvasFonts } from '../lib/customFonts'
 import { DEVICE_FONTS } from '../lib/deviceFonts'
@@ -101,6 +101,7 @@ import {
   AlignLeftIcon,
   AlignRightIcon,
   ArrowUpIcon,
+  BoldIcon,
   LinkIcon,
   UnlinkIcon,
   AlignStartVerticalIcon,
@@ -112,6 +113,7 @@ import {
   FlipHorizontal2Icon,
   FlipVertical2Icon,
   RotationIcon,
+  TextIcon,
   TextSizeIcon,
   StrokeWidthIcon,
   ColumnGapIcon,
@@ -1692,7 +1694,13 @@ function SizeConstraints({
           <SlidersIcon size="rail" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent side="left" align="start" className="p-2.5" aria-label={label}>
+      <PopoverContent
+        side="left"
+        align="start"
+        className="p-2.5"
+        aria-label={label}
+        onEscapeKeyDown={(event) => event.stopPropagation()}
+      >
         <h4 className="mb-1 text-label font-medium">{constraints}</h4>
         {fields
           .filter(([property]) => property !== 'min-width' || showMinWidth)
@@ -1800,6 +1808,8 @@ function DesignTab({
           : el.textAlign,
     ) ?? ''
   const compactLayout = plainText && flexParent
+  const dockedText = dockedPersonal && ordinaryLayer && plainText && !multiple && !editCanvasBox
+  const textLayoutDetails = dockedText && !compactLayout
   const compactBox =
     isPersonalLocal() &&
     !multiple &&
@@ -1809,8 +1819,8 @@ function DesignTab({
     !info.hasChildren &&
     info.image?.kind !== 'img' &&
     !shader
-  const inlineColor = compactBox && ordinaryLayer
-  const alignRows = inlineColor && dockedPersonal
+  const inlineColor = (compactBox && ordinaryLayer) || dockedText
+  const alignRows = compactBox && inlineColor && dockedPersonal
   const alignment = !editCanvasBox && selection.every((el) => el.geometry.canAlign) && (
     <div className={compactBox ? 'mt-2' : 'mt-1.5'}>
       <div className="flex gap-1" role="group" aria-label={t('inspector.layerAlignment')}>
@@ -1846,20 +1856,21 @@ function DesignTab({
         />
       </label>
     )
+  const positionField = !editCanvasBox && (
+    <PropertyRow label={t('inspector.rowType')}>
+      <SelectField
+        label={t('inspector.positionType')}
+        value={common((el) => el.position)}
+        placeholder={placeholder}
+        options={POSITIONS.map((p) => ({ value: p, label: p }))}
+        onChange={(v) => apply({ position: v })}
+      />
+    </PropertyRow>
+  )
   const layoutDetails = (
     <>
       {compactLayout && alignment}
-      {!editCanvasBox && (
-        <PropertyRow label={t('inspector.rowType')}>
-          <SelectField
-            label={t('inspector.positionType')}
-            value={common((el) => el.position)}
-            placeholder={placeholder}
-            options={POSITIONS.map((p) => ({ value: p, label: p }))}
-            onChange={(v) => apply({ position: v })}
-          />
-        </PropertyRow>
-      )}
+      {!textLayoutDetails && positionField}
       {!multiple && !editCanvasBox && (
         <PropertyRow label={t('inspector.rowOrder')}>
           <StaticField>
@@ -1899,8 +1910,8 @@ function DesignTab({
                     selection={selection}
                     apply={apply}
                     showMinWidth={minWidth === ''}
-                    details={compactLayout || compactBox ? layoutDetails : undefined}
-                    layoutDetails={compactBox}
+                    details={compactLayout || compactBox || textLayoutDetails ? layoutDetails : undefined}
+                    layoutDetails={compactBox || textLayoutDetails}
                   />
                 )}
                 <Tooltip
@@ -2039,7 +2050,8 @@ function DesignTab({
               </div>
             </div>
             {!compactLayout && alignment}
-            {!compactLayout && !compactBox && layoutDetails}
+            {textLayoutDetails && positionField}
+            {!compactLayout && !compactBox && !textLayoutDetails && layoutDetails}
             {!editCanvasBox && (minWidth !== '' || selection.some((el) => el.inline['min-width'])) && (
               <PropertyRow label={t('inspector.rowMinWidth')}>
                 <LengthField
@@ -2160,7 +2172,7 @@ function DesignTab({
           action={<TextFormatting selection={selection} apply={apply} />}
           bodyClassName={plainText && isPersonalLocal() ? 'md:grid md:gap-y-0.5 md:pt-[9px]' : undefined}
         >
-          <PropertyRow label={t('inspector.rowFont')}>
+          <PropertyRow label={t('inspector.rowFont')} fullWidth={dockedText}>
             <span className="group flex min-w-0 flex-1 items-center gap-1.5">
               <SelectField
                 label={t('inspector.fontFamily')}
@@ -2168,6 +2180,8 @@ function DesignTab({
                   bound('font-family') ? info.inline['font-family']! : textMixed('fontFamily') ? null : info.fontFamily
                 }
                 placeholder={t('inspector.mixed')}
+                prefix={dockedText ? <TextIcon size="rail" /> : undefined}
+                trailing={dockedText ? menu('font-family', ['fontFamily'], (el) => el.fontFamily) : undefined}
                 options={[
                   ...sortTokens(tokens.filter((token) => token.type === 'fontFamily')).map((token) => ({
                     value: `var(${token.name})`,
@@ -2188,10 +2202,10 @@ function DesignTab({
                 ]}
                 onChange={(v) => apply({ 'font-family': v })}
               />
-              {menu('font-family', ['fontFamily'], (el) => el.fontFamily, 'beside')}
+              {!dockedText && menu('font-family', ['fontFamily'], (el) => el.fontFamily, 'beside')}
             </span>
           </PropertyRow>
-          <PropertyRow label={t('inspector.rowWeight')}>
+          <PropertyRow label={t('inspector.rowWeight')} fullWidth={dockedText}>
             <span className="group flex min-w-0 flex-1 items-center gap-1.5">
               <SelectField
                 label={t('inspector.fontWeight')}
@@ -2199,6 +2213,8 @@ function DesignTab({
                   bound('font-weight') ? info.inline['font-weight']! : textMixed('fontWeight') ? null : info.fontWeight
                 }
                 placeholder={t('inspector.mixed')}
+                prefix={dockedText ? <BoldIcon size="rail" /> : undefined}
+                trailing={dockedText ? menu('font-weight', ['fontWeight'], (el) => el.fontWeight) : undefined}
                 options={[
                   ...sortTokens(tokens.filter((token) => token.type === 'fontWeight')).map((token) => ({
                     value: `var(${token.name})`,
@@ -2207,11 +2223,11 @@ function DesignTab({
                   })),
                   ...[...new Set([...weights, info.fontWeight])]
                     .sort((a, b) => Number(a) - Number(b))
-                    .map((w) => ({ value: w, label: w })),
+                    .map((w) => ({ value: w, label: dockedText ? faceLabel({ weight: w, style: 'normal' }) : w })),
                 ]}
                 onChange={(v) => apply({ 'font-weight': v })}
               />
-              {menu('font-weight', ['fontWeight'], (el) => el.fontWeight, 'beside')}
+              {!dockedText && menu('font-weight', ['fontWeight'], (el) => el.fontWeight, 'beside')}
             </span>
           </PropertyRow>
           {!plainText && (
@@ -2233,6 +2249,7 @@ function DesignTab({
               prefix={<TextSizeIcon size="rail" />}
               value={textMixed('fontSize') ? null : info.fontSize}
               placeholder={t('inspector.mixed')}
+              selectOnFocus={dockedText}
               unit=""
               token={chip('font-size', sizeLiteral)}
               trailing={menu('font-size', ['fontSize'], sizeLiteral)}
