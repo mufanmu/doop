@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Page } from 'puppeteer-core'
+import sharp from 'sharp'
 import { findBrowserPath } from '../server/screenshot'
 import { fixtureUrl, pagePerTest } from './browser'
 import type { Frame } from '../shared/types'
@@ -181,6 +182,47 @@ describe.skipIf(!findBrowserPath())('frame fill', () => {
     await expect.poll(() => saved.width).toBe(224)
     await page.evaluate(() => (window as unknown as FillWindow).elementPanelHarness.undo())
     await expect.poll(() => saved.width).toBe(before)
+  })
+
+  it.each([
+    ['wrapped', 'TEST TYPE'],
+    ['with a line break', 'TEST\nTYPE'],
+  ])('paints both lines of a title %s beyond the frame only when clipping is off', async (_, text) => {
+    const frame =
+      await open(`<!doctype html><body style="margin:0;width:100%;height:100%;overflow:hidden;background:white">
+      <div id="content" style="position:absolute;left:299px;top:18px;width:101px;font:40px/50px monospace;
+         white-space:pre-wrap;color:black;text-shadow:32px 0 8px #cc3366">${text}</div></body>`)
+    const lines = await frame.$eval('#content', (el) => {
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      return Array.from(range.getClientRects())
+        .filter((rect) => rect.width > 0)
+        .map((rect) => rect.top)
+    })
+    expect([...new Set(lines)]).toHaveLength(2)
+    const { x, y, width } = (await (await page.waitForSelector('iframe'))!.boundingBox())!
+    async function shadowsInRows() {
+      const sampleWidth = 48
+      const shot = await page.screenshot({ clip: { x: x + width + 3, y: y + 21, width: sampleWidth, height: 100 } })
+      const pixels = await sharp(shot).removeAlpha().raw().toBuffer()
+      return [0, 50].map((row) => {
+        const start = row * sampleWidth * 3
+        const end = start + 50 * sampleWidth * 3
+        for (let i = start; i < end; i += 3) {
+          if (pixels[i]! > pixels[i + 1]! + 40 && pixels[i]! > pixels[i + 2]! + 20) return true
+        }
+        return false
+      })
+    }
+
+    expect(await shadowsInRows()).toEqual([false, false])
+    await page.click('button[aria-label="Clip content"]')
+    await frame.waitForFunction(() => getComputedStyle(document.body).overflow === 'visible')
+    await expect.poll(shadowsInRows).toEqual([true, true])
+    expect(await frame.evaluate(() => [innerWidth, innerHeight])).toEqual([saved.width, saved.height])
+    await page.evaluate(() => (window as unknown as FillWindow).elementPanelHarness.undo())
+    await frame.waitForFunction(() => getComputedStyle(document.body).overflow === 'hidden')
+    await expect.poll(shadowsInRows).toEqual([false, false])
   })
 
   it('shows a token set through the background shorthand, and a colour replaces it', async () => {
