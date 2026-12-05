@@ -226,6 +226,7 @@ export const inspector = {
   cornerRadius: 'Corner radius',
   clipContent: 'Clip content',
   fillColor: 'Fill color',
+  colorSpace: 'Color space',
   gradientAdd: 'Add gradient',
   gradientEditor: 'Edit gradient fill',
   gradientLinear: 'Linear gradient',

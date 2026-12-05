@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { formatColor } from '@orshot/colorshot'
 import type { Frame } from '../../shared/types'
 import { pickedSelectors, useStore } from '../lib/store'
 import {
@@ -24,6 +25,7 @@ import {
   colorAlpha,
   colorWithAlpha,
   commonValue,
+  parseDisplayP3,
   rgbToHex,
   sizeMode,
   type SizeMode,
@@ -1138,13 +1140,6 @@ export function StrokeSection({
   )
 }
 
-function fillOf(info: PaintInfo) {
-  const fillColor = info.vector ? info.vector.fill : info.textOnly ? info.color : info.backgroundColor
-  const fill = rgbToHex(fillColor, true)
-  const fillAlpha = info.vector && fillColor === 'none' ? 0 : colorAlpha(fillColor) * (info.vector?.fillOpacity ?? 1)
-  return { fill, fillColor, fillAlpha }
-}
-
 function fillPatch(info: PaintInfo, color: string | null, alpha: number): StylePatch {
   if (info.textOnly) return { color: color ? colorWithAlpha(color, alpha) : null }
   if (!info.vector) return { 'background-color': color ? colorWithAlpha(color, alpha) : 'transparent' }
@@ -1182,6 +1177,14 @@ export function FillSection({
   const selection = picked ?? [info]
   const t = useT()
   const paint = paintProperties(info)
+  function fillOf(item: PaintInfo) {
+    const fillColor = item.vector ? item.vector.fill : item.textOnly ? item.color : item.backgroundColor
+    const p3 = inlineColor ? parseDisplayP3(fillColor) : null
+    const fill = p3 ? formatColor({ ...p3, alpha: 1 }, 'display-p3') : rgbToHex(fillColor, true)
+    const fillAlpha =
+      item.vector && fillColor === 'none' ? 0 : (p3?.alpha ?? colorAlpha(fillColor)) * (item.vector?.fillOpacity ?? 1)
+    return { fill, fillColor, fillAlpha }
+  }
   const hasVectorFill = selection.some((el) => el.vector?.fill !== 'none' || el.vector?.mixed.fill)
   const shown = selection.some((el) => el.vector?.mixed.fill || (el.textOnly && el.textMixed?.color))
     ? null
@@ -1189,6 +1192,7 @@ export function FillSection({
         const { fill, fillAlpha } = fillOf(item)
         return fillAlpha === 0 && fill === '#000000' ? '' : (fill ?? '')
       })
+  const p3 = shown ? parseDisplayP3(shown) : null
   const alpha = selection.some((el) => el.vector?.mixed.fillOpacity || (el.textOnly && el.textMixed?.color))
     ? null
     : commonValue(selection, (item) => Math.round(fillOf(item).fillAlpha * 1000) / 10)
@@ -1228,10 +1232,16 @@ export function FillSection({
   )
 
   function commitColor(color: string | null) {
+    const explicitAlpha = color?.includes('/') ? parseDisplayP3(color)?.alpha : undefined
     editPaint((item) => {
       const { fill, fillAlpha } = fillOf(item)
-      return fillPatch(item, color, fillAlpha === 0 && (!fill || fill === '#000000') ? 1 : fillAlpha)
+      return fillPatch(item, color, explicitAlpha ?? (fillAlpha === 0 && (!fill || fill === '#000000') ? 1 : fillAlpha))
     })
+  }
+
+  function parseFillText(text: string) {
+    const css = text.startsWith('p3 ') ? `color(display-p3 ${text.slice(3)})` : text
+    return parseDisplayP3(css) && CSS.supports('color', css) ? css : null
   }
 
   const colorFields = (
@@ -1240,7 +1250,7 @@ export function FillSection({
         label={fillLabel}
         selectOnFocus={inlineColor}
         commitPickerOnChange
-        value={shown || null}
+        value={p3 ? `P3 ${p3.coords.join(' ')}` : shown || null}
         mixed={shown === null}
         placeholder={shown === null ? t('inspector.mixed') : undefined}
         className={inlineColor ? 'col-span-2 col-start-1 row-start-1 gap-1 pr-[52px] pl-[3px]' : undefined}
@@ -1251,6 +1261,7 @@ export function FillSection({
             <FillColorPicker label={fillLabel} value={shown ?? ''} onCommit={commitColor} />
           ) : undefined
         }
+        parseText={inlineColor ? parseFillText : undefined}
         onCommit={commitColor}
       />
       <NumberField

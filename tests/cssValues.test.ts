@@ -107,4 +107,12 @@ describe('fill alpha', () => {
     expect(colorWithAlpha('oklch(0.6 .15 30 / .4)', 0.25)).toBe('rgb(from oklch(0.6 .15 30 / .4) r g b / 0.25)')
     expect(colorWithAlpha('#ffffff', 2)).toBe('rgba(255, 255, 255, 1)')
   })
+
+  it('preserves Display P3 channels through transparent and translucent fills', () => {
+    const wide = 'color(display-p3 0.08 0.98 0.06 / 0.65)'
+    const transparent = colorWithAlpha(wide, 0)
+    expect(transparent).toBe('color(display-p3 0.08 0.98 0.06 / 0)')
+    expect(colorWithAlpha(transparent, 0.65)).toBe(wide)
+    expect(colorAlpha(wide)).toBe(0.65)
+  })
 })

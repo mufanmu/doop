@@ -1,3 +1,5 @@
+import { formatColor, parseColor } from '@orshot/colorshot'
+
 /**
  * Value helpers for the element properties panel: what the runtime reports
  * (computed styles) turned into what a field shows, and what a person types
@@ -22,12 +24,22 @@ export function colorAlpha(color: string): number {
   return alpha === undefined ? 1 : parseFloat(alpha) / (alpha.endsWith('%') ? 100 : 1)
 }
 
+/** Keep the authored Display P3 channels when the inspector or shader changes alpha. */
+export function parseDisplayP3(css: string) {
+  if (!/^\s*color\(\s*display-p3\s/i.test(css)) return null
+  const parsed = parseColor(css)
+  if (parsed?.format !== 'display-p3' || !parsed.color.coords.every(Number.isFinite)) return null
+  return parsed.color
+}
+
 export function colorWithAlpha(color: string, alpha: number): string {
   const clamped = Math.min(1, Math.max(0, alpha))
   if (/^#[0-9a-f]{6}$/i.test(color)) {
     const channels = [1, 3, 5].map((start) => parseInt(color.slice(start, start + 2), 16))
     return `rgba(${channels.join(', ')}, ${clamped})`
   }
+  const p3 = parseDisplayP3(color)
+  if (p3) return formatColor({ ...p3, alpha: clamped }, 'display-p3')
   // Keep modern CSS colors (e.g. Tailwind's oklch palette) when only alpha changes.
   return `rgb(from ${color} r g b / ${clamped})`
 }
