@@ -15,7 +15,7 @@ import {
   waitForFrames,
 } from './drawingPage'
 import type { Frame } from '../shared/types'
-import { screenshotPath } from './browser'
+import { frameBarrier, screenshotPath } from './browser'
 
 describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }, () => {
   drawingPage()
@@ -266,31 +266,78 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
     await expect.poll(async () => (await visibleDrawing('Layers', '#rect')).x).toBeCloseTo(moved.x, 0)
   })
 
-  it('drags the original overflowing rectangle through a locked layer without moving the frame', async () => {
-    const source = {
-      ...layerFrame(`<div id="rect" data-doop-drawing="rectangle"
+  it.each([
+    ['native', 'id="rect" data-doop-drawing="rectangle"', '#rect'],
+    ['HTML', 'class="rect"', 'body:nth-of-type(1) > div:nth-of-type(1)'],
+  ])(
+    'drags the original overflowing %s rectangle through a locked layer without moving the frame',
+    async (_, attrs, selector) => {
+      const source = {
+        ...layerFrame(`<div ${attrs}
         style="position:absolute;left:160px;top:30px;width:110px;height:70px;background:coral"></div>
         <div data-doop-drawing="rectangle" data-doop-locked
         style="position:absolute;z-index:1;left:215px;top:40px;width:70px;height:70px;background:navy"></div>`),
+        width: 220,
+        height: 150,
+      }
+      await seedFrames([source])
+      await page.evaluate(() => window.drawingHarness.viewport({ x: 40, y: 20, zoom: 1 }))
+      await page.waitForSelector('[data-artboard-overflow]')
+      const before = await visibleDrawing('Layers', selector)
+
+      await drag([before.x + 80, before.y + 30], [before.x + 80, before.y + 50])
+      await expect.poll(() => patchRequests).toBe(1)
+      expect(saved).toHaveLength(1)
+      expect(saved[0]).toMatchObject({ x: source.x, y: source.y, width: source.width, height: source.height })
+      expect(await page.evaluate(() => window.drawingHarness.state().selectedElement)).toEqual({
+        frameId: source.id,
+        selector,
+      })
+      expect((await visibleDrawing('Layers', selector)).y - before.y).toBeCloseTo(20, 0)
+      await page.evaluate(() => window.drawingHarness.undo())
+      await expect.poll(() => saved[0]?.html).toBe(source.html)
+    },
+  )
+
+  it.each([
+    ['a duplicate ID', '<div id="rect"></div>'],
+    ['generated content', '<style>#rect::before { content: "Example" }</style>'],
+  ])('drops overflow paint when an HTML rectangle gains %s', async (_, sibling) => {
+    const source = {
+      ...layerFrame(
+        '<div id="rect" style="position:absolute;left:160px;top:30px;width:110px;height:70px;background:coral"></div>',
+      ),
       width: 220,
       height: 150,
     }
     await seedFrames([source])
-    await page.evaluate(() => window.drawingHarness.viewport({ x: 40, y: 20, zoom: 1 }))
     await page.waitForSelector('[data-artboard-overflow]')
-    const before = await visibleDrawing('Layers', '#rect')
+    await seedFrames([{ ...source, html: source.html.replace('</body>', sibling + '</body>') }])
+    await page.waitForSelector('[data-artboard-overflow]', { hidden: true })
+  })
 
-    await drag([before.x + 80, before.y + 30], [before.x + 80, before.y + 50])
-    await expect.poll(() => patchRequests).toBe(1)
-    expect(saved).toHaveLength(1)
-    expect(saved[0]).toMatchObject({ x: source.x, y: source.y, width: source.width, height: source.height })
-    expect(await page.evaluate(() => window.drawingHarness.state().selectedElement)).toEqual({
-      frameId: source.id,
-      selector: '#rect',
+  it('selects a neighboring blank frame without snapping it on click', async () => {
+    const source = { ...layerFrame(''), width: 156, height: 125 }
+    const neighbor = {
+      ...source,
+      id: 'neighbor',
+      name: 'Neighbor',
+      x: source.x + 194,
+      y: source.y + 22,
+      width: 90,
+      height: 83,
+    }
+    await seedFrames([source, neighbor])
+    await page.evaluate(() => window.drawingHarness.viewport({ x: 40, y: 20, zoom: 1 }))
+    await frameBarrier(page, 'iframe[title="Neighbor"]')
+    const [x, y] = await page.$eval('iframe[title="Neighbor"]', (el) => {
+      const box = el.getBoundingClientRect()
+      return [box.x + 17, box.y + 35] as const
     })
-    expect((await visibleDrawing('Layers', '#rect')).y - before.y).toBeCloseTo(20, 0)
-    await page.evaluate(() => window.drawingHarness.undo())
-    await expect.poll(() => saved[0]?.html).toBe(source.html)
+    await page.mouse.click(x, y)
+    await page.waitForFunction(() => window.drawingHarness.state().selectedIds.includes('neighbor'))
+    expect((await waitForFrames(2))[1]).toEqual(neighbor)
+    expect(patchRequests).toBe(0)
   })
 
   it('drags every picked layer together, as one save and one undo step, from a press inside one of them', async () => {

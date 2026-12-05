@@ -30,8 +30,28 @@ function unclipped(style: CSSStyleDeclaration): boolean {
   )
 }
 
+function hasGeneratedContent(style: CSSStyleDeclaration): boolean {
+  return style.content !== 'none' && style.content !== 'normal'
+}
+
+function htmlRectangle(el: Element, style: CSSStyleDeclaration): boolean {
+  return (
+    el.tagName === 'DIV' &&
+    !el.firstElementChild &&
+    !el.textContent?.trim() &&
+    !el.hasAttribute(DOOP_ATTR.component) &&
+    !el.hasAttribute(DOOP_ATTR.instance) &&
+    style.backgroundColor !== 'rgba(0, 0, 0, 0)' &&
+    /^(?:border|padding|content)-box$/.test(style.backgroundClip) &&
+    !style.display.includes('list-item') &&
+    !hasGeneratedContent(style) &&
+    !hasGeneratedContent(getComputedStyle(el, '::before')) &&
+    !hasGeneratedContent(getComputedStyle(el, '::after'))
+  )
+}
+
 /** The snapshot and the runtime's off-viewport picking use the same boxes
- * and paint order. This plane only models flat, plain native layers. */
+ * and paint order. This plane models native layers and simple HTML boxes. */
 function projectedLayers(width: number, height: number) {
   const body = document.body
   if (!body || body.hasAttribute(DOOP_ATTR.canvasElement) || width <= 0 || height <= 0) return []
@@ -49,11 +69,12 @@ function projectedLayers(width: number, height: number) {
     if (style.visibility !== 'visible' || style.display === 'none') continue
 
     const kind = el.getAttribute(DOOP_ATTR.drawing)
-    const rect = kind === 'rectangle' && el.tagName === 'DIV' && !el.hasChildNodes()
+    const nativeRect = kind === 'rectangle' && el.tagName === 'DIV' && !el.hasChildNodes()
+    const plainRect = kind === null && htmlRectangle(el, style)
     const img = kind === 'image' && el instanceof HTMLImageElement ? el : null
     // An unsupported sibling in this plane may occlude the modeled layers.
     if (
-      (!rect && !img) ||
+      (!nativeRect && !plainRect && !img) ||
       style.position !== 'absolute' ||
       !simplePaint(style) ||
       style.borderRadius !== '0px' ||
@@ -72,11 +93,13 @@ function projectedLayers(width: number, height: number) {
     )
       return []
 
+    const selector = cssPath(el)
+    if (plainRect && document.querySelectorAll(selector).length !== 1) return []
     layers.push({
       element: el,
       z: Number(style.zIndex) || 0,
       paint: {
-        selector: cssPath(el),
+        selector,
         box,
         opacity: Number(style.opacity),
         fill: style.backgroundColor,
