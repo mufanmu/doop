@@ -77,7 +77,7 @@ export function PropertySection({
 }: {
   title: string
   action?: ReactNode
-  children: ReactNode
+  children?: ReactNode
 }) {
   return (
     <section className="border-b border-line-soft px-3 pt-[7px] pb-2.5 last:border-b-0">
@@ -146,6 +146,7 @@ export function NumberField({
   placeholder,
   className,
   onCommit,
+  onTextCommit,
   min = 0,
   max = Infinity,
   slider,
@@ -161,6 +162,8 @@ export function NumberField({
   placeholder?: string
   className?: string
   onCommit: (v: number) => void
+  /** Accept an explicit unit or clear the authored property. Returns false for an invalid draft. */
+  onTextCommit?: (v: string) => boolean
   min?: number
   max?: number
   /** the field doubles as a slider over this range: press and drag across it
@@ -173,6 +176,7 @@ export function NumberField({
   const [draft, setDraft] = useState(shown)
   /* keys typed since the field last committed or took up a value */
   const [typed, setTyped] = useState(false)
+  const escape = useRef(false)
   const selection = useWholeSelection(input, draft)
   const [seen, setSeen] = useState({ value: shown, scrubbing: false })
   const scrubLifecycle = useContext(PropertyScrubContext)
@@ -213,9 +217,16 @@ export function NumberField({
   }
   function commit() {
     setTyped(false)
+    if (escape.current) {
+      escape.current = false
+      setDraft(shown)
+      return
+    }
     if (dragging) return
     const n = Number(draft)
-    if (typed && draft.trim() !== '' && Number.isFinite(n) && n !== value) {
+    if (typed && onTextCommit && (!draft.trim() || !Number.isFinite(n))) {
+      if (!onTextCommit(draft)) setDraft(shown)
+    } else if (typed && draft.trim() !== '' && Number.isFinite(n) && n !== value) {
       const next = Math.min(max, Math.max(min, n))
       setDraft(String(next))
       onCommit(next)
@@ -285,12 +296,12 @@ export function NumberField({
             disabled={disabled}
             placeholder={placeholder}
             className={cn(
-              'w-full min-w-0 bg-transparent font-mono text-[11px] text-ink outline-none placeholder:text-ink-faint',
+              'w-full min-w-0 bg-transparent font-mono text-[length:inherit] text-ink outline-none placeholder:text-ink-faint',
               trailing && 'group-hover:pr-5',
               slide.canSlide && 'cursor-[inherit]',
             )}
             value={draft}
-            inputMode="decimal"
+            inputMode={onTextCommit ? 'text' : 'decimal'}
             onSelect={selection.onSelect}
             onChange={(e) => {
               selection.onChange()
@@ -299,6 +310,12 @@ export function NumberField({
             }}
             onBlur={commit}
             onKeyDown={(e) => {
+              if (typed && e.key === 'Escape') {
+                escape.current = true
+                e.stopPropagation()
+                e.currentTarget.blur()
+              }
+              if (!draft && onTextCommit && (e.key === 'Backspace' || e.key === 'Delete')) setTyped(true)
               if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
               if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
                 e.preventDefault()
@@ -312,7 +329,7 @@ export function NumberField({
           />
         )}
       </span>
-      {!token && (
+      {!token && (u || !iconHandle) && (
         <span
           data-unit
           className={cn(unitCls, 'relative', !iconHandle && scrub.canScrub && scrubUnitCls)}
@@ -346,7 +363,7 @@ export function TextField({
   placeholder?: string
   /** `font-sans` on a field holding prose rather than a value */
   className?: string
-  onCommit: (v: string) => void
+  onCommit: (v: string) => unknown
   scrub?: boolean
   min?: number
   disabled?: boolean
@@ -355,6 +372,7 @@ export function TextField({
   const input = useRef<HTMLInputElement>(null)
   const [draft, setDraft] = useState(value)
   const [typed, setTyped] = useState(false)
+  const escape = useRef(false)
   const selection = useWholeSelection(input, draft)
   const [seen, setSeen] = useState({ value, scrubbing: false })
   const scrubLifecycle = useContext(PropertyScrubContext)
@@ -375,9 +393,15 @@ export function TextField({
   }
   function commit() {
     setTyped(false)
+    if (escape.current) {
+      escape.current = false
+      setDraft(value)
+      return
+    }
     if (scrub.scrubbing) return
-    if (typed && (mixed || draft !== value)) onCommit(draft)
-    else setDraft(value)
+    if (typed && (mixed || draft !== value)) {
+      if (onCommit(draft) === false) setDraft(value)
+    } else setDraft(value)
   }
   return (
     <label className={cn(fieldCls, className)}>
@@ -396,6 +420,11 @@ export function TextField({
         }}
         onBlur={commit}
         onKeyDown={(e) => {
+          if (typed && e.key === 'Escape') {
+            escape.current = true
+            e.stopPropagation()
+            e.currentTarget.blur()
+          }
           if (mixed && !draft && (e.key === 'Backspace' || e.key === 'Delete')) setTyped(true)
           if (e.key === 'Enter') e.currentTarget.blur()
         }}
@@ -422,11 +451,13 @@ export function LengthField({
   value,
   onCommit,
   placeholder,
+  min = 0,
 }: {
   label?: string
   value: string | null
-  onCommit: (v: string) => void
+  onCommit: (v: string) => void | boolean
   placeholder?: string
+  min?: number
 }) {
   const length = /^(-?(?:\d+\.?\d*|\.\d+))([a-z%]+)?$/.exec(value ?? '')
   const unit = length?.[2] ?? 'px'
@@ -438,7 +469,7 @@ export function LengthField({
       unit={unit}
       placeholder={placeholder}
       scrub
-      min={0}
+      min={min}
       onCommit={(v) => onCommit(/^-?(?:\d+\.?\d*|\.\d+)$/.test(v.trim()) ? `${v.trim()}${unit}` : v)}
     />
   )
@@ -603,7 +634,7 @@ export function ColorField({
           ref={input}
           aria-label={label}
           className={cn(
-            'w-full min-w-0 bg-transparent font-mono text-[11px] uppercase text-ink outline-none placeholder:normal-case placeholder:text-ink-faint',
+            'w-full min-w-0 bg-transparent font-mono text-[length:inherit] uppercase text-ink outline-none placeholder:normal-case placeholder:text-ink-faint',
             trailing && 'group-hover:pr-5',
           )}
           value={draft}

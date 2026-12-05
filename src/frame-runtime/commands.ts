@@ -29,7 +29,7 @@ import {
   probeTarget,
 } from './hit'
 import { imageCropTarget, replaceImage, setCropEditing } from './images'
-import { inspect, rootFill } from './inspect'
+import { fitContentSize, inspect, rootFill } from './inspect'
 import { render } from './morph'
 import { editGeometry } from './move'
 import { pathInfo, setMovingDrawing, setPathEditing } from './paths'
@@ -235,7 +235,7 @@ const handlers: { [T in CommandType]: (d: EditorMessageOf<T>, ev: MessageEvent) 
       }
     }
     if (edit && (d.phase === 'apply' || d.phase === 'commit' || d.phase === 'cancel'))
-      endStyleEdit(edit.selector, d.phase === 'cancel')
+      endStyleEdit(edit.selector, d.phase === 'cancel', d.batch)
     if (d.phase === 'begin' || d.phase === 'preview') return answer('doop:design-selection-result', d.reqId, {})
     const layers = selectors.flatMap((selector) => {
       const info = !isLocked(styleTarget(selector)) && inspect(selector)
@@ -244,6 +244,7 @@ const handlers: { [T in CommandType]: (d: EditorMessageOf<T>, ev: MessageEvent) 
     answer('doop:design-selection-result', d.reqId, { layers })
   },
   'doop:root-fill': (d) => answer('doop:root-fill-result', d.reqId, { fill: rootFill() }),
+  'doop:fit-content': (d) => answer('doop:fit-content-result', d.reqId, { size: fitContentSize(d.axis) }),
   'doop:outlines': (d) => setOutlines(d.on === true),
   'doop:bleed': (d) => {
     if (typeof d.px === 'number') setBleed(d.px)
@@ -261,7 +262,9 @@ const handlers: { [T in CommandType]: (d: EditorMessageOf<T>, ev: MessageEvent) 
   },
   'doop:style': (d) => {
     if (!d.styles || typeof d.styles !== 'object') return
+    if (d.discrete) flushStyleSave()
     const applied = applyStyle(d.selector, d.styles, d.uniformText === true)
+    if (d.discrete) flushStyleSave(true)
     answer('doop:style-result', d.reqId, { ok: applied, info: applied ? inspect(d.selector) : null })
   },
   'doop:replace-image': (d) => {

@@ -20,7 +20,7 @@ import { FrameHistoryModal } from './FrameHistoryModal'
 import { FrameApprovalControl } from './FrameApproval'
 import { cn } from '@/lib/utils'
 import { Panel, PanelClose, PanelHeader, type PanelSurface } from './ui/panel'
-import { CopyIcon, DownloadIcon, FrameIcon, LockIcon, RotationIcon } from './ui/icons'
+import { CopyIcon, DownloadIcon, FrameIcon, LockIcon, RotationIcon, SlidersIcon } from './ui/icons'
 import { Button } from './ui/button'
 import { Spinner } from './ui/toast'
 import { Input } from './ui/input'
@@ -31,15 +31,27 @@ import { MIN_FRAME_SIZE } from '../lib/frameResize'
 import { t as translate, useT } from '../lib/i18n'
 import { trackExport, trackPngCopy } from '../lib/exportEvents'
 import {
+  measureFrameContent,
   onFrameChange,
   readFrameFill,
   styleElement,
   styleGesture,
   type FrameFill,
-  type StylePatch,
 } from '../lib/frameBridge'
 import { isCanvasElement } from '../lib/drawing'
-import { FillSection } from './ElementPanel'
+import { patchFrames } from '../lib/actions/edits'
+import { FillSection, StrokeSection } from './ElementPanel'
+import { FlexLayoutControls } from './FlexLayoutControls'
+import {
+  BlendControls,
+  FilterControls,
+  OutlineControls,
+  RadiusControls,
+  ShadowControls,
+  type LayerStyles,
+} from './ObjectAppearance'
+import { Popover, PopoverContent, PopoverTrigger } from './ui/popover'
+import { Switch } from './ui/switch'
 
 /* the rail's filled buttons: a grey well, 28px, tall enough to hit on a phone */
 const fillBtn = 'h-7 rounded-row bg-sub px-2 text-label font-normal text-ink hover:bg-paper-deep max-md:min-h-10'
@@ -282,54 +294,27 @@ export function Inspector({
         </InspectorGroup>
         <PropertyScrubContext.Provider value={boxScrub}>
           {/* keyed by frame: a value typed for one frame is never committed to the next */}
-          <InspectorGroup title={t('inspector.sectionPosition')}>
-            <div className="grid grid-cols-2 gap-1.5">
+          <InspectorGroup title={t('inspector.sectionLayout')}>
+            <div key={frame.id} className="grid grid-cols-3 gap-2">
               <NumberField
-                key={frame.id}
                 label={t('inspector.xPosition')}
                 prefix="X"
-                unit="px"
+                unit=""
                 min={-Infinity}
                 value={frame.x}
                 className={boxField}
                 onCommit={(x) => editBox({ x })}
               />
               <NumberField
-                key={frame.id}
                 label={t('inspector.yPosition')}
                 prefix="Y"
-                unit="px"
+                unit=""
                 min={-Infinity}
                 value={frame.y}
                 className={boxField}
                 onCommit={(y) => editBox({ y })}
               />
-            </div>
-          </InspectorGroup>
-          <InspectorGroup title={t('inspector.sectionLayout')}>
-            <div className="grid grid-cols-2 gap-1.5">
               <NumberField
-                key={frame.id}
-                label={t('inspector.width')}
-                prefix="W"
-                unit="px"
-                min={MIN_FRAME_SIZE}
-                value={frame.width}
-                className={boxField}
-                onCommit={(width) => editBox({ width })}
-              />
-              <NumberField
-                key={frame.id}
-                label={t('inspector.height')}
-                prefix="H"
-                unit="px"
-                min={MIN_FRAME_SIZE}
-                value={frame.height}
-                className={boxField}
-                onCommit={(height) => editBox({ height })}
-              />
-              <NumberField
-                key={frame.id}
                 label={t('inspector.rotation')}
                 prefix={<RotationIcon size="rail" />}
                 unit="°"
@@ -338,6 +323,25 @@ export function Inspector({
                 className={boxField}
                 onCommit={(rotation) => editBox({ rotation: normalizeRotation(rotation) ?? 0 })}
               />
+              <NumberField
+                label={t('inspector.width')}
+                prefix="W"
+                unit=""
+                min={MIN_FRAME_SIZE}
+                value={frame.width}
+                className={boxField}
+                onCommit={(width) => editBox({ width })}
+              />
+              <NumberField
+                label={t('inspector.height')}
+                prefix="H"
+                unit=""
+                min={MIN_FRAME_SIZE}
+                value={frame.height}
+                className={boxField}
+                onCommit={(height) => editBox({ height })}
+              />
+              {!frame.locked && !isCanvasElement(frame.html) && <FrameFit frame={frame} />}
             </div>
           </InspectorGroup>
         </PropertyScrubContext.Provider>
@@ -532,23 +536,108 @@ function FrameFillSection({ frame }: { frame: Frame }) {
   if (fill.locked) return null
   const { selector } = fill
 
-  function apply(styles: StylePatch) {
-    styleElement(frame.id, selector, styles)
+  function apply(styles: LayerStyles, target = selector, info = fill!.paint) {
+    styleElement(frame.id, target, typeof styles === 'function' ? styles(info) : styles, { discrete: true })
       .then(() => readFillInto(latest, frame.id, setRead))
       .catch(console.error)
   }
-  function scrub(phase: 'begin' | 'commit' | 'cancel') {
-    styleGesture(frame.id, selector, phase)
+  function scrub(phase: 'begin' | 'commit' | 'cancel', target = selector) {
+    styleGesture(frame.id, target, phase)
       .then(() => readFillInto(latest, frame.id, setRead))
       .catch(console.error)
   }
 
   return (
-    <PropertyScrubContext.Provider
-      value={{ onStart: () => scrub('begin'), onEnd: (cancel) => scrub(cancel ? 'cancel' : 'commit') }}
-    >
-      <FillSection frame={frame} selector={selector} info={{ ...fill, vector: null }} apply={apply} />
-    </PropertyScrubContext.Provider>
+    <>
+      {fill.layout?.hasChildren && (
+        <PropertyScrubContext.Provider
+          value={{
+            onStart: () => scrub('begin', 'body'),
+            onEnd: (cancel) => scrub(cancel ? 'cancel' : 'commit', 'body'),
+          }}
+        >
+          <ArtboardLayout layout={fill.layout} apply={(styles) => apply(styles, 'body', fill.layout!)} />
+        </PropertyScrubContext.Provider>
+      )}
+      <PropertyScrubContext.Provider
+        value={{ onStart: () => scrub('begin'), onEnd: (cancel) => scrub(cancel ? 'cancel' : 'commit') }}
+      >
+        <RadiusControls selection={[fill.paint]} apply={apply} />
+        <BlendControls selection={[fill.paint]} apply={apply} />
+        <FillSection frame={frame} selector={selector} info={fill.paint} apply={apply} />
+        <OutlineControls selection={[fill.paint]} apply={apply} />
+        <StrokeSection frame={frame} selection={[fill.paint]} apply={apply} />
+        <ShadowControls selection={[fill.paint]} apply={apply} />
+        <ShadowControls selection={[fill.paint]} apply={apply} inset />
+        <FilterControls selection={[fill.paint]} apply={apply} />
+      </PropertyScrubContext.Provider>
+    </>
+  )
+}
+
+function FrameFit({ frame }: { frame: Frame }) {
+  const t = useT()
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button
+          variant="bare"
+          size="sm"
+          className="h-6 bg-sub text-ink-faint"
+          aria-label={t('inspector.fitArtboard')}
+          title={t('inspector.fitArtboard')}
+        >
+          <SlidersIcon size="rail" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent side="left" align="start" className="grid w-fit p-1.5">
+        {(['width', 'height'] as const).map((axis) => (
+          <Button
+            key={axis}
+            variant="bare"
+            size="sm"
+            className="justify-start"
+            onClick={async () => {
+              const size = await measureFrameContent(frame.id, axis)
+              const live = useStore.getState().canvas?.frames.find((candidate) => candidate.id === frame.id)
+              if (size && live && !live.locked && size !== live[axis])
+                patchFrames([{ frame: live, patch: { [axis]: Math.max(MIN_FRAME_SIZE, size) } }])
+            }}
+          >
+            {t(axis === 'width' ? 'inspector.fitWidth' : 'inspector.fitHeight')}
+          </Button>
+        ))}
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+function ArtboardLayout({ layout, apply }: { layout: FrameFill['paint']; apply: (styles: LayerStyles) => void }) {
+  const t = useT()
+  const flex = layout.display.includes('flex')
+  return (
+    <>
+      {flex && <FlexLayoutControls selection={[layout]} apply={apply} />}
+      <PropertySection title={t('inspector.artboardLayout')}>
+        <Button
+          variant="bare"
+          size="sm"
+          className="h-6 w-full bg-sub text-caption"
+          onClick={() => apply({ display: flex ? 'block' : 'flex', 'flex-direction': flex ? null : 'column' })}
+        >
+          {t(flex ? 'inspector.disableFlex' : 'inspector.enableFlex')}
+        </Button>
+        <label className="mt-2 flex h-5 cursor-pointer items-center justify-between text-caption text-ink-soft">
+          {t('inspector.clipContent')}
+          <Switch
+            size="sm"
+            aria-label={t('inspector.clipContent')}
+            checked={layout.clipsContent}
+            onCheckedChange={(on) => apply({ overflow: on ? 'hidden' : 'visible' })}
+          />
+        </label>
+      </PropertySection>
+    </>
   )
 }
 

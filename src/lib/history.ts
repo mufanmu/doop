@@ -245,6 +245,29 @@ export function recordUpdates(items: { frameId: string; before: Patch; after: Pa
   push(rest.length ? { type: 'group', entries } : first)
 }
 
+const canvasStyleBatches = new Map<string, { frameId: string; before: Patch; after: Patch }[]>()
+
+/** The edited HTML still uses each frame's normal save path. Collect only
+ * the replies carrying this batch so unrelated edits keep their own step. */
+export async function recordCanvasStyleBatch(apply: (batch: string) => Promise<unknown>) {
+  const id = crypto.randomUUID()
+  const edits: { frameId: string; before: Patch; after: Patch }[] = []
+  const started = historyEpoch()
+  canvasStyleBatches.set(id, edits)
+  try {
+    await apply(id)
+  } finally {
+    canvasStyleBatches.delete(id)
+    if (historyEpoch() === started) recordUpdates(edits)
+  }
+}
+
+export function recordFrameStyle(frameId: string, before: string, after: string, discrete: boolean, batch?: string) {
+  const edits = batch ? canvasStyleBatches.get(batch) : undefined
+  if (edits) edits.push({ frameId, before: { html: before }, after: { html: after } })
+  else recordUpdate(frameId, { html: before }, { html: after }, discrete)
+}
+
 export function recordPages(
   canvasId: string,
   before: CanvasPageInfo[],

@@ -17,44 +17,51 @@ export function GradientFill({
   computed,
   inline,
   apply,
+  index: only,
 }: {
+  frameId: string
+  selector: string
   computed: string
   inline?: string
   apply: (styles: StylePatch) => void
+  /** Filter the UI without changing the image-list index carried by the picker. */
+  index?: number
 }) {
   const t = useT()
   const { values, editable } = gradientLayers(computed, inline)
   const rows = editable.length ? editable : [{ index: values.length, value: START_GRADIENT, type: 'linear' as const }]
-  return rows.map(({ index, value, type }) => {
-    const adding = !editable.length
-    const label = t(type === 'linear' ? 'inspector.gradientLinear' : 'inspector.gradientRadial')
-    const applyValue = (next: string) => apply({ 'background-image': withGradientLayer(values, index, next) })
-    return (
-      <Popover key={index} onOpenChange={(open) => open && adding && applyValue(value)}>
-        <PopoverTrigger asChild>
-          <Button
-            variant="bare"
-            className="mt-1.5 h-7 w-full justify-start gap-2 rounded-row bg-sub px-2 text-label font-normal text-ink hover:bg-paper-deep max-md:h-10"
-          >
-            {adding ? (
-              <PlusIcon className="size-3.5 text-ink-soft" />
-            ) : (
-              <span
-                aria-hidden
-                className="size-3.5 flex-none rounded-tag shadow-ring"
-                style={{ backgroundImage: value }}
-              />
-            )}
-            {adding ? t('inspector.gradientAdd') : label}
-            {editable.length > 1 && <span className="ml-auto text-ink-faint">{index + 1}</span>}
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent side="left" align="start" aria-label={t('inspector.gradientEditor')} className="w-fit">
-          <GradientPicker value={value} apply={applyValue} />
-        </PopoverContent>
-      </Popover>
-    )
-  })
+  return rows
+    .filter(({ index }) => only === undefined || index === only)
+    .map(({ index, value, type }) => {
+      const adding = !editable.length
+      const label = t(type === 'linear' ? 'inspector.gradientLinear' : 'inspector.gradientRadial')
+      const applyValue = (next: string) => apply({ 'background-image': withGradientLayer(values, index, next) })
+      return (
+        <Popover key={index} onOpenChange={(open) => open && adding && applyValue(value)}>
+          <PopoverTrigger asChild>
+            <Button
+              variant="bare"
+              className="mt-1.5 h-7 w-full justify-start gap-2 rounded-row bg-sub px-2 text-label font-normal text-ink hover:bg-paper-deep max-md:h-10"
+            >
+              {adding ? (
+                <PlusIcon className="size-3.5 text-ink-soft" />
+              ) : (
+                <span
+                  aria-hidden
+                  className="size-3.5 flex-none rounded-tag shadow-ring"
+                  style={{ backgroundImage: value }}
+                />
+              )}
+              {adding ? t('inspector.gradientAdd') : label}
+              {editable.length > 1 && <span className="ml-auto text-ink-faint">{index + 1}</span>}
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent side="left" align="start" aria-label={t('inspector.gradientEditor')} className="w-fit">
+            <GradientPicker value={value} apply={applyValue} />
+          </PopoverContent>
+        </Popover>
+      )
+    })
 }
 
 function GradientPicker({ value, apply }: { value: string; apply: (css: string) => void }) {

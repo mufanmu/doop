@@ -13,6 +13,13 @@ export interface VectorPaint {
   fillOpacity: number | null
   stroke: string
   strokeWidth: number | null
+  strokeWidthValue: string
+  strokeOpacity: number | null
+  paintOrder: string
+  lineCap: string
+  lineJoin: string
+  dashArray: string
+  mixed: Partial<Record<keyof typeof PAINT_VALUES, boolean>>
   inline: Record<string, string>
 }
 
@@ -23,7 +30,18 @@ interface SplitPaint {
   rest: StylePatch
 }
 
-const VECTOR_PAINT = ['fill', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-opacity']
+const PAINT_VALUES = {
+  fill: 'fill',
+  fillOpacity: 'fill-opacity',
+  stroke: 'stroke',
+  strokeWidth: 'stroke-width',
+  strokeOpacity: 'stroke-opacity',
+  paintOrder: 'paint-order',
+  lineCap: 'stroke-linecap',
+  lineJoin: 'stroke-linejoin',
+  dashArray: 'stroke-dasharray',
+} as const
+const VECTOR_PAINT: string[] = Object.values(PAINT_VALUES)
 const VECTOR_SHAPE = /^(path|rect|circle|ellipse|line|polyline|polygon)$/
 const VECTOR_SKIP =
   /^(defs|clippath|mask|symbol|pattern|marker|lineargradient|radialgradient|filter|foreignobject|text)$/
@@ -49,6 +67,15 @@ export function vectorInfo(el: Element): VectorPaint | null {
   const first = shapes[0]
   if (!first) return null
   const scs = getComputedStyle(first)
+  const mixed: VectorPaint['mixed'] = {}
+  const keys = Object.keys(PAINT_VALUES) as (keyof typeof PAINT_VALUES)[]
+  for (const shape of shapes.slice(1)) {
+    const css = getComputedStyle(shape)
+    for (const key of keys) {
+      const property = PAINT_VALUES[key]
+      if (css.getPropertyValue(property) !== scs.getPropertyValue(property)) mixed[key] = true
+    }
+  }
   const inline: Record<string, string> = {}
   for (const name of VECTOR_PAINT) {
     const value = first.style.getPropertyValue(name)
@@ -59,6 +86,13 @@ export function vectorInfo(el: Element): VectorPaint | null {
     fillOpacity: px(scs.fillOpacity),
     stroke: scs.stroke,
     strokeWidth: px(scs.strokeWidth),
+    strokeWidthValue: first.style.strokeWidth || scs.strokeWidth,
+    strokeOpacity: px(scs.strokeOpacity),
+    paintOrder: scs.paintOrder,
+    lineCap: scs.strokeLinecap,
+    lineJoin: scs.strokeLinejoin,
+    dashArray: scs.strokeDasharray,
+    mixed,
     inline,
   }
 }

@@ -34,6 +34,7 @@ import {
   addAutoLayout,
   align,
   arrangeCount,
+  canAutoLayout,
   canEdit,
   canGroup,
   canPickColor,
@@ -729,7 +730,7 @@ export const ACTIONS: readonly CanvasAction[] = [
     section: 1,
     keys: [{ key: 'a', shift: true }],
     edit: true,
-    enabled: hasInnerPick,
+    enabled: canAutoLayout,
     run: () => void addAutoLayout(),
   },
   {

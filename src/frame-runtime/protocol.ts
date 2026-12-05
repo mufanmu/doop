@@ -50,6 +50,7 @@ export interface FrameRequests {
   'doop:inspect': { send: { selector: string }; reply: { info: ElementInfo | null } }
   /** the frame's own fill: what its root paints */
   'doop:root-fill': { send: NoFields; reply: { fill: FrameFill | null } }
+  'doop:fit-content': { send: { axis: 'width' | 'height' }; reply: { size: number | null } }
   /** computed values, a text run's own where asked (what ⌥⌘C copies) */
   'doop:computed': {
     send: { selector: string; properties: string[]; fromTextRun: boolean }
@@ -58,7 +59,7 @@ export interface FrameRequests {
   /** every pending save sent; answered over the private port, after those saves */
   'doop:settle': { send: NoFields; reply: NoFields }
   'doop:style': {
-    send: { selector: string; styles: StylePatch; uniformText: boolean }
+    send: { selector: string; styles: StylePatch; uniformText: boolean; discrete?: boolean }
     reply: { ok: boolean; info: ElementInfo | null }
   }
   'doop:replace-image': {
@@ -68,7 +69,7 @@ export interface FrameRequests {
   'doop:nudge': { send: { selectors: string[]; dx: number; dy: number }; reply: { ok: boolean } }
   /** a Design panel edit across every picked layer, read back per layer except on begin and preview */
   'doop:design-selection': {
-    send: { targets: PickedLayerEdit[]; phase: PanelEditPhase }
+    send: { targets: PickedLayerEdit[]; phase: PanelEditPhase; batch?: string }
     reply: { layers?: InspectedLayer[] }
   }
   'doop:geometry': { send: { selector: string; edit: GeometryEdit }; reply: { ok: boolean; info: ElementInfo | null } }
@@ -242,7 +243,7 @@ export type RuntimePortMessage =
   | KeyRelay
   | WheelRelay
   /** the edited document; `edit` counts the runtime's edits, `discrete` keeps it out of a typing run */
-  | { event: 'edited'; html: string; discrete?: boolean; edit?: number }
+  | { event: 'edited'; html: string; discrete?: boolean; edit?: number; batch?: string }
   /** a mouse's Back or Forward button let go over a playing screen: the player's step, not the browser's */
   | { event: 'side-button'; direction: SideButtonStep }
   /** `doop:settle` answered, after the saves it waited for */

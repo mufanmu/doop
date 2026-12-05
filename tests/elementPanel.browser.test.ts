@@ -259,7 +259,7 @@ describe.skipIf(!findBrowserPath())('element design controls', () => {
     await page.waitForFunction(() => !document.querySelector('[aria-busy]'))
   }
 
-  async function seedPanel(html: string, selector: string, width = '120') {
+  async function seedPanel(html: string, selector: string, width: string | null = '120') {
     const fixture = String(++seedId)
     saved = { ...saved, html: html.replace('<body', `<body data-panel-fixture="${fixture}"`) }
     await page.evaluate((value) => window.elementPanelHarness.seed(value), saved)
@@ -268,11 +268,12 @@ describe.skipIf(!findBrowserPath())('element design controls', () => {
     await frame.waitForSelector(selector)
     await selectLayer(selector)
     // Selection may initially show the previous read while the new one is debounced.
-    await page.waitForFunction(
-      (width) => document.querySelector<HTMLInputElement>('[aria-label="Width"]')?.value === width,
-      {},
-      width,
-    )
+    if (width !== null)
+      await page.waitForFunction(
+        (width) => document.querySelector<HTMLInputElement>('[aria-label="Width"]')?.value === width,
+        {},
+        width,
+      )
     return frame
   }
 
@@ -881,6 +882,120 @@ describe.skipIf(!findBrowserPath())('element design controls', () => {
     )
     expect(await frame.$eval('#modern', (el) => (el as HTMLElement).style.backgroundColor)).toContain('oklch')
   }, 20_000)
+
+  it('writes editable text spacing in different units, undoes a field, and reads reopened HTML', async () => {
+    const frame = await seedPanel(
+      '<body><p id="spacing" style="width:280px;font:600 28px/150% Arial;letter-spacing:0em">Round trip</p></body>',
+      '#spacing',
+      '280',
+    )
+    await page.waitForFunction(
+      () => document.querySelector<HTMLInputElement>('[aria-label="Line height"]')?.value === '150%',
+    )
+    await number('Line height', '1.75')
+    await frame.waitForFunction(() => getComputedStyle(document.querySelector('#spacing')!).lineHeight === '49px')
+    await number('Letter spacing', '5%')
+    await frame.waitForFunction(() => getComputedStyle(document.querySelector('#spacing')!).letterSpacing === '1.4px')
+    await expect.poll(() => saved.html).toContain('letter-spacing: 0.05em')
+    await page.evaluate(() => window.elementPanelHarness.undo())
+    await frame.waitForFunction(() => getComputedStyle(document.querySelector('#spacing')!).letterSpacing === 'normal')
+    expect(await frame.$eval('#spacing', (el) => getComputedStyle(el).lineHeight)).toBe('49px')
+    await seedPanel(saved.html, '#spacing', '280')
+    await page.waitForFunction(
+      () => document.querySelector<HTMLInputElement>('[aria-label="Line height"]')?.value === '175%',
+    )
+    await number('Line height', '')
+    await frame.waitForFunction(() => getComputedStyle(document.querySelector('#spacing')!).lineHeight === 'normal')
+  })
+
+  it('edits and clears one corner; reorders background layers together with their sizes', async () => {
+    const frame = await seedPanel(
+      '<body><div id="stack" style="width:93px;height:139px;background-color:#ddd;background-image:linear-gradient(red,blue),radial-gradient(yellow,green);background-size:20px 30px,cover"></div></body>',
+      '#stack',
+      '93',
+    )
+    await page.click('[aria-label="Independent corners"]')
+    await number('Top-left radius', '20%')
+    await number('Bottom-right radius', '12')
+    await frame.waitForFunction(() => {
+      const css = getComputedStyle(document.querySelector('#stack')!)
+      return (
+        css.borderTopLeftRadius === '20%' &&
+        css.borderBottomRightRadius === '12px' &&
+        css.borderTopRightRadius === '0px'
+      )
+    })
+    await number('Top-left radius', '')
+    await frame.waitForFunction(() => getComputedStyle(document.querySelector('#stack')!).borderTopLeftRadius === '0px')
+    await page.click('[aria-label="Move Fill layer 2 up"]')
+    await frame.waitForFunction(() => {
+      const css = getComputedStyle(document.querySelector('#stack')!)
+      return css.backgroundImage.startsWith('radial-gradient') && css.backgroundSize === 'cover, 20px 30px'
+    })
+    await page.evaluate(() => window.elementPanelHarness.undo())
+    await frame.waitForFunction(
+      () => getComputedStyle(document.querySelector('#stack')!).backgroundSize === '20px 30px, cover',
+    )
+  })
+
+  it('limits a selected SVG path to paint and keeps paint edits off its sibling', async () => {
+    const frame = await seedPanel(
+      '<body><svg width="240" height="120" viewBox="0 0 240 120"><path id="left" d="M16 22H102V98H16Z" fill="#554bcc"/><path id="right" d="M140 22H224V98H140Z" stroke="#25253c" stroke-width="4"/></svg></body>',
+      '#right',
+      null,
+    )
+    await page.waitForSelector('[aria-label="Border width"]')
+    expect(await page.$('[aria-label="Width"], [aria-label="Corner radius"], [aria-label="Font size"]')).toBeNull()
+    await number('Fill color', '#cc0033')
+    await number('Border width', '6')
+    await frame.waitForFunction(() => {
+      const left = getComputedStyle(document.querySelector('#left')!)
+      const right = getComputedStyle(document.querySelector('#right')!)
+      return (
+        left.fill === 'rgb(85, 75, 204)' &&
+        left.stroke === 'none' &&
+        right.fill === 'rgb(204, 0, 51)' &&
+        right.strokeWidth === '6px'
+      )
+    })
+    await page.evaluate(() => window.elementPanelHarness.undo())
+    await frame.waitForFunction(() => getComputedStyle(document.querySelector('#right')!).strokeWidth === '4px')
+    expect(await frame.$eval('#right', (el) => getComputedStyle(el).fill)).toBe('rgb(204, 0, 51)')
+  })
+
+  it('adds native outline, border, inner and outer shadow and ordered filters', async () => {
+    const frame = await seedPanel(
+      '<body><div id="effects" style="box-sizing:border-box;width:120px;height:80px;background:#ddd"></div></body>',
+      '#effects',
+    )
+    await page.click('[aria-label="Add outline"]')
+    await number('Outline offset', '-2px')
+    await page.click('[aria-label="Add border"]')
+    await page.select('[aria-label="Border style"]', 'dashed')
+    await page.select('[aria-label="Blend mode"]', 'multiply')
+    await page.click('[aria-label="Add shadow"]')
+    await number('Shadow blur', '1rem')
+    await page.click('[aria-label="Add inner shadow"]')
+    await page.click('[aria-label="Add filter"]')
+    await page.locator('::-p-text(Blur)').click()
+    await page.click('[aria-label="Add filter"]')
+    await page.locator('::-p-text(Brightness)').click()
+    await page.click('[aria-label="Move Brightness up"]')
+    await frame.waitForFunction(() => {
+      const css = getComputedStyle(document.querySelector('#effects')!)
+      return (
+        css.outlineOffset === '-2px' &&
+        css.borderTopStyle === 'dashed' &&
+        css.mixBlendMode === 'multiply' &&
+        css.boxShadow.includes('inset') &&
+        css.boxShadow.includes('16px') &&
+        css.filter.startsWith('brightness(')
+      )
+    })
+    await expect.poll(() => saved.html).toContain('filter: brightness(1.1) blur(4px)')
+    await page.evaluate(() => window.elementPanelHarness.undo())
+    await frame.waitForFunction(() => getComputedStyle(document.querySelector('#effects')!).filter.startsWith('blur('))
+  })
 
   it('reads stylesheet sizes and switches between flex fill, fixed, and content sizing', async () => {
     const frame = await seedPanel(

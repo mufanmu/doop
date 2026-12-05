@@ -18,6 +18,7 @@ import { isCanvasElement } from '../drawing'
 import {
   computedStyles,
   editElementGeometry,
+  editPickedLayers,
   inspectElement,
   styleElement,
   type ElementInfo,
@@ -89,6 +90,13 @@ export function hasInnerPick(): boolean {
   return !!p && !p.standalone
 }
 
+export function canAutoLayout(): boolean {
+  if (hasInnerPick()) return true
+  const frames = selectedFrames()
+  const single = frames.length === 1 ? frames[0] : undefined
+  return !!(single && !single.locked && standaloneSelector(single)) || !!groupableCanvasShapes(frames)
+}
+
 /** Frames on the page that are selected, when no layer inside one is. A
  *  standalone shape picked as its own layer counts as its frame. */
 export function selectedFrames(): Frame[] {
@@ -104,10 +112,10 @@ const notice = (text: string) => useStore.getState().pushNotice(text)
 
 /* ---- frames: moved, turned, rounded as one undo step ---- */
 
-type FramePatch = Partial<Pick<Frame, 'x' | 'y' | 'width' | 'height' | 'rotation'>>
+export type FramePatch = Partial<Pick<Frame, 'x' | 'y' | 'width' | 'height' | 'rotation'>>
 
 /** Patch several frames as one undo step and one save each. */
-function patchFrames(changes: { frame: Frame; patch: FramePatch }[]) {
+export function patchFrames(changes: { frame: Frame; patch: FramePatch }[]) {
   const real = changes.filter(({ frame, patch }) =>
     (Object.keys(patch) as (keyof FramePatch)[]).some((k) => frame[k] !== patch[k]),
   )
@@ -628,7 +636,22 @@ async function rectsOf(frameId: string, selectors: string[]): Promise<Box[]> {
  *  so nothing moves. */
 export async function addAutoLayout(): Promise<boolean> {
   const p = pickedLayers()
-  if (!p || p.standalone || p.frame.locked) return false
+  const topLevel = selectedFrames()
+  const shapes = groupableCanvasShapes(topLevel)
+  if (shapes) return groupCanvasShapes(shapes, t('actions.frameName'), flowOf(shapes.map(boxOf)))
+  if (!p || p.frame.locked || topLevel.length > 1) return false
+  if (p.standalone) {
+    const grouped = groupElements(p.frame.html, p.selectors, {
+      name: t('actions.frameName'),
+      drawing: true,
+      style: 'position:absolute;inset:0;display:flex;flex-direction:column',
+      childStyle: { position: 'relative', inset: 'auto', 'flex-shrink': '0' },
+    })
+    if (!grouped) return false
+    saveFrameHtml(p.frame, grouped.html)
+    pickAfterRewrite(p.frame, [grouped.selector])
+    return true
+  }
   const { frame, selectors } = p
   if (selectors.length === 1) {
     const selector = selectors[0]!
@@ -637,17 +660,24 @@ export async function addAutoLayout(): Promise<boolean> {
     if (info && children.length && !/flex|grid/.test(info.display)) {
       const { direction, gap } = flowOf(await rectsOf(frame.id, children.slice(0, 2)))
       const [lead, trail] = flowMargins(direction)
-      await styleElement(frame.id, selector, { display: 'flex', 'flex-direction': direction, gap: `${gap}px` })
       /* only the margins between children: the gap takes their place, and the
          first child's leading and the last one's trailing margin stay */
       const last = children.length - 1
-      await Promise.all(
-        children.map(async (child, i) => {
-          const patch: StylePatch = {}
-          if (i > 0) patch[lead] = '0px'
-          if (i < last) patch[trail] = '0px'
-          if (Object.keys(patch).length) await styleElement(frame.id, child, patch)
-        }),
+      if (!unchangedFrame(frame)) return true
+      await editPickedLayers(
+        frame.id,
+        [
+          { selector, styles: { display: 'flex', 'flex-direction': direction, gap: `${gap}px` } },
+          ...children
+            .map((child, i) => {
+              const styles: StylePatch = {}
+              if (i > 0) styles[lead] = '0px'
+              if (i < last) styles[trail] = '0px'
+              return { selector: child, styles }
+            })
+            .filter(({ styles }) => Object.keys(styles).length),
+        ],
+        'apply',
       )
       return true
     }

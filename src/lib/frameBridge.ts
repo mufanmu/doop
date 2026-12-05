@@ -86,6 +86,11 @@ export interface ElementInfo {
   count: number
   inline: Record<string, string>
   hasText: boolean
+  /** Text painted as a layer of its own, and geometry elements within an SVG. */
+  textOnly: boolean
+  vectorShape: boolean
+  hasChildren: boolean
+  properties: Record<string, string>
   rect: { x: number; y: number; width: number; height: number }
   /** Rendered bounds relative to the parent's border box, in frame pixels. */
   geometry: {
@@ -151,6 +156,26 @@ export interface ElementInfo {
     fillOpacity: number | null
     stroke: string
     strokeWidth: number | null
+    strokeWidthValue: string
+    strokeOpacity: number | null
+    paintOrder: string
+    lineCap: string
+    lineJoin: string
+    dashArray: string
+    mixed: Partial<
+      Record<
+        | 'fill'
+        | 'fillOpacity'
+        | 'stroke'
+        | 'strokeWidth'
+        | 'strokeOpacity'
+        | 'paintOrder'
+        | 'lineCap'
+        | 'lineJoin'
+        | 'dashArray',
+        boolean
+      >
+    >
     inline: Record<string, string>
   } | null
   color: string
@@ -159,7 +184,9 @@ export interface ElementInfo {
   fontFamily: string
   /** Text properties whose runs disagree (the selected run's while editing,
    *  else the whole layer's); the Design panel shows "Mixed" for them. */
-  textMixed?: Partial<Record<'fontFamily' | 'fontSize' | 'fontWeight' | 'color', boolean>>
+  textMixed?: Partial<
+    Record<'fontFamily' | 'fontSize' | 'fontWeight' | 'color' | 'lineHeight' | 'letterSpacing', boolean>
+  >
   /** Font faces declared by this frame, including linked web fonts. */
   fontFamilies: string[]
   textAlign: string
@@ -461,8 +488,15 @@ export interface PickedLayerEdit {
 
 export type PanelEditPhase = 'read' | 'apply' | 'begin' | 'preview' | 'commit' | 'cancel'
 
-export async function editPickedLayers(frameId: string, targets: PickedLayerEdit[], phase: PanelEditPhase) {
-  const reply = await requestFrame(frameId, 'doop:design-selection', { targets, phase })
+export async function editPickedLayers(
+  frameId: string,
+  targets: PickedLayerEdit[],
+  phase: PanelEditPhase,
+  batch?: string,
+) {
+  const reply = await requestFrame(frameId, 'doop:design-selection', { targets, phase, batch })
+  // The result and the private edited document travel on different channels.
+  if (batch) await requestFrame(frameId, 'doop:settle', {})
   return Array.isArray(reply?.layers) ? (reply.layers as InspectedLayer[]) : undefined
 }
 
@@ -475,9 +509,9 @@ export async function styleElement(
   frameId: string,
   selector: string,
   styles: StylePatch,
-  { uniformText = false }: { uniformText?: boolean } = {},
+  { uniformText = false, discrete = false }: { uniformText?: boolean; discrete?: boolean } = {},
 ): Promise<ElementInfo | null> {
-  return infoOf(await requestFrame(frameId, 'doop:style', { selector, styles, uniformText }))
+  return infoOf(await requestFrame(frameId, 'doop:style', { selector, styles, uniformText, discrete }))
 }
 
 /** The frame's own fill, as Figma's frame Fill: the root element that paints
@@ -491,12 +525,21 @@ export interface FrameFill {
   image: ElementInfo['image']
   inline: Record<string, string>
   locked: boolean
+  /** Artboard paint can live on html; its child layout lives on the body. */
+  paint: ElementInfo
+  layout: ElementInfo | null
 }
 
 /** Read the frame's fill, or null when the frame is not mounted. */
 export async function readFrameFill(frameId: string): Promise<FrameFill | null> {
   const reply = await requestFrame(frameId, 'doop:root-fill', {})
   return reply && typeof reply.fill === 'object' ? reply.fill : null
+}
+
+/** Live intrinsic width or height of the artboard's rendered content. */
+export async function measureFrameContent(frameId: string, axis: 'width' | 'height'): Promise<number | null> {
+  const reply = await requestFrame(frameId, 'doop:fit-content', { axis })
+  return typeof reply?.size === 'number' ? reply.size : null
 }
 
 /** Replace image content through the same live edit/undo path as styles;
