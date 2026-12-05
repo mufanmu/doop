@@ -1001,7 +1001,7 @@ export const shaderCatalog: Record<ShaderId, ShaderCatalogEntry> = {
   },
   heatmap: {
     name: 'Heatmap',
-    image: 'required-mask',
+    image: 'optional-mask',
     mipmaps: true,
     controls: [
       { name: 'colors', kind: 'palette', max: 10, group: 'colors' },
