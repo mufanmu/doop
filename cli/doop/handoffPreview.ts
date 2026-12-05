@@ -3,7 +3,8 @@ import postcss, { type AtRule, type Declaration, type Root } from 'postcss'
 import { HANDOFF_MARKER, type HandoffFrame } from '../../shared/developerHandoff.ts'
 import { DOOP_ATTR } from '../../shared/doopAttrs.ts'
 import { parseInteractions, readInteractionAttrs, type Interaction } from '../../shared/prototype.ts'
-import type { ResourceKind } from './handoffAssets.ts'
+import { GLSL_TYPE, readShaderDefinition, type ShaderDefinition } from '../../shared/shaderDefinition.ts'
+import { cssUnescape, cssUrls, type RewriteResource as Rewrite } from './handoffCssUrls.ts'
 
 export interface HandoffObject {
   kind: string
@@ -20,11 +21,14 @@ export interface PreviewFrame {
   layout: { source: string; selector?: string; conditions: string[]; property: string; value: string }[]
   interactions: { anchor: string; interactions: Interaction[] }[]
   losses: { reason: string; at: string }[]
+  shaders: ShaderDefinition[]
+  hasShaderCanvas: boolean
 }
 
-type Rewrite = (url: string, kind: ResourceKind) => string
 type Attr = Tree.Element['attrs'][number]
-const SAFE_META = `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">`
+const SVG_NS = 'http://www.w3.org/2000/svg'
+const HTML_NS = 'http://www.w3.org/1999/xhtml'
+const SAFE_META = `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; img-src data: blob:; font-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">`
 const ACTIVE = new Set([
   'script',
   'iframe',
@@ -61,8 +65,6 @@ const URL_ATTRS = new Set([
   'profile',
   'itemid',
 ])
-const CSS_URL = /url\(\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|((?:\\.|[^)\\])*?))\s*\)/gi
-const QUOTED = /"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'/g
 const LAYOUT_PROP =
   /^(?:display|position|inset(?:-.+)?|(?:min-|max-)?(?:width|height|inline-size|block-size)|margin(?:-.+)?|padding(?:-.+)?|gap|(?:column|row)-gap|grid(?:-.+)?|flex(?:-.+)?|order|align-.+|justify-.+|place-.+|container(?:-.+)?|overflow(?:-.+)?|white-space|word-break|overflow-wrap|writing-mode|line-break|font(?:-.+)?|line-height|letter-spacing)$/i
 
@@ -82,34 +84,6 @@ function attrsJson(value?: string): Record<string, unknown> {
     // The original attribute stays in the source file for inspection.
   }
   return {}
-}
-
-function cssUnescape(text: string): string {
-  return text.replace(
-    /\\(?:([\da-f]{1,6})[ \t\r\n\f]?|(\r\n|[\r\n\f])|(.)|$)/gi,
-    (_match, hex?: string, newline?: string, literal?: string) => {
-      if (!hex) return newline ? '' : (literal ?? '')
-      const code = Number.parseInt(hex, 16)
-      return code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : '\uFFFD'
-    },
-  )
-}
-
-function cssUrls(value: string, rewrite: Rewrite, kind: ResourceKind): string {
-  // CSS image-set also permits quoted URLs without url(). It has no font source variant.
-  if (kind === 'image')
-    value = value.replace(/(?:-webkit-)?image-set\((?:[^()]|\([^()]*\))*\)/gi, (set) =>
-      set.replace(QUOTED, (quoted, double?: string, single?: string, index?: number) => {
-        if (index !== undefined && /(?:url|type)\(\s*$/i.test(set.slice(0, index))) return quoted
-        const mapped = rewrite(cssUnescape(double ?? single ?? ''), kind)
-        return JSON.stringify(mapped || 'data:,')
-      }),
-    )
-  return value.replace(CSS_URL, (_match, double?: string, single?: string, bare?: string) => {
-    const resolved = rewrite(cssUnescape(double ?? single ?? bare ?? ''), kind)
-    // A missing CSS asset must not become url(""), which can request the current document.
-    return `url(${JSON.stringify(resolved || 'data:,')})`
-  })
 }
 
 function inFontFace(decl: Declaration): boolean {
@@ -141,18 +115,19 @@ function srcset(value: string, rewrite: Rewrite): string {
 
 function remapAttribute(item: Attr, tag: string, rewrite: Rewrite): boolean {
   const name = item.name.toLowerCase()
-  if (name.startsWith('on')) return false
+  if (name.startsWith('on') || (item.prefix === 'xml' && name === 'base')) return false
   if (!URL_ATTRS.has(name)) {
     if (name !== 'style' && /url\(/i.test(item.value)) item.value = cssUrls(item.value, rewrite, 'image')
     return true
   }
   const value = item.value.trim()
   if (name === 'srcset' || name === 'imagesrcset') item.value = srcset(value, rewrite)
+  else if (name === 'href' && tag === 'use') item.value = rewrite(value, 'svg-symbol')
   else if (name === 'href' && value.startsWith('#')) return true
   else if (
     name === 'poster' ||
     name === 'background' ||
-    (name === 'href' && tag === 'image') ||
+    (name === 'href' && (tag === 'image' || tag === 'feimage')) ||
     (name === 'src' && (tag === 'img' || tag === 'input'))
   ) {
     item.value = rewrite(value, 'image')
@@ -165,17 +140,94 @@ function remapAttribute(item: Attr, tag: string, rewrite: Rewrite): boolean {
 
 /** Collect from the expanded design, then run again with offline replacements. Values are
  * the declarations we read, never inferred CSS or business behavior. */
-export function inspectPreview(frame: HandoffFrame, rewrite: Rewrite): PreviewFrame {
+export function inspectPreview(frame: HandoffFrame, rewrite: Rewrite, symbols: readonly string[] = []): PreviewFrame {
   const doc = parse(frame.rendered)
-  const result: PreviewFrame = { html: '', css: '', objects: [], interactions: [], layout: [], losses: [] }
+  const result: PreviewFrame = {
+    html: '',
+    css: '',
+    objects: [],
+    interactions: [],
+    layout: [],
+    losses: [],
+    shaders: [],
+    hasShaderCanvas: false,
+  }
   const blocks: string[] = []
   const stableIds = new Set<string>()
+  const sources = new Map<string, string | undefined>()
+  const usedSources = new Map<string, string>()
+  const vectorIds = new Set<string>()
   const documentedInstances = new Map(frame.instances.map((instance) => [instance.id, instance]))
   let styleIndex = 0
   const add = (kind: string, id: string, values: Record<string, unknown>) => {
     result.objects.push({ kind, id: `${frame.id}/${id}`, frames: [frame.id], values })
   }
   const lose = (reason: string, at: string) => result.losses.push({ reason, at })
+
+  function inertSource(node: Tree.Element): boolean {
+    return (
+      node.namespaceURI === HTML_NS &&
+      node.tagName === 'script' &&
+      attr(node, 'type') === GLSL_TYPE &&
+      attr(node, 'src') === undefined
+    )
+  }
+  function index(parent: Tree.ParentNode) {
+    for (const node of parent.childNodes) {
+      if (!element(node)) continue
+      const id = attr(node, 'id')
+      if (id && inertSource(node)) {
+        const text = node.childNodes.map((child) => ('value' in child ? child.value : '')).join('')
+        sources.set(id, sources.has(id) ? undefined : text)
+      }
+      if (id && node.namespaceURI === SVG_NS && !ACTIVE.has(node.tagName.toLowerCase())) vectorIds.add(id)
+      if (!ACTIVE.has(node.tagName.toLowerCase())) index(node)
+    }
+  }
+  index(doc)
+
+  function shader(node: Tree.Element, locator: string) {
+    const source = attr(node, DOOP_ATTR.shader)
+    if (source === undefined) {
+      lose('canvas-effect-not-declared', locator)
+      return
+    }
+    result.hasShaderCanvas = true
+    const { definition, reason } = readShaderDefinition(
+      {
+        source,
+        uniforms: attr(node, DOOP_ATTR.shaderUniforms),
+        textures: attr(node, DOOP_ATTR.shaderTextures),
+        time: attr(node, DOOP_ATTR.shaderTime),
+        speed: attr(node, DOOP_ATTR.shaderSpeed),
+      },
+      (id) => sources.get(id),
+    )
+    if (!definition) {
+      lose(reason, locator)
+      return
+    }
+    result.shaders.push(definition)
+    const { entry, modules, uniforms, textures, time, speed } = definition
+    for (const [id, text] of Object.entries(modules)) usedSources.set(id, text)
+    add('shader', locator, {
+      entry,
+      modules: Object.keys(modules),
+      uniforms,
+      textures,
+      time,
+      speed,
+      renderer: 'doop-webgl1',
+      browserValidation: 'runtime',
+    })
+    const rewritten = Object.entries(textures).map(([key, ref]): [string, string] => {
+      const mapped = rewrite(ref, 'texture')
+      if (!mapped) lose('shader-texture-unavailable', `${locator}/${key}`)
+      return [key, mapped]
+    })
+    const textureAttr = node.attrs.find((item) => item.name === DOOP_ATTR.shaderTextures)
+    if (textureAttr) textureAttr.value = JSON.stringify(Object.fromEntries(rewritten))
+  }
 
   function stylesheet(raw: string, source: string, media?: string, inlineSelector?: string): string {
     let root: Root
@@ -238,6 +290,7 @@ export function inspectPreview(frame: HandoffFrame, rewrite: Rewrite): PreviewFr
       const id = doopId ? `node:${doopId}` : htmlId ? `html-id:${htmlId}` : undefined
       const locator = id ?? path
       if (ACTIVE.has(tag) || (tag === 'meta' && attr(node, 'http-equiv') !== undefined)) {
+        if (inertSource(node)) return false
         if (tag === 'script') lose('authored-script-disabled', locator)
         else if (tag !== 'meta') lose('active-element-disabled', locator)
         const source = attr(node, 'src')
@@ -246,8 +299,11 @@ export function inspectPreview(frame: HandoffFrame, rewrite: Rewrite): PreviewFr
       }
       if (tag === 'link') {
         const href = attr(node, 'href')
-        if (href && (attr(node, 'rel') ?? '').toLowerCase().split(/\s+/).includes('stylesheet'))
-          rewrite(href, 'stylesheet')
+        if (href)
+          rewrite(
+            href,
+            (attr(node, 'rel') ?? '').toLowerCase().split(/\s+/).includes('stylesheet') ? 'stylesheet' : 'link',
+          )
         return false
       }
       if (tag === 'html') result.lang = attr(node, 'lang')
@@ -258,6 +314,7 @@ export function inspectPreview(frame: HandoffFrame, rewrite: Rewrite): PreviewFr
           add('node', id, { reference: doopId ?? htmlId, tag, parentId, layer: attr(node, DOOP_ATTR.name) })
         }
       }
+      if (tag === 'canvas' && node.namespaceURI === HTML_NS) shader(node, locator)
 
       const component = attr(node, DOOP_ATTR.instance)
       if (component) {
@@ -315,7 +372,15 @@ export function inspectPreview(frame: HandoffFrame, rewrite: Rewrite): PreviewFr
       node.attrs = node.attrs.filter((item) => {
         if (item.name.startsWith('on')) lose('inline-event-disabled', `${locator}/${item.name}`)
         if (tag === 'source' && !picture && item.name === 'srcset') return false
-        return remapAttribute(item, tag, rewrite)
+        if (item.name.startsWith('data-v-shader-')) return false
+        const vectorRewrite: Rewrite = (value, kind) => {
+          if (value.startsWith('#') && !vectorIds.has(value.slice(1))) {
+            lose('svg-local-reference-not-found', `${locator}/${value}`)
+            return ''
+          }
+          return rewrite(value, kind)
+        }
+        return remapAttribute(item, tag, node.namespaceURI === SVG_NS ? vectorRewrite : rewrite)
       })
       const inline = node.attrs.find((item) => item.name === 'style')
       if (inline) {
@@ -331,6 +396,14 @@ export function inspectPreview(frame: HandoffFrame, rewrite: Rewrite): PreviewFr
   visit(doc, '')
   const html = doc.childNodes.find((node) => element(node) && node.tagName === 'html') as Tree.Element
   const head = html.childNodes.find((node) => element(node) && node.tagName === 'head') as Tree.Element
+  const body = html.childNodes.find((node) => element(node) && node.tagName === 'body') as Tree.Element
+  for (const [id, text] of usedSources) {
+    const script = parseFragment(`<script type="${GLSL_TYPE}" id="${id}"></script>`).childNodes[0] as Tree.Element
+    script.childNodes.push({ nodeName: '#text', value: text, parentNode: script })
+    script.parentNode = head
+    head.childNodes.push(script)
+  }
+  for (const symbol of symbols) body.childNodes.push(...parseFragment(symbol).childNodes)
   head.childNodes.unshift(...parseFragment(SAFE_META).childNodes)
   head.childNodes.unshift({ nodeName: '#comment', data: HANDOFF_MARKER.slice(4, -3), parentNode: head })
   result.html = serialize(doc)

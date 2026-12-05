@@ -14,6 +14,7 @@ export const OPTIONS = {
   out: { type: 'string', short: 'o' },
   base: { type: 'string' },
   'font-licenses': { type: 'string' },
+  'project-backup': { type: 'string' },
   dir: { type: 'string' },
   force: { type: 'boolean' },
   all: { type: 'boolean' },
@@ -51,6 +52,7 @@ export interface Flags {
   out?: string
   base?: string
   'font-licenses'?: string
+  'project-backup'?: string
   dir?: string
   force?: boolean
   all?: boolean

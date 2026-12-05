@@ -94,7 +94,7 @@ const COMMANDS: Record<string, Command> = {
     run: async (context) => (await import('./doop/handoff.ts')).handoff(context),
     summary: 'freeze ready frames for offline development and update generated files',
     usage: [
-      'doop handoff export --canvas <id> -o <new-dir> [--base <package>] [--font-licenses <json>]',
+      'doop handoff export --canvas <id> -o <new-dir> [--base <package>] [--font-licenses <json>] [--project-backup <file>]',
       'doop handoff verify <package>',
       'doop handoff diff <old-package> <new-package> [-o changes.json]',
       'doop handoff apply <package> -o <generated-dir> [--base <installed-package>]',
