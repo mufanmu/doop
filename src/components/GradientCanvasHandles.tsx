@@ -147,7 +147,7 @@ export function GradientCanvasHandles({ frame, target }: Props) {
       )}
       {handles.map((handle) => {
         // Separate stops at 0% and 100% from the line's angle handles.
-        const offset = handle.kind === 'stop' ? 14 : 0
+        const offset = handle.kind === 'stop' ? 18 : 0
         const label = labelFor(handle)
         return (
           <Pressable
