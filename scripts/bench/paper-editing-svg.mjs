@@ -209,9 +209,16 @@ try {
     await waitForSource((html) => html.includes('stroke-width: 6px'), 'Stroke edit did not save')
   }
   async function undo() {
+    const response = page.waitForResponse(
+      (result) =>
+        result.request().method() === 'PATCH' &&
+        new URL(result.url()).pathname === `/api/frames/${frame.id}` &&
+        result.ok(),
+    )
     await page.keyboard.down(modifier)
     await page.keyboard.press('z')
     await page.keyboard.up(modifier)
+    await (await response).json()
   }
   const paintBefore = await paint()
   await writePaint()
