@@ -146,6 +146,32 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
     expect(outline.x).toBeCloseTo(second.x + 60, 0)
   })
 
+  it('applies consecutive Shift clicks in pointer order while a hit is pending', async () => {
+    await seedFrames([
+      layerFrame(
+        rectangle +
+          rectangle.replace('id="rect"', 'id="second"').replace('left:50px', 'left:250px') +
+          rectangle.replace('id="rect"', 'id="third"').replace('left:50px', 'left:150px'),
+      ),
+    ])
+    await page.evaluate(() => window.drawingHarness.viewport({ x: 40, y: 20, zoom: 1 }))
+    const first = await visibleDrawing('Layers', '#rect')
+    const second = await visibleDrawing('Layers', '#second')
+    const third = await visibleDrawing('Layers', '#third')
+    await page.mouse.click(first.x + 35, first.y + 35)
+    await page.waitForFunction(() => window.drawingHarness.state().selectedElement?.selector === '#rect')
+    await holdReplies('doop:probe-result')
+    await page.keyboard.down('Shift')
+    await page.mouse.click(second.x + 35, second.y + 35)
+    await page.waitForFunction(() => !!window.heldReplies?.events.length)
+    await page.mouse.click(third.x + 35, third.y + 35)
+    await page.keyboard.up('Shift')
+    await page.evaluate(() => window.releaseReplies())
+    await expect
+      .poll(() => page.evaluate(() => window.drawingHarness.state().selectedElements))
+      .toEqual(['#rect', '#second', '#third'])
+  })
+
   it('keeps a click a click when its hit test answers after the pointer has moved on', async () => {
     const source = layerFrame(
       rectangle + rectangle.replace('id="rect"', 'id="second"').replace('left:50px', 'left:250px'),

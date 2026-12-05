@@ -792,6 +792,14 @@ export function useElementMove(frame: Frame, layoutZoom: number) {
       released = ev
       onMove(ev)
       if (closed) return
+      /* A released Shift click already has its own hit test. Submit it
+         before a second press can cancel the still-pending drag hit. */
+      if (!moved && press.shiftKey) {
+        lastClick.current = null
+        cancel()
+        fallback(press, null, true)
+        return
+      }
       if (!hit && !layer) return
       const complete = moved && !gesture.pinching && !closed
       if (layer && dropOut && complete) {
@@ -832,12 +840,6 @@ export function useElementMove(frame: Frame, layoutZoom: number) {
             : landDrawing(bounds, rect)
           : undefined
       cancel(complete && !!layer, landed?.then(shown))
-      // A Shift press remains a selection toggle until it actually drags.
-      if (!complete && press.shiftKey) {
-        lastClick.current = null
-        fallback(press, null, true)
-        return
-      }
       if (layer && !leaving) {
         // Keep clicks and double-click text editing on the existing probe path.
         if (!complete) fallback(press, null, true)

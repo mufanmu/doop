@@ -334,7 +334,7 @@ interface ProbeHit {
 }
 
 /* what a surface click's probe is for; see `probeIntent` */
-type ProbeIntent = 'pick' | 'comment' | 'toggle'
+type ProbeIntent = 'pick' | 'comment'
 
 /** Ask the frame's runtime where the element behind `selector` is now:
  *  comment pins, outlines of a pick. `then` hears only an answer. */
@@ -554,7 +554,10 @@ export const FrameView = memo(function FrameView({
     }
     // A new surface press supersedes the previous click, including an iframe
     // reply that is already in flight when the next layer starts moving.
-    if (mode === 'move' && probeOnClick && !skipElement) cancelProbe()
+    if (mode === 'move' && probeOnClick && !skipElement) {
+      cancelProbe()
+      if (!e.shiftKey) toggleEpoch.current += 1
+    }
     if (
       mode === 'move' &&
       probeOnClick &&
@@ -1047,7 +1050,10 @@ export const FrameView = memo(function FrameView({
       else if (more.length) recordUpdates(updates)
       /* a click (no drag) on the frame surface targets the element under
          the cursor: probe it and pick it */
-      if (!moved && probeOnClick) probeAt(off.x, off.y, togglesElement ? 'toggle' : 'pick')
+      if (!moved && probeOnClick) {
+        if (togglesElement) enqueueToggle(off)
+        else probeAt(off.x, off.y)
+      }
       /* a moved frame carries its picked element along, so the pick (and
          the panel showing it) stays; a press on a layer that cannot move
          lands here too, and must not close the panel it was meant for. A
@@ -1468,10 +1474,10 @@ export const FrameView = memo(function FrameView({
   const [pinPos, setPinPos] = useState<Record<string, { x: number; y: number } | null>>({})
   const probeReq = useRef(0)
   const probeTimer = useRef<number | null>(null)
-  /* what the pending probe is for: picking the element, (Comment tool) a
-     composer opened straight away on the hit, or (⇧-click) adding the hit
-     to the picked set or dropping it */
+  /* what the pending probe is for: picking or commenting on the element */
   const probeIntent = useRef<ProbeIntent>('pick')
+  const toggleQueue = useRef<Promise<void>>(Promise.resolve())
+  const toggleEpoch = useRef(0)
   /* the design-space point the pending probe asks about */
   const probePoint = useRef({ x: 0, y: 0 })
   const activeSelRef = useRef<string | null>(null)
@@ -1604,6 +1610,35 @@ export const FrameView = memo(function FrameView({
     return s.selectedElement?.frameId === frame.id ? pickedSelectors(s) : []
   }
 
+  /* Each released Shift click changes the group depth for the next one.
+     Apply them in pointer order even while the iframe is still answering. */
+  function enqueueToggle(point: { x: number; y: number }) {
+    const epoch = toggleEpoch.current
+    const pageId = useStore.getState().activePageId
+    const stillSelecting = () => {
+      const state = useStore.getState()
+      const live = state.canvas?.frames.find((item) => item.id === frame.id)
+      return (
+        toggleEpoch.current === epoch &&
+        state.activePageId === pageId &&
+        state.tool === 'select' &&
+        !state.panMode &&
+        state.selectedIds.length === 1 &&
+        state.selectedIds[0] === frame.id &&
+        !!live &&
+        !live.locked &&
+        !live.hidden &&
+        live.html === frame.html
+      )
+    }
+    toggleQueue.current = toggleQueue.current.then(async () => {
+      if (!stillSelecting()) return
+      const reply = await requestFrame(frame.id, 'doop:probe', { ...point, grouped: true, selected: pickedHere() })
+      if (reply?.hit && stillSelecting())
+        useStore.getState().toggleElement({ frameId: frame.id, selector: reply.hit.selector })
+    })
+  }
+
   function probeAt(x: number, y: number, intent: ProbeIntent = 'pick') {
     if (!frame.html || editing) return
     /* the current pick stays until the probe answers: clearing it here would
@@ -1638,11 +1673,6 @@ export const FrameView = memo(function FrameView({
         : probeIntent.current === 'comment'
           ? frameCommentHit(point.x, point.y)
           : null
-      if (probeIntent.current === 'toggle') {
-        /* the store moves the primary; the frame resolves it like a Layers pick */
-        if (hit) useStore.getState().toggleElement({ frameId: frame.id, selector: hit.selector })
-        return
-      }
       /* a plain click on one of several picked elements leaves it alone picked */
       if (hit && probeIntent.current === 'pick')
         useStore.getState().pickElement({ frameId: frame.id, selector: hit.selector }, true)
@@ -1862,9 +1892,11 @@ export const FrameView = memo(function FrameView({
   useEffect(() => {
     const probes = probeReq
     const selects = selectReq
+    const pendingToggles = toggleEpoch
     return () => {
       probes.current += 1
       selects.current += 1
+      pendingToggles.current += 1
     }
   }, [])
   useEffect(() => {
@@ -1945,7 +1977,10 @@ export const FrameView = memo(function FrameView({
   useEffect(() => {
     if (!probe && !openThread) return
     function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') closePopovers()
+      if (e.key === 'Escape') {
+        toggleEpoch.current += 1
+        closePopovers()
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
