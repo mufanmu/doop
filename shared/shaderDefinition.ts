@@ -1,0 +1,92 @@
+export const GLSL_TYPE = 'text/x-glsl'
+
+interface ShaderAttributes {
+  source: string
+  uniforms?: string | null
+  textures?: string | null
+  time?: string | null
+  speed?: string | null
+}
+
+type ShaderUniform = number | number[]
+
+export interface ShaderDefinition {
+  entry: string
+  source: string
+  modules: Record<string, string>
+  uniforms: Record<string, ShaderUniform>
+  textures: Record<string, string>
+  time: number
+  speed: number
+}
+
+/** Also serialized into Doop's offline preview. Keep dependencies inside this function. */
+export function readShaderDefinition(attributes: ShaderAttributes, lookup: (id: string) => string | undefined) {
+  const name = /^[A-Za-z_][\w-]{0,79}$/
+  const uniformName = /^[A-Za-z_]\w{0,79}$/
+  const modules = new Map<string, string>()
+  let remaining = 128 * 1024
+
+  function include(id: string, stack: string[]): string {
+    if (!name.test(id)) throw new Error('invalid-shader-source-id')
+    if (stack.includes(id)) throw new Error(`cyclic-shader-module:${id}`)
+    if (stack.length >= 16 || (!modules.has(id) && modules.size >= 32)) throw new Error('shader-module-limit')
+    const code = lookup(id)
+    if (!code?.trim()) throw new Error(`missing-shader-source:${id}`)
+    remaining -= code.length
+    if (remaining < 0) throw new Error('shader-source-size-limit')
+    modules.set(id, code)
+    return code.replace(/^[\t ]*#\s*include\b[^\r\n]*/gm, (line) => {
+      const dependency = /^\s*#\s*include\s+<([\w-]+)>[\t ]*$/.exec(line)?.[1]
+      if (!dependency) throw new Error('invalid-shader-include')
+      return include(dependency, [...stack, id])
+    })
+  }
+
+  function entries(raw: string | null | undefined, limit: number): [string, unknown][] {
+    const value: unknown = JSON.parse(raw ?? '{}')
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('invalid-shader-parameters')
+    const result = Object.entries(value)
+    if (
+      result.length > limit ||
+      result.some(([key]) => !uniformName.test(key) || key === 'u_time' || key === 'u_resolution')
+    )
+      throw new Error('invalid-shader-uniform-name-or-limit')
+    return result
+  }
+
+  const float = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(Math.fround(value))
+  const entry = attributes.source.trim()
+  try {
+    const source = include(entry, [])
+    const uniforms = Object.fromEntries(
+      entries(attributes.uniforms, 32).map(([key, value]): [string, ShaderUniform] => {
+        if (float(value)) return [key, value]
+        if (Array.isArray(value) && value.length >= 2 && value.length <= 4 && value.every(float)) return [key, value]
+        throw new Error(`invalid-shader-uniform:${key}`)
+      }),
+    )
+    const textures = Object.fromEntries(
+      entries(attributes.textures, 4).map(([key, value]): [string, string] => {
+        if (Object.hasOwn(uniforms, key) || typeof value !== 'string' || !value.trim())
+          throw new Error(`invalid-shader-texture:${key}`)
+        return [key, value.trim()]
+      }),
+    )
+    const time = Number(attributes.time ?? 0)
+    const speed = Number(attributes.speed ?? 0)
+    if (!float(time) || !float(speed)) throw new Error('invalid-shader-time-or-speed')
+    const definition: ShaderDefinition = {
+      entry,
+      source,
+      modules: Object.fromEntries(modules),
+      uniforms,
+      textures,
+      time,
+      speed,
+    }
+    return { definition }
+  } catch (error) {
+    return { reason: error instanceof SyntaxError ? 'invalid-shader-parameter-json' : (error as Error).message }
+  }
+}

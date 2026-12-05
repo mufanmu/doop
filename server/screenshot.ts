@@ -5,6 +5,8 @@ import puppeteer, { type Browser, type Page } from 'puppeteer-core'
 import type { Frame } from '../shared/types.ts'
 import { placeInHead } from '../shared/htmlSlots.ts'
 import { rebaseLocalAssetUrls } from '../shared/localAssetUrls.ts'
+import { DOOP_ATTR } from '../shared/doopAttrs.ts'
+import { shaderRuntimeExpression } from '../shared/shaderRuntime.ts'
 import { composedHtml, isWholeDocument } from './frameCompose.ts'
 import { guardPublicPageRequests } from './publicUrl.ts'
 import { withHostedIcons } from './iconProxy.ts'
@@ -225,6 +227,8 @@ async function loadFrameInto(page: Page, frame: Frame, fitting = false): Promise
     if (fitting) throw error
     /* Slow external resources: inspect whatever has rendered. */
   }
+  if (html.includes(DOOP_ATTR.shader))
+    await page.evaluate(`(${shaderRuntimeExpression()})(document, ${JSON.stringify(assetOrigin)}).refresh()`)
   /* `load` does not cover a face from a linked stylesheet (Google Fonts):
      without this a capture intermittently shows the fallback fonts */
   const fonts = await settleFonts(page.mainFrame())
