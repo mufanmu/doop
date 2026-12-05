@@ -3,6 +3,7 @@ import { cva, type VariantProps } from 'class-variance-authority'
 
 import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n'
+import { useClipboardCopy } from '@/hooks/use-clipboard-copy'
 
 import { CheckIcon } from './icons'
 
@@ -19,42 +20,13 @@ const codeBlockVariants = cva('relative rounded-[10px] bg-code font-mono text-co
   defaultVariants: { density: 'default' },
 })
 
-const COPIED_MS = 1500
-
-/* Copies `text` and shows the check for COPIED_MS. A new copy restarts the
-   timer, and once the block unmounts neither the timer nor a clipboard write
-   still in flight touches state: a late update would reach React after the
-   page (or a test's DOM) is gone. */
-function useCopied(): [copied: boolean, copy: (text: string) => void] {
-  const [copied, setCopied] = React.useState(false)
-  const live = React.useRef({ mounted: false, timer: 0 })
-  React.useEffect(() => {
-    const state = live.current
-    state.mounted = true
-    return () => {
-      state.mounted = false
-      window.clearTimeout(state.timer)
-    }
-  }, [])
-  const copy = (text: string) => {
-    navigator.clipboard.writeText(text).then(() => {
-      const state = live.current
-      if (!state.mounted) return
-      setCopied(true)
-      window.clearTimeout(state.timer)
-      state.timer = window.setTimeout(() => setCopied(false), COPIED_MS)
-    }, console.error)
-  }
-  return [copied, copy]
-}
-
 function CodeBlock({
   text,
   density,
   className,
   ...props
 }: Omit<React.ComponentProps<'div'>, 'children'> & VariantProps<typeof codeBlockVariants> & { text: string }) {
-  const [copied, copy] = useCopied()
+  const [copied, copy] = useClipboardCopy()
   const t = useT()
   return (
     <div data-slot="code-block" className={cn(codeBlockVariants({ density, className }))} {...props}>

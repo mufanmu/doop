@@ -10,15 +10,18 @@ import {
 } from '@orshot/colorshot'
 import { defaultLabels, Picker, usePicker, usePickerStore, type Labels } from '@orshot/colorshot/react'
 import '@orshot/colorshot/styles.css'
+import { useClipboardCopy } from '../hooks/use-clipboard-copy'
 import { PERSONAL_MOBILE_QUERY, useIsMobile } from '../hooks/use-mobile'
 import { parseDisplayP3 } from '../lib/cssValues'
 import { translateIn, useLocale, useT } from '../lib/i18n'
 import { useTheme } from '../lib/theme'
+import { FillColorRails } from './FillColorRails'
 import { Button } from './ui/button'
-import { XIcon } from './ui/icons'
+import { CheckIcon, CopyIcon, XIcon } from './ui/icons'
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from './ui/popover'
-import { NumberField, SelectField, TextField } from './ui/property-field'
+import { NumberField, TextField } from './ui/property-field'
 import { Segmented, SegmentedItem } from './ui/segmented'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select'
 import './FillColorPicker.css'
 
 type Gamut = 'srgb' | 'display-p3'
@@ -88,8 +91,22 @@ function rounded(channel: number, digits: number) {
   return Number.isFinite(channel) ? Number(channel.toFixed(digits)) : 0
 }
 
+function copyableChannels(color: Color, model: ChannelModel) {
+  const p3 = model.space === 'display-p3'
+  const functionName = p3 ? 'color' : model.space === 'srgb' ? 'rgb' : model.space
+  const coords = convert(color, model.space).coords
+  const values = model.channels.map(({ digits, unit, scale = 1 }, index) => {
+    const channel = rounded(coords[index]! * scale, digits)
+    return p3 ? channel.toFixed(digits) : `${channel}${unit === '%' ? '%' : ''}`
+  })
+  const alpha = color.alpha < 1 ? ` / ${rounded(color.alpha * 100, 3)}%` : ''
+  return `${functionName}(${p3 ? 'display-p3 ' : ''}${values.join(' ')}${alpha})`
+}
+
 function Channels({ model, labels }: { model: ChannelModel; labels: Labels }) {
   const store = usePickerStore()
+  const [copied, copy] = useClipboardCopy()
+  const copyLabel = `${labels.copy} (${model.name})`
   const color = convert(
     usePicker((state) => state.color),
     model.space,
@@ -98,28 +115,44 @@ function Channels({ model, labels }: { model: ChannelModel; labels: Labels }) {
   return (
     <fieldset className="m-0 min-w-0 border-0 p-0">
       <legend className="mb-1 text-label/4 font-medium text-ink-soft">{model.name}</legend>
-      <div className="grid grid-cols-3 gap-1.5">
-        {model.channels.map(({ symbol, label, digits, unit, scale = 1, min, max }, index) => (
-          <NumberField
-            key={label}
-            label={`${model.name} ${labels[label]}`}
-            value={rounded(color.coords[index]! * scale, digits)}
-            prefix={symbol}
-            unit={unit ?? ''}
-            step={10 ** -digits}
-            min={min}
-            max={max}
-            scrub={false}
-            selectOnFocus
-            onCommit={(next) => {
-              const current = convert(store.getState().color, model.space)
-              const coords: Color['coords'] = [...current.coords]
-              coords[index] = next / scale
-              store.setColor({ ...current, coords })
-              store.commit()
-            }}
-          />
-        ))}
+      <div className="grid grid-cols-[minmax(0,1fr)_24px] items-start gap-2">
+        <div className="grid grid-cols-3 gap-1">
+          {model.channels.map(({ symbol, label, digits, unit, scale = 1, min, max }, index) => (
+            <NumberField
+              key={label}
+              label={`${model.name} ${labels[label]}`}
+              value={rounded(color.coords[index]! * scale, digits)}
+              prefix={symbol}
+              unit={unit ?? ''}
+              className="fill-channel-field h-6 min-h-6 gap-0.5 px-1"
+              step={10 ** -digits}
+              min={min}
+              max={max}
+              scrub={false}
+              selectOnFocus
+              onCommit={(next) => {
+                const current = convert(store.getState().color, model.space)
+                const coords: Color['coords'] = [...current.coords]
+                coords[index] = next / scale
+                store.setColor({ ...current, coords })
+                store.commit()
+              }}
+            />
+          ))}
+        </div>
+        <Button
+          variant="bare"
+          size="icon-sm"
+          className="size-6 bg-sub"
+          aria-label={copyLabel}
+          title={copied ? labels.copied : copyLabel}
+          onClick={() => copy(copyableChannels(store.getState().color, model))}
+        >
+          {copied ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
+        </Button>
+        <span role="status" className="sr-only">
+          {copied ? labels.copied : ''}
+        </span>
       </div>
     </fieldset>
   )
@@ -181,18 +214,31 @@ function SerializedColor({ space, labels }: { space: Gamut; labels: Labels }) {
   const formatName = options.find((option) => option.value === format)?.label
 
   return (
-    <div data-fill-color-value className="order-last flex min-w-0 gap-1.5">
-      <SelectField
-        label={labels.format}
-        value={format}
-        options={options}
-        className="w-16 flex-none"
-        onChange={setFormat}
-      />
+    <div data-fill-color-value className="order-last mt-auto flex min-w-0 gap-2 pt-1.5">
+      <Select value={format} onValueChange={(next) => setFormat(next as ColorFormat)}>
+        <SelectTrigger
+          size="field"
+          className="order-last size-6 flex-none justify-center p-0"
+          aria-label={labels.format}
+          title={`${labels.format} (${formatName})`}
+        >
+          <span className="sr-only">
+            <SelectValue />
+          </span>
+        </SelectTrigger>
+        <SelectContent align="end">
+          {options.map((option) => (
+            <SelectItem key={option.value} value={option.value}>
+              {option.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
       <TextField
         key={format}
         label={format === 'hex' ? labels.hexColor : `${formatName} ${labels.format}`}
         value={formattedValue(color, format)}
+        className="h-6 min-h-6 px-1.5"
         onCommit={(text) => {
           const parsed = parseField(text, format)
           if (!parsed) return false
@@ -315,7 +361,7 @@ export function FillColorPicker({
         sideOffset={compact ? 8 : 16}
         alignOffset={compact ? 0 : -4}
         aria-label={pickerLabel}
-        className="grid w-[min(530px,calc(100vw-24px))] gap-2 p-3"
+        className="grid w-[min(530px,calc(100vw-24px))] gap-1 px-3 pt-1 pb-3"
         onOpenAutoFocus={(event) => {
           const input =
             event.currentTarget instanceof HTMLElement &&
@@ -327,7 +373,7 @@ export function FillColorPicker({
         }}
         onEscapeKeyDown={(e) => e.stopPropagation()}
       >
-        <div className="flex h-8 items-center justify-between gap-2">
+        <div className="flex h-9 items-center justify-between gap-2 sm:h-7">
           <Segmented
             aria-label={t('inspector.colorSpace')}
             className="whitespace-nowrap"
@@ -366,24 +412,25 @@ export function FillColorPicker({
             onCommit(opaque === original && source ? source : opaque, parsed.alpha)
           }}
         >
-          <div className="grid gap-3 sm:min-h-[228px] sm:grid-cols-2">
-            <div className="grid min-w-0 content-between gap-2">
+          <div className="grid gap-3 sm:min-h-[244px] sm:grid-cols-[282px_minmax(0,1fr)]">
+            <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_var(--fill-rail-width)_var(--fill-rail-width)] gap-2.5">
               <Picker.Area />
-              <Picker.Hue />
-              <div className="grid grid-cols-[minmax(0,1fr)_68px] items-center gap-2">
-                <Picker.Alpha />
+              <FillColorRails labels={labels} p3={p3} />
+            </div>
+            <div className="flex min-h-[244px] min-w-0 flex-col">
+              <div className="mb-1.5 grid grid-cols-[minmax(0,1fr)_60px] items-center gap-2">
+                <Picker.CurrentSwatch compare style={{ width: '100%', height: 56 }} />
                 <div data-part="slot">
                   <OpacityField label={labels.alpha} />
                 </div>
               </div>
-            </div>
-            <div className="flex min-w-0 flex-col justify-between gap-2">
-              <Picker.CurrentSwatch compare style={{ width: '100%', height: 32 }} />
               <div data-part="slot">
                 <SerializedColor space={space} labels={labels} />
-                {MODELS[space].map((model) => (
-                  <Channels key={model.name} model={model} labels={labels} />
-                ))}
+                <div className="grid gap-0.5">
+                  {MODELS[space].map((model) => (
+                    <Channels key={model.name} model={model} labels={labels} />
+                  ))}
+                </div>
               </div>
             </div>
           </div>

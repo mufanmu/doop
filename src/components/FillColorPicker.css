@@ -1,11 +1,49 @@
 [data-fill-color-editor][data-colorshot] {
   --cs-width: 100%;
   --cs-padding: 0;
-  --cs-area-height: 174px;
+  --cs-area-height: 244px;
   --cs-bg: transparent;
   --cs-shadow: none;
   --cs-accent: var(--personal-focus, var(--brand));
+  --fill-rail-width: 15px;
   border: 0;
+}
+
+[data-fill-rail] {
+  appearance: none;
+  writing-mode: vertical-lr;
+  direction: rtl;
+  width: var(--fill-rail-width);
+  height: var(--cs-area-height);
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px var(--cs-edge);
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+[data-fill-rail]::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--fill-rail-width);
+  height: 8px;
+  border: 1px solid rgb(0 0 0 / 0.35);
+  border-radius: 3px;
+  background: white;
+}
+
+[data-fill-rail]::-moz-range-thumb {
+  width: calc(var(--fill-rail-width) - 2px);
+  height: 6px;
+  border: 1px solid rgb(0 0 0 / 0.35);
+  border-radius: 3px;
+  background: white;
+}
+
+[data-fill-color-editor] .fill-channel-field > span:first-child {
+  gap: 2px;
+}
+
+[data-fill-color-editor] .fill-channel-field > span:first-child > span:first-child {
+  width: 8px;
 }
 
 [data-fill-color-editor] [data-property-field] {
@@ -20,6 +58,7 @@
 
 @media (width < 640px) {
   [data-fill-color-editor][data-colorshot] {
-    --cs-area-height: 124px;
+    --cs-area-height: 152px;
+    --fill-rail-width: 24px;
   }
 }
