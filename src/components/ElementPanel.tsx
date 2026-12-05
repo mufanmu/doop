@@ -1156,6 +1156,7 @@ export function FillSection({
   frame,
   selector,
   info,
+  bodyClassName,
   apply,
   selection: picked,
   applyEach,
@@ -1166,6 +1167,7 @@ export function FillSection({
   frame: Frame
   selector: string
   info: PaintInfo & { image?: ElementInfo['image'] }
+  bodyClassName?: string
   selection?: PaintInfo[]
   applyEach?: (patch: (info: PaintInfo) => StylePatch) => void
   apply: (styles: StylePatch) => void
@@ -1294,7 +1296,12 @@ export function FillSection({
     </>
   )
   return (
-    <PropertySection title={t('inspector.sectionFill')} alignRows={alignRows} action={showAddRow ? undefined : action}>
+    <PropertySection
+      title={t('inspector.sectionFill')}
+      alignRows={alignRows}
+      action={showAddRow ? undefined : action}
+      bodyClassName={bodyClassName}
+    >
       {showAddRow && (
         <div className={cn('flex h-8 items-center', !alignRows && (inlineColor ? 'mb-[9px]' : 'mb-2'))}>{action}</div>
       )}
@@ -2137,6 +2144,7 @@ function DesignTab({
           showAddLabel={compactBox}
           inlineColor={inlineColor}
           alignRows={alignRows}
+          bodyClassName={textLayoutDetails ? 'pt-3.5' : undefined}
         />
       )}
       {boxes && <OutlineControls selection={selection} apply={apply} />}
@@ -2145,7 +2153,12 @@ function DesignTab({
         <PropertySection
           title={t('inspector.sectionText')}
           action={<TextFormatting selection={selection} apply={apply} />}
-          bodyClassName={plainText && isPersonalLocal() ? 'md:grid md:gap-y-0.5 md:pt-[9px]' : undefined}
+          headerClassName={textLayoutDetails ? 'mb-1' : undefined}
+          bodyClassName={
+            plainText && isPersonalLocal()
+              ? cn('md:grid', textLayoutDetails ? 'md:gap-y-px' : 'md:gap-y-0.5 md:pt-[9px]')
+              : undefined
+          }
         >
           <PropertyRow label={t('inspector.rowFont')} fullWidth={dockedText}>
             <span className="group flex min-w-0 flex-1 items-center gap-1.5">

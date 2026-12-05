@@ -78,12 +78,14 @@ export function PropertySection({
   title,
   action,
   alignRows = false,
+  headerClassName,
   bodyClassName,
   children,
 }: {
   title: string
   action?: ReactNode
   alignRows?: boolean
+  headerClassName?: string
   bodyClassName?: string
   children?: ReactNode
 }) {
@@ -93,7 +95,13 @@ export function PropertySection({
       data-aligned-rows={alignRows || undefined}
       className="border-b border-line-soft px-3 pt-[7px] pb-2.5 last:border-b-0"
     >
-      <div className={cn('flex items-center justify-between', alignRows ? 'mb-1 min-h-8' : 'mb-[5px] min-h-5')}>
+      <div
+        className={cn(
+          'flex items-center justify-between',
+          alignRows ? 'mb-1 min-h-8' : 'mb-[5px] min-h-5',
+          headerClassName,
+        )}
+      >
         <h3 className={cn('text-[12px] font-normal text-ink-soft', alignRows && 'leading-4')}>{title}</h3>
         {action}
       </div>
