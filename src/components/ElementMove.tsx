@@ -47,6 +47,7 @@ import {
 import { currentPageCanvas } from '../lib/pages'
 import { pickedSelectors, useStore } from '../lib/store'
 import { DOOP_ATTR } from '../../shared/doopAttrs'
+import type { MarqueeLayer } from '../frame-runtime/hit'
 
 interface Preview {
   rect: DrawingRect
@@ -69,6 +70,12 @@ interface OriginCopies {
 
 type Press = ReactPointerEvent<HTMLDivElement>
 type Fallback = (press: Press, move: PointerEvent | null, released: boolean) => void
+type MarqueeFallback = (
+  press: Press,
+  layers: MarqueeLayer[],
+  move: PointerEvent | null,
+  release: PointerEvent | null,
+) => void
 
 export interface ElementMoveHit {
   selector: string
@@ -135,6 +142,7 @@ export function useElementMove(frame: Frame, layoutZoom: number) {
     onDoubleClick: (selector: string) => void,
     onLayerHit: (hit: ElementMoveHit) => void,
     selection?: MoveSelection,
+    onMarquee?: MarqueeFallback,
   ): boolean {
     const s = useStore.getState()
     /* ⌥-drag with a layer of this frame picked copies the layer, not the
@@ -952,6 +960,7 @@ export function useElementMove(frame: Frame, layoutZoom: number) {
         requestFrame(frame.id, 'doop:move-hit', {
           ...frameDesignPoint(origin, frame),
           selected: pickedHere.length > 1 ? pickedHere : selected,
+          marquee: !!onMarquee,
         })
       /* a drawn shape the layer move takes as it is moves as a layer while
          over its frame (`leaving`); one it would not take floats from the start */
@@ -966,10 +975,10 @@ export function useElementMove(frame: Frame, layoutZoom: number) {
         }
       }
       if (!hit) {
-        const response = moveHit && leaving ? { hit: moveHit } : await askMoveHit()
+        const response = leaving ? null : await askMoveHit()
         if (closed) return
         if (supersededClick()) return cancel()
-        layer = response?.hit ?? null
+        layer = leaving ? moveHit : (response?.hit ?? null)
         if (
           selection &&
           pickedHere.includes(selection.primary) &&
@@ -1003,7 +1012,8 @@ export function useElementMove(frame: Frame, layoutZoom: number) {
           return
         }
         cancel()
-        fallback(press, lastMove, !!released)
+        if (onMarquee && response?.layers) onMarquee(press, response.layers, lastMove, released)
+        else fallback(press, lastMove, !!released)
         return
       }
       const live = useStore.getState().canvas?.frames.find((f) => f.id === frame.id)

@@ -10,7 +10,8 @@ import { usePageCanvas, currentPageCanvas, usePageLoading } from '../lib/pages'
 import { sendWs } from '../lib/ws'
 import { wheelScrollUnder } from '../lib/wheelScroll'
 import { throttle } from '../lib/throttle'
-import { FrameFailed, FrameView, HiddenFrameView } from './FrameView'
+import { FrameFailed, FrameView, HiddenFrameView, type ArtboardMarquee, type MarqueePress } from './FrameView'
+import type { Rect } from '../frame-runtime/types'
 import { ErrorBoundary } from './ui/error-boundary'
 import { CanvasComments, type CanvasComposeAt } from './CanvasComments'
 import { placeComposer } from '../lib/composerPlacement'
@@ -923,14 +924,14 @@ export function Stage({
     [fit, fitSelection],
   )
 
-  function toWorld(clientX: number, clientY: number) {
+  const toWorld = useCallback((clientX: number, clientY: number) => {
     const rect = ref.current!.getBoundingClientRect()
     const vp = useStore.getState().viewport
     return {
       x: (clientX - rect.left - vp.x) / vp.zoom,
       y: (clientY - rect.top - vp.y) / vp.zoom,
     }
-  }
+  }, [])
 
   /* space bar → pan mode: the stage drags the viewport instead of drawing a
      marquee, and frames let the press fall through to it. Held-space repeats
@@ -1239,61 +1240,96 @@ export function Stage({
     endZoomGesture.current = end
   }
 
-  function startMarquee(e: React.PointerEvent) {
-    e.currentTarget.setPointerCapture(e.pointerId)
-    const origin = toWorld(e.clientX, e.clientY)
-    /* ⇧-marquee adds to what is already selected */
-    const keep = e.shiftKey ? useStore.getState().selectedIds : []
-    const unlockSelection = lockTextSelection()
-    let moved = false
+  const startMarquee = useCallback(
+    (e: MarqueePress, artboard?: ArtboardMarquee) => {
+      const stage = ref.current
+      if (!stage) return
+      if (!artboard) stage.setPointerCapture(e.pointerId)
+      const origin = toWorld(e.clientX, e.clientY)
+      const keep = e.shiftKey ? useStore.getState().selectedIds : []
+      const pageId = useStore.getState().activePageId
+      const layers = artboard?.layers.map(({ selector, rect }) => {
+        const frame = artboard.frame
+        const center = frameWorldPoint({ x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }, frame)
+        return {
+          selector,
+          bounds: rotatedBounds(
+            { ...rect, x: center.x - rect.width / 2, y: center.y - rect.height / 2 },
+            frame.rotation ?? 0,
+          ),
+        }
+      })
+      const unlockSelection = lockTextSelection()
+      let moved = false
+      let closed = false
 
-    function onMove(ev: PointerEvent) {
-      const cur = toWorld(ev.clientX, ev.clientY)
-      const zoom = useStore.getState().viewport.zoom
-      if (Math.abs(cur.x - origin.x) * zoom + Math.abs(cur.y - origin.y) * zoom > 3) moved = true
-      if (!moved) return
-      const rect = {
-        x: Math.min(origin.x, cur.x),
-        y: Math.min(origin.y, cur.y),
-        width: Math.abs(cur.x - origin.x),
-        height: Math.abs(cur.y - origin.y),
+      function onMove(ev: PointerEvent) {
+        if (closed || ev.pointerId !== e.pointerId) return
+        const s = useStore.getState()
+        if (artboard) {
+          const frame = s.canvas?.frames.find((f) => f.id === artboard.frame.id)
+          if (s.activePageId !== pageId || s.tool !== 'select' || s.panMode || frame !== artboard.frame) return end()
+        }
+        const cur = toWorld(ev.clientX, ev.clientY)
+        const zoom = s.viewport.zoom
+        if (!moved) {
+          if ((Math.abs(cur.x - origin.x) + Math.abs(cur.y - origin.y)) * zoom <= 3) return
+          moved = true
+          // A click stays on the surface so pressing ⌘ in place can reveal the artboard.
+          if (artboard && !artboard.release && ev.buttons) stage?.setPointerCapture(e.pointerId)
+        }
+        const rect = {
+          x: Math.min(origin.x, cur.x),
+          y: Math.min(origin.y, cur.y),
+          width: Math.abs(cur.x - origin.x),
+          height: Math.abs(cur.y - origin.y),
+        }
+        setMarquee(rect)
+        const intersects = (r: Rect) =>
+          r.x < rect.x + rect.width && r.x + r.width > rect.x && r.y < rect.y + rect.height && r.y + r.height > rect.y
+        if (artboard && layers) {
+          const hits = layers.filter(({ bounds }) => intersects(bounds)).map(({ selector }) => selector)
+          if (hits.length) {
+            s.select(artboard.frame.id)
+            s.pickElements(artboard.frame.id, hits)
+          } else s.select(null)
+          return
+        }
+        const frames = currentPageCanvas()?.frames ?? []
+        const hits = frames.filter((f) => !f.hidden && !f.locked && intersects(f)).map((f) => f.id)
+        s.selectMany([...keep, ...hits.filter((id) => !keep.includes(id))])
       }
-      setMarquee(rect)
-      const frames = currentPageCanvas()?.frames ?? []
-      /* a hidden frame is not on the stage to be lassoed, and a locked one is
-         not the marquee's to take */
-      const hits = frames
-        .filter(
-          (f) =>
-            !f.hidden &&
-            !f.locked &&
-            f.x < rect.x + rect.width &&
-            f.x + f.width > rect.x &&
-            f.y < rect.y + rect.height &&
-            f.y + f.height > rect.y,
-        )
-        .map((f) => f.id)
-      useStore.getState().selectMany([...keep, ...hits.filter((id) => !keep.includes(id))])
-    }
-    function onCancel(ev: PointerEvent) {
-      if (ev.pointerId === e.pointerId) end()
-    }
-    function end() {
-      window.removeEventListener('pointermove', onMove)
-      window.removeEventListener('pointerup', onUp)
-      window.removeEventListener('pointercancel', onCancel)
-      setMarquee(null)
-      unlockSelection()
-    }
-    function onUp() {
-      end()
-      /* a plain click on empty canvas clears the selection */
-      if (!moved && !e.shiftKey) select(null)
-    }
-    window.addEventListener('pointermove', onMove)
-    window.addEventListener('pointerup', onUp)
-    window.addEventListener('pointercancel', onCancel)
-  }
+      function onCancel(ev: PointerEvent) {
+        if (ev.pointerId === e.pointerId) end()
+      }
+      function end() {
+        closed = true
+        window.removeEventListener('pointermove', onMove)
+        window.removeEventListener('pointerup', onUp)
+        window.removeEventListener('pointercancel', onCancel)
+        if (stage?.hasPointerCapture(e.pointerId)) stage.releasePointerCapture(e.pointerId)
+        setMarquee(null)
+        unlockSelection()
+      }
+      function onUp(ev: PointerEvent) {
+        if (closed || ev.pointerId !== e.pointerId) return
+        if (artboard) onMove(ev)
+        if (closed) return
+        end()
+        if (!moved && !e.shiftKey) select(null)
+      }
+      if (artboard?.move) onMove(artboard.move)
+      if (artboard?.release) {
+        onUp(artboard.release)
+        return
+      }
+      if (closed) return
+      window.addEventListener('pointermove', onMove)
+      window.addEventListener('pointerup', onUp)
+      window.addEventListener('pointercancel', onCancel)
+    },
+    [select, toWorld],
+  )
 
   function onPointerMove(e: React.PointerEvent) {
     drawing.onPointerMove(e)
@@ -1367,7 +1403,12 @@ export function Stage({
             <div className="world absolute left-0 top-0 origin-top-left data-rezoom:**:transition-none!" ref={worldRef}>
               <CommentThreadLayer.Provider value={threadLayer}>
                 <FrameLabelLayer.Provider value={labelLayer}>
-                  <FrameStack frames={canvas?.frames ?? []} layoutZoom={layoutZoom} onFollowLink={followFrameLink} />
+                  <FrameStack
+                    frames={canvas?.frames ?? []}
+                    layoutZoom={layoutZoom}
+                    onFollowLink={followFrameLink}
+                    onArtboardMarquee={startMarquee}
+                  />
                 </FrameLabelLayer.Provider>
                 <GhostFrames />
                 <FlowOverlay />
@@ -1381,6 +1422,7 @@ export function Stage({
                 {drawing.preview}
                 {marquee && (
                   <div
+                    data-canvas-marquee=""
                     className="pointer-events-none absolute bg-brand/10 [box-shadow:inset_0_0_0_calc(1px/var(--zoom,1))_var(--brand)]"
                     style={{ left: marquee.x, top: marquee.y, width: marquee.width, height: marquee.height }}
                   />
@@ -1608,10 +1650,12 @@ function FrameStack({
   frames,
   layoutZoom,
   onFollowLink,
+  onArtboardMarquee,
 }: {
   frames: Frame[]
   layoutZoom: number
   onFollowLink: (source: Frame, href: string) => void
+  onArtboardMarquee: (press: MarqueePress, artboard: ArtboardMarquee) => void
 }) {
   const mounted = useMemo(() => [...frames].sort(byCreation), [frames])
   const rank = useMemo(() => new Map(frames.map((f, i) => [f.id, i + 1])), [frames])
@@ -1628,7 +1672,13 @@ function FrameStack({
             resetKey={f}
             fallback={(retry) => <FrameFailed frame={f} stack={rank.get(f.id)} retry={retry} />}
           >
-            <FrameView frame={f} stack={rank.get(f.id)} layoutZoom={layoutZoom} onFollowLink={onFollowLink} />
+            <FrameView
+              frame={f}
+              stack={rank.get(f.id)}
+              layoutZoom={layoutZoom}
+              onFollowLink={onFollowLink}
+              onArtboardMarquee={onArtboardMarquee}
+            />
           </ErrorBoundary>
         ),
       )}

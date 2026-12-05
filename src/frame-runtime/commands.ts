@@ -402,7 +402,7 @@ const handlers: { [T in CommandType]: (d: EditorMessageOf<T>, ev: MessageEvent) 
   'doop:context-hit': (d) => answer('doop:context-hit-result', d.reqId, { hit: contextHit(d.x, d.y, d.selected) }),
   'doop:drawing-hit': (d) =>
     answer('doop:drawing-hit-result', d.reqId, { hit: drawingHit(d.x, d.y, d.standalone, d.selected) }),
-  'doop:move-hit': (d) => answer('doop:move-hit-result', d.reqId, { hit: moveHit(d.x, d.y, d.selected) }),
+  'doop:move-hit': (d) => answer('doop:move-hit-result', d.reqId, moveHit(d.x, d.y, d.selected, d.marquee)),
   // where the body's absolute layers are placed from, for new drawings
   'doop:placement-origin': (d) =>
     answer('doop:placement-origin-result', d.reqId, { origin: placementOrigin(document.body) }),
