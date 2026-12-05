@@ -234,6 +234,8 @@ const POPOVER_SCALE = '[transform:scale(calc(1/var(--zoom,1)))_translateY(calc(-
 
 /* screen px between a frame's name and its top edge, at every zoom */
 const LABEL_GAP = 6
+const CANVAS_HOVER_OUTLINE =
+  'shadow-[0_0_0_calc(1px/var(--zoom,1))_var(--canvas-hover-ink),inset_0_0_0_calc(1px/var(--zoom,1))_var(--canvas-hover-ink)]'
 
 /** The world y of the lowest point a frame reaches, turned or not. */
 function badgeBottom(frame: Frame): number {
@@ -425,9 +427,8 @@ export const FrameView = memo(function FrameView({
   const menuRequest = useRef(0)
   const surfaceRef = useRef<HTMLDivElement>(null)
   const linkPress = useRef<{ pointerId: number; pointerPress: number; x: number; y: number } | null>(null)
-  /* the design point the latest hover probe was asked at, and the one its
-     answer (the `hover` drawn) is for: probes are throttled with no trailing
-     one, so the drawn hover can be for a spot the pointer has left */
+  /* The latest asked and answered points can differ from the pointer's
+     current position while a hover is throttled or awaiting a reply. */
   const hoverAsked = useRef<{ x: number; y: number } | null>(null)
   const hoverAnswered = useRef<{ x: number; y: number } | null>(null)
   const sentCursor = useRef<string | null>(null)
@@ -503,6 +504,9 @@ export const FrameView = memo(function FrameView({
   const [duping, setDuping] = useState(false)
   const dupKeyHeld = useDupModifier()
   const linkKeyHeld = useLinkModifier()
+  const personalSelectHover = isPersonalLocal() && tool === 'select'
+  const canDeepHover = personalSelectHover && !!onFollowLink && !readOnly
+  const deepHover = canDeepHover && linkKeyHeld
   const [editing, setEditing] = useState(false)
   /* after exiting edit mode, hold renders until the final serialized HTML
      lands in the store — otherwise a stale post would morph the edit away */
@@ -1543,41 +1547,82 @@ export const FrameView = memo(function FrameView({
   const probePoint = useRef({ x: 0, y: 0 })
   const activeSelRef = useRef<string | null>(null)
 
-  /* ---- hover inspection (paper.design-style element outlines) ---- */
-  const [hover, setHover] = useState<HoverHit | null>(null)
+  /* Hover inspection follows a normal or a modifier-click hit. */
+  const [hoverResult, setHover] = useState<HoverHit | 'artboard' | null>(null)
+  const hover = hoverResult === 'artboard' ? null : hoverResult
   const hoverReq = useRef(0)
   const hoverKey = useRef<string | null>(null)
-
+  const hoverBlocked =
+    editing ||
+    !!pathEdit ||
+    !!cropEdit ||
+    dragging ||
+    elementMove.moving ||
+    resizing ||
+    !!frame.locked ||
+    !frame.html ||
+    !runtimeReady ||
+    tool === 'hand' ||
+    tool === 'zoom' ||
+    (personalSelectHover && panMode)
   const hoverLast = useRef(0)
+  const hoverTimer = useRef<number | null>(null)
   /* where the pointer last was over this frame, in design px, while it is
      still over it: the document under it can change without it moving */
   const hoverAt = useRef<{ x: number; y: number } | null>(null)
+
+  function insideArtboard(x: number, y: number) {
+    return x >= 0 && y >= 0 && x < frame.width && y < frame.height && !isCanvasElement(frame.html)
+  }
+
+  function cancelPendingHover() {
+    if (hoverTimer.current === null) return
+    window.clearTimeout(hoverTimer.current)
+    hoverTimer.current = null
+  }
+
   function sendHover(x: number, y: number, force = false) {
     hoverAt.current = { x, y }
     /* pointermove fires every frame — one probe per ~40ms is plenty */
     // oxlint-disable-next-line react/purity -- sendHover runs from pointer handlers and effects, never during render
     const now = Date.now()
-    if (!force && now - hoverLast.current < 40) return
+    const wait = 40 - (now - hoverLast.current)
+    if (!force && wait > 0) {
+      /* A quick move can stop on a new layer or on blank space. Read the
+         final point even when no further pointer event arrives. */
+      if (personalSelectHover && hoverTimer.current === null) {
+        hoverTimer.current = window.setTimeout(() => {
+          hoverTimer.current = null
+          const at = hoverAt.current
+          if (at) sendHover(at.x, at.y, true)
+        }, wait)
+      }
+      return
+    }
+    cancelPendingHover()
     hoverLast.current = now
     const request = ++hoverReq.current
     hoverAsked.current = { x, y }
     const win = iframeRef.current?.contentWindow
     if (!win) return
-    void askFrameWindow(win, 'doop:hover', { x, y, selected: pickedHere() }).then((reply) => {
+    const deep = canDeepHover && linkChord.held()
+    void askFrameWindow(win, 'doop:hover', { x, y, selected: pickedHere(), deep }).then((reply) => {
       /* a newer hover, or a clear, has asked since */
       if (!reply || request !== hoverReq.current) return
       const hit = reply.hit
       hoverAnswered.current = hoverAsked.current
       /* only re-render when the outlined element actually changes */
-      const key = hit ? JSON.stringify([hit.selector, hit.rect, hit.href, hit.linkRect]) : null
+      const artboard = deep && !hit && insideArtboard(x, y) ? 'artboard' : null
+      const key = hit ? JSON.stringify([hit.selector, hit.rect, hit.href, hit.linkRect]) : artboard
       if (key !== hoverKey.current) {
         hoverKey.current = key
-        setHover(hit)
+        setHover(hit ?? artboard)
       }
     })
   }
 
   function clearHover() {
+    cancelPendingHover()
     hoverReq.current += 1 // drop any in-flight result
     hoverKey.current = null
     setHover(null)
@@ -1588,10 +1633,10 @@ export const FrameView = memo(function FrameView({
     clearHover()
   }
 
-  /* the document changed under a still pointer (⌫ took the hovered layer,
-     a save landed): the outline drawn for the old document is stale, so ask
-     again at the same point once the runtime shows the new one — the
-     element now under the pointer is outlined, or nothing is */
+  useEffect(() => cancelPendingHover, [])
+
+  /* A new document or modifier state needs a fresh hit even if the pointer
+     has stayed in the same place. */
   useEffect(() => {
     if (!runtimeDocument) return
     const at = hoverAt.current
@@ -1599,22 +1644,12 @@ export const FrameView = memo(function FrameView({
     /* the old outline's key must match no answer, not even "nothing here",
        so the reply always redraws */
     hoverKey.current = 'stale'
-    if (
-      editing ||
-      pathEdit ||
-      cropEdit ||
-      dragging ||
-      elementMove.moving ||
-      resizing ||
-      frame.locked ||
-      tool === 'hand' ||
-      tool === 'zoom'
-    ) {
+    if (hoverBlocked) {
       clearHover()
       return
     }
     sendHover(at.x, at.y, true)
-  }, [runtimeDocument]) // oxlint-disable-line react-hooks/exhaustive-deps
+  }, [runtimeDocument, deepHover, hoverBlocked]) // oxlint-disable-line react-hooks/exhaustive-deps
 
   /* a Layers row under the pointer outlines its element here, the same as a
      hover over the frame: ask the runtime where the element is, and draw the
@@ -1990,6 +2025,8 @@ export const FrameView = memo(function FrameView({
      cut away instead of what shows */
   const hoverRect =
     hover && hover.selector === shellSel ? { x: 0, y: 0, width: frame.width, height: frame.height } : hover?.rect
+  const artboardHovered =
+    personalSelectHover && !hoverBlocked && (nameHovered || (deepHover && hoverResult === 'artboard'))
   const [pickLocations, setPickLocations] = useState<
     Record<string, Pick<FrameRequests['doop:locate']['reply'], 'rect' | 'flowParent'>>
   >({})
@@ -2648,7 +2685,12 @@ export const FrameView = memo(function FrameView({
                   </span>
                 </Tooltip>
               )}
-              <span className="min-w-0 overflow-hidden text-ellipsis">{frame.name}</span>
+              <span
+                className="min-w-0 overflow-hidden text-ellipsis"
+                style={artboardHovered ? { color: 'var(--canvas-hover-title)' } : undefined}
+              >
+                {frame.name}
+              </span>
               <FrameApprovalBadge frame={frame} />
               <span className="flex shrink-0 gap-1 @max-[180px]/title:order-first">
                 {stream && (
@@ -2711,11 +2753,9 @@ export const FrameView = memo(function FrameView({
                  tool's bubble come from the Stage, which overrides every
                  cursor under it. */
               elementMove.moving ? 'cursor-move' : 'cursor-default',
-              /* no edge at rest, as in Figma: the artwork meets the canvas
-                 directly. A hovered frame wears a soft one-screen-pixel brand ring
-                 (the selected one has its own); a dragged one wears nothing more
-                 than its selection ring, as in Figma */
-              !isCanvasElement(frame.html) &&
+              /* The personal canvas marks the title and explicit deep hits. */
+              !personalSelectHover &&
+                !isCanvasElement(frame.html) &&
                 !dragging &&
                 !selected &&
                 'hover:shadow-[0_0_0_calc(1px/var(--zoom,1))_color-mix(in_srgb,var(--brand)_55%,transparent)]',
@@ -2804,6 +2844,7 @@ export const FrameView = memo(function FrameView({
                 at.x < frame.width &&
                 at.y < frame.height &&
                 document.elementsFromPoint(e.clientX, e.clientY).some(isOverflowTarget)
+              const blankArtboard = personalSelectHover && insideArtboard(at.x, at.y)
               void requestFrame(frame.id, 'doop:link-hit', { ...at, pick }).then((reply) => {
                 if (linkPress.current !== press || press.pointerPress !== gesture.pointerPress) return
                 linkPress.current = null
@@ -2818,7 +2859,7 @@ export const FrameView = memo(function FrameView({
                 if (
                   !pick ||
                   !reply ||
-                  (!selector && !coversOverflow) ||
+                  (!selector && !coversOverflow && !blankArtboard) ||
                   now.canvas?.id !== frame.canvasId ||
                   now.activePageId !== before.activePageId ||
                   now.selectedIds !== before.selectedIds ||
@@ -2834,7 +2875,6 @@ export const FrameView = memo(function FrameView({
                 select(frame.id)
                 closeElementPopovers()
                 clearHover()
-                // A blank artboard above an overflowing layer still owns the click.
                 now.pickElement(selector ? { frameId: frame.id, selector } : null, true)
                 setProbe(hit && selector ? { ...hit, point: at } : null)
               })
@@ -2849,22 +2889,7 @@ export const FrameView = memo(function FrameView({
                  at the pointer's spot, which the gesture has moved */
               const at = designPoint(e, e.currentTarget, frame.rotation)
               hoverAt.current = at
-              /* the Hand only pans, the Zoom only zooms, and a locked frame has nothing to pick: no
-                 element outlines in either case */
-              if (
-                editing ||
-                pathEdit ||
-                cropEdit ||
-                dragging ||
-                elementMove.moving ||
-                resizing ||
-                frame.locked ||
-                !frame.html ||
-                !runtimeReady ||
-                tool === 'hand' ||
-                tool === 'zoom'
-              )
-                return
+              if (hoverBlocked) return
               sendHover(at.x, at.y)
             }}
             onPointerLeave={() => {
@@ -2991,6 +3016,13 @@ export const FrameView = memo(function FrameView({
                   className="pointer-events-none absolute inset-0 z-[4] bg-[rgba(60,130,246,0.06)] shadow-[inset_0_0_0_calc(1px/var(--zoom,1))_#3c82f6]"
                 />
               )}
+              {artboardHovered && (!selected || (wantedSel && !shellPicked)) && (
+                <div
+                  data-artboard-hover=""
+                  aria-hidden="true"
+                  className={cn('pointer-events-none absolute inset-0 z-[4]', CANVAS_HOVER_OUTLINE)}
+                />
+              )}
               {flowParentShown && <FlowParentOutline rect={flowParent.rect} />}
               {/* above the selection outline (z-[3]), or that outline covers the
               hovered element's tag */}
@@ -3017,32 +3049,37 @@ export const FrameView = memo(function FrameView({
                 !cropEdit &&
                 !dragging &&
                 !elementMove.moving &&
-                !resizing && (
+                !resizing &&
+                !(personalSelectHover && panMode) && (
                   <>
-                    {/* the wash stays inside the frame: a root element taller or
-                    wider than its frame (a page whose content runs past the
-                    artboard) would otherwise tint the canvas around it, which
-                    reads as the whole canvas being selected. The hairline and
-                    tag below stay unclipped like the selection outline */}
-                    <div
-                      data-flow-parent-hover={flowParentHover}
-                      className="pointer-events-none absolute inset-0 z-[4] overflow-hidden"
-                    >
+                    {/* Keep the shared canvas's existing tint clipped to the frame. */}
+                    {!personalSelectHover && (
                       <div
-                        data-hover-wash=""
-                        className="absolute bg-[rgba(60,130,246,0.06)]"
-                        style={{
-                          left: hoverRect.x,
-                          top: hoverRect.y,
-                          width: hoverRect.width,
-                          height: hoverRect.height,
-                        }}
-                      />
-                    </div>
+                        data-flow-parent-hover={flowParentHover}
+                        className="pointer-events-none absolute inset-0 z-[4] overflow-hidden"
+                      >
+                        <div
+                          data-hover-wash=""
+                          className="absolute bg-[rgba(60,130,246,0.06)]"
+                          style={{
+                            left: hoverRect.x,
+                            top: hoverRect.y,
+                            width: hoverRect.width,
+                            height: hoverRect.height,
+                          }}
+                        />
+                      </div>
+                    )}
                     <div
                       data-hover-outline=""
+                      data-selection-hover={personalSelectHover ? '' : undefined}
                       data-flow-parent-hover={flowParentHover}
-                      className="pointer-events-none absolute z-[4] shadow-[inset_0_0_0_calc(1px/var(--zoom,1))_#3c82f6]"
+                      className={cn(
+                        'pointer-events-none absolute z-[4]',
+                        personalSelectHover
+                          ? CANVAS_HOVER_OUTLINE
+                          : 'shadow-[inset_0_0_0_calc(1px/var(--zoom,1))_#3c82f6]',
+                      )}
                       style={{
                         left: hoverRect.x,
                         top: hoverRect.y,
@@ -3050,18 +3087,19 @@ export const FrameView = memo(function FrameView({
                         height: hoverRect.height,
                       }}
                     >
-                      <span
-                        className={cn(
-                          'absolute top-0 left-0 whitespace-nowrap px-1.5 py-[3px] text-micro/none font-semibold text-white [font-family:ui-monospace,monospace]',
-                          hoverRect.y < 18
-                            ? 'origin-top-left rounded-br-tag [transform:translateY(0)_scale(min(calc(1/var(--zoom,1)),2.4))]'
-                            : 'origin-bottom-left rounded-tag rounded-bl-none [transform:translateY(-100%)_scale(min(calc(1/var(--zoom,1)),2.4))]',
-                        )}
-                        /* the element selection's blue, which no token carries */
-                        style={{ backgroundColor: '#3c82f6' }}
-                      >
-                        {hover.tag}
-                      </span>
+                      {!personalSelectHover && (
+                        <span
+                          className={cn(
+                            'absolute top-0 left-0 whitespace-nowrap px-1.5 py-[3px] text-micro/none font-semibold text-white [font-family:ui-monospace,monospace]',
+                            hoverRect.y < 18
+                              ? 'origin-top-left rounded-br-tag [transform:translateY(0)_scale(min(calc(1/var(--zoom,1)),2.4))]'
+                              : 'origin-bottom-left rounded-tag rounded-bl-none [transform:translateY(-100%)_scale(min(calc(1/var(--zoom,1)),2.4))]',
+                          )}
+                          style={{ backgroundColor: '#3c82f6' }}
+                        >
+                          {hover.tag}
+                        </span>
+                      )}
                     </div>
                   </>
                 )}
