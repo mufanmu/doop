@@ -108,6 +108,20 @@ function elementPaints(el: Element & ElementCSSInlineStyle, style: CSSStyleDecla
   return paints
 }
 
+/** Read paints for the shader palette without the inspector's editing restrictions. */
+export function objectPaintColors(el: Element & ElementCSSInlineStyle, style: CSSStyleDeclaration, opacity: number) {
+  const colors: string[] = []
+  for (const paint of elementPaints(el, style, {})) {
+    const parsed = parseColor(paint.value)
+    if (!parsed) continue
+    const alpha = parsed.color.alpha * (paint.opacity ?? 1) * opacity
+    if (alpha <= 0) continue
+    const format = parsed.format === 'display-p3' ? 'display-p3' : alpha < 1 ? 'rgb' : 'hex'
+    colors.push(formatColor({ ...parsed.color, alpha }, format))
+  }
+  return colors
+}
+
 /** Resolve the current scope on every edit so later document changes never
  * cause a row to write to an element that no longer has that paint. */
 export function selectionColors(

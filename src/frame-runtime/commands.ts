@@ -42,6 +42,7 @@ import { imageCropTarget, replaceImage, setCropEditing } from './images'
 import { fitContentSize, inspect, rootFill } from './inspect'
 import { observeArtboardShadows } from './artboardShadows'
 import { selectionColors } from './selectionColors'
+import { objectPalette } from './objectPalette'
 import { flexSpacing } from './flexSpacing'
 import { render, shaderPreview } from './morph'
 import { editGeometry } from './move'
@@ -269,6 +270,8 @@ const handlers: { [T in CommandType]: (d: EditorMessageOf<T>, ev: MessageEvent) 
     answer('doop:selection-colors-result', d.reqId, {
       colors: selectionColors(d.selectors, d.multiple, d.edit, d.batch),
     }),
+  'doop:object-palette': (d) =>
+    answer('doop:object-palette-result', d.reqId, objectPalette(d.x, d.y, d.limit, d.selected)),
   'doop:root-fill': (d) => answer('doop:root-fill-result', d.reqId, { fill: rootFill() }),
   'doop:fit-content': (d) => answer('doop:fit-content-result', d.reqId, { size: fitContentSize(d.axis) }),
   'doop:outlines': (d) => setOutlines(d.on === true),

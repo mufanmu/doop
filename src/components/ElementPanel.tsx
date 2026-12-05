@@ -2017,7 +2017,7 @@ function DesignTab({
           />
         </PropertySection>
       )}
-      {shader && <ShaderProperties frame={frame} selector={selector} effect={shader} />}
+      {shader && <ShaderProperties key={`${frame.id}:${selector}`} frame={frame} selector={selector} effect={shader} />}
       {paintMatches && (
         <FillSection frame={frame} selector={selector} info={info} selection={picked} apply={apply} applyEach={apply} />
       )}
