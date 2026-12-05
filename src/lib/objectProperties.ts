@@ -104,7 +104,7 @@ export function splitCssWords(value: string) {
   return splitTopLevel(value, ' ').filter(Boolean)
 }
 
-/** The frame preview clips the iframe and its paper to its authored corners. */
+/** Radius and the root element that owns it in the authored frame. */
 export function artboardCorners(html: string) {
   if (
     !/<(?:html|body)\b[^>]*\bstyle\s*=[^>]*\bborder-(?:radius|(?:top|bottom)-(?:left|right)-radius)\s*:/i.test(html)
@@ -117,9 +117,12 @@ export function artboardCorners(html: string) {
   )
   if (!root) return undefined
   return {
-    borderTopLeftRadius: root.style.borderTopLeftRadius,
-    borderTopRightRadius: root.style.borderTopRightRadius,
-    borderBottomRightRadius: root.style.borderBottomRightRadius,
-    borderBottomLeftRadius: root.style.borderBottomLeftRadius,
-  }
+    root: root === document.body ? 'body' : 'html',
+    corners: {
+      borderTopLeftRadius: root.style.borderTopLeftRadius,
+      borderTopRightRadius: root.style.borderTopRightRadius,
+      borderBottomRightRadius: root.style.borderBottomRightRadius,
+      borderBottomLeftRadius: root.style.borderBottomLeftRadius,
+    },
+  } as const
 }

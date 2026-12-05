@@ -15,7 +15,7 @@
    Types only: nothing here is in the runtime's bundle. */
 
 import type { Interaction, SideButtonStep } from '../../shared/prototype'
-import type { ArtboardShadow } from '../../shared/artboardShadows'
+import type { ArtboardPaint } from '../../shared/artboardShadows'
 import type {
   ElementInfo,
   ElementMeasure,
@@ -198,7 +198,7 @@ interface FrameEvents {
   'doop:context-menu': { x: number; y: number }
   /** the margin the document wants drawn outside its box */
   'doop:bleed-want': { px: number }
-  'doop:artboard-shadows': { shadows: ArtboardShadow[] }
+  'doop:artboard-shadows': ArtboardPaint
   /** a prototype trigger fired; `press` reverts on release */
   'doop:proto-action': { interaction: Interaction; press: boolean; rect: Rect }
   'doop:proto-release': NoFields

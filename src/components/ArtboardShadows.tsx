@@ -19,27 +19,36 @@ export function ArtboardShadows({ shadows, stack }: { shadows: ArtboardShadow[];
         zIndex: stack,
       }}
     >
-      {shadows.map(({ box, clip, opacity, radius, shadow, scaleX, scaleY, rotation }, index) => (
-        <div
-          key={index}
-          className="absolute overflow-hidden"
-          style={{ left: clip.x + SHADOW_MARGIN, top: clip.y + SHADOW_MARGIN, width: clip.width, height: clip.height }}
-        >
+      {shadows.map((paint, index) => {
+        const { box, clip, opacity } = paint
+        const placement = { left: box.x - clip.x, top: box.y - clip.y, width: box.width, height: box.height, opacity }
+        return (
           <div
-            className="absolute"
+            key={index}
+            className="absolute overflow-hidden"
             style={{
-              left: box.x - clip.x,
-              top: box.y - clip.y,
-              width: box.width,
-              height: box.height,
-              boxShadow: shadow,
-              borderRadius: radius,
-              opacity,
-              transform: `rotate(${rotation}deg) scale(${scaleX}, ${scaleY})`,
+              left: clip.x + SHADOW_MARGIN,
+              top: clip.y + SHADOW_MARGIN,
+              width: clip.width,
+              height: clip.height,
             }}
-          />
-        </div>
-      ))}
+          >
+            {paint.kind === 'box' ? (
+              <div
+                className="absolute"
+                style={{
+                  ...placement,
+                  boxShadow: paint.shadow,
+                  borderRadius: paint.radius,
+                  transform: `rotate(${paint.rotation}deg) scale(${paint.scaleX}, ${paint.scaleY})`,
+                }}
+              />
+            ) : typeof paint.image === 'string' && paint.image.startsWith('data:image/png;base64,') ? (
+              <img alt="" draggable={false} className="absolute block max-w-none" style={placement} src={paint.image} />
+            ) : null}
+          </div>
+        )
+      })}
     </div>
   )
 }

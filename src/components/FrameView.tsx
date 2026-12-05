@@ -85,7 +85,7 @@ import { selectionBox } from '../lib/elementRotate'
 import { FrameResizeHandles } from './FrameResizeHandles'
 import { keepAnchorTurned, keepRatioAfterSnap, resizeFrameRect } from '../lib/frameResize'
 import { fixedOnResize, useArtboardFit } from '../lib/artboardFit'
-import type { ArtboardShadow } from '../../shared/artboardShadows'
+import type { ArtboardPaint } from '../../shared/artboardShadows'
 import { ArtboardShadows } from './ArtboardShadows'
 import {
   pointerAngle,
@@ -1210,7 +1210,10 @@ export const FrameView = memo(function FrameView({
   /* the margin the iframe reaches past a standalone shape's box, so a stroke
      spills past it as in Figma (the runtime asks, see `bleed` there) */
   const [bleed, setBleed] = useState(0)
-  const [shadows, setShadows] = useState<ArtboardShadow[]>([])
+  const [artboardPaint, setArtboardPaint] = useState<ArtboardPaint>({
+    shadows: [],
+    clipsCorners: { html: true, body: true },
+  })
   /* Private to the bootstrap runtime, established before the first design renders. */
   const runtimePort = useRef<MessagePort | null>(null)
   /* saves a document the runtime serialized after an edit (set below) */
@@ -1332,7 +1335,9 @@ export const FrameView = memo(function FrameView({
         const px = Number(message.px)
         setBleed(Number.isFinite(px) ? Math.min(1024, Math.max(0, px)) : 0)
       }
-      if (message.type === 'doop:artboard-shadows' && Array.isArray(message.shadows)) setShadows(message.shadows)
+      if (message.type === 'doop:artboard-shadows' && Array.isArray(message.shadows) && message.clipsCorners) {
+        setArtboardPaint({ shadows: message.shadows, clipsCorners: message.clipsCorners })
+      }
     })
     return () => {
       unsubscribe()
@@ -1836,6 +1841,7 @@ export const FrameView = memo(function FrameView({
     () => (isCanvasElement(frame.html) ? undefined : artboardCorners(frame.html)),
     [frame.html],
   )
+  const clipSurfaceCorners = surfaceCorners && (imageShown || artboardPaint.clipsCorners[surfaceCorners.root])
   const shellPicked = !!wantedSel && wantedSel === shellSel
   /* the shape's own layer lock holds the shell's grips too: a resize of the
      shell is a resize of the locked shape */
@@ -2551,7 +2557,7 @@ export const FrameView = memo(function FrameView({
               dropTarget.world,
             )}
           {!imageShown && !isCanvasElement(frame.html) && (
-            <ArtboardShadows shadows={shadows} stack={lifted ? stack : undefined} />
+            <ArtboardShadows shadows={artboardPaint.shadows} stack={lifted ? stack : undefined} />
           )}
           <div
             data-frame-surface=""
@@ -2560,11 +2566,6 @@ export const FrameView = memo(function FrameView({
               /* a standalone shape's stroke spills past its box */
               'absolute inset-0',
               (!isCanvasElement(frame.html) || imageShown) && 'overflow-hidden',
-              /* the white a design without a background sits on, one screen
-                 pixel in from the edge: painted to the edge, it showed past the
-                 scaled iframe's antialiased edge as a light seam */
-              !isCanvasElement(frame.html) &&
-                "before:absolute before:inset-[calc(1px/var(--zoom,1))] before:bg-white before:content-['']",
               /* Select keeps the arrow, like Figma: the frame is a thing to
                  point at, not a handle. The Hand tool's grab and the Comment
                  tool's bubble come from the Stage, which overrides every
@@ -2590,7 +2591,7 @@ export const FrameView = memo(function FrameView({
               outlineWidth: 'calc(2px / var(--zoom, 1))',
               outlineOffset: 'calc(-1px / var(--zoom, 1))',
               cursor: surfaceCursor,
-              ...surfaceCorners,
+              ...(clipSurfaceCorners ? surfaceCorners.corners : null),
               /* only while selected, when the wrapper gives up its place: inside
                  an unselected frame's own stacking context a z-index here would
                  cover the frame's pins and hover outlines */
@@ -2722,6 +2723,15 @@ export const FrameView = memo(function FrameView({
               leaveHover()
             }}
           >
+            {/* Keep the paper's round corners even when content can cross them.
+                Inset the paper so it cannot show past the scaled iframe's edge. */}
+            {!isCanvasElement(frame.html) && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-[calc(1px/var(--zoom,1))] bg-white"
+                style={surfaceCorners?.corners}
+              />
+            )}
             {imageShown && (
               /* a resized image drawn here while its own document waits: the same
                  picture in the same box, laid out by the surface at once */
