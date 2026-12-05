@@ -4,9 +4,26 @@ import { pointerAngle, rotatedBy } from '../../shared/frameRotation'
 import { useStore } from '../lib/store'
 import { gesture } from '../lib/gesture'
 import { visibleGuides } from '../lib/guides'
-import { guideDelta } from '../lib/snap'
+import { guideDelta, type SnapGuide } from '../lib/snap'
 import { flexSizeAxis } from '../lib/flexLayout'
-import { editElementGeometry, styleElement, styleGesture, type ElementInfo, type StylePatch } from '../lib/frameBridge'
+import {
+  editElementGeometry,
+  requestFrame,
+  styleElement,
+  styleGesture,
+  type ElementInfo,
+  type PickedLayerEdit,
+  type StylePatch,
+} from '../lib/frameBridge'
+import { isPersonalLocal } from '../lib/personalLocal'
+import { replayWithKeys, swallowAltKeyupOnce } from '../lib/keys'
+import {
+  canTransformSelection,
+  layerSelectionGroups,
+  resizeSelectedLayers,
+  snapLayerSelectionResize,
+  type LayerSelectionGroup,
+} from '../lib/selectionTransforms'
 import {
   RESIZE_CORNERS,
   RESIZE_EDGES,
@@ -55,6 +72,8 @@ const CORNER_CLASS =
 /* a press that travels less than this is a click, not a resize */
 const MOVE_THRESHOLD_PX = 2
 
+type ResizeDraft = { edit: PickedLayerEdit; guides?: SnapGuide[] }
+
 /** A grip's accessible name: which way it resizes. Shared with the frame's
  *  grips (FrameResizeHandles). */
 export function handleLabelKey(handle: ResizeHandle): PlainMessageKey {
@@ -99,6 +118,7 @@ export function ElementResizeHandles({
      element gone) must not leave window listeners behind, nor an unsaved
      size in the live document */
   const stop = useRef<(() => void) | null>(null)
+  const settlingResize = useRef(false)
   useEffect(() => () => stop.current?.(), [])
   const furniture = useRef<HTMLDivElement>(null)
   const { rect, rotation, box } = geometry
@@ -110,6 +130,7 @@ export function ElementResizeHandles({
     /* the frame under the grip would otherwise start moving */
     e.stopPropagation()
     e.preventDefault()
+    if (settlingResize.current) return
     onResizing(true)
     /* the drag's baseline: finger position and element size the deltas are
        measured from. Re-anchored while a pinch owns the finger, so the drag
@@ -125,15 +146,29 @@ export function ElementResizeHandles({
     let base: Size | null = null
     /* the size the live document shows after the last applied move */
     let current: Size | null = null
+    let currentInfo: ElementInfo | null = null
     let original: StylePatch | null = null
     let flexAxis: 'width' | 'height' | null = null
     /* a scaled element renders larger than its layout box: the pointer's
        travel is divided by that scale so the box follows the pointer */
     let scale = { x: 1, y: 1 }
+    let centeredGroup: LayerSelectionGroup | undefined
+    let centeredUsed = false
+    let snapRects: ElementRect[] = []
+    const targets = [{ selector }]
+    const centerSupported = isPersonalLocal() && !screenTurn
+    async function readSnapTargets() {
+      const result = await requestFrame(frame.id, 'doop:design-selection', {
+        targets,
+        phase: 'read',
+        snapAnchor: selector,
+      })
+      snapRects = result?.snapRects ?? []
+    }
     /* the runtime opens a style gesture: every style it gets until the
        gesture ends is a preview, committed as one discrete save on release
        or cancelled back to the element's own CSS */
-    const ready = styleGesture(frame.id, selector, 'begin').then((info) => {
+    const ready = styleGesture(frame.id, selector, 'begin').then(async (info) => {
       if (!info) return false
       base = { width: info.width ?? info.rect.width, height: info.height ?? info.rect.height }
       original = Object.fromEntries(
@@ -141,51 +176,99 @@ export function ElementResizeHandles({
       )
       flexAxis = flexSizeAxis(info)
       scale = info.scale
+      const picked = [{ selector, info }]
+      if (centerSupported && canTransformSelection(picked)) {
+        centeredGroup = layerSelectionGroups(picked)[0]
+        await readSnapTargets()
+      }
       return true
     })
     /* where the pointer is now: a flick that outruns the gesture's opening
        is applied the moment the base size lands */
-    let last: { x: number; y: number; shift: boolean; alt: boolean } | null = null
-    let latest: StylePatch | null = null
-    let inFlight = false
+    let last: PointerEvent | null = null
+    let latest: PointerEvent | null = null
+    let applied: PointerEvent | null = null
+    let inFlight: Promise<void> | null = null
     let moved = false
     let done = false
     /* Shift was held at some point: letting go must also put the axis the
        ratio moved back where it was */
     let ratioUsed = false
 
-    function send(patch: StylePatch) {
-      inFlight = true
-      styleElement(frame.id, selector, patch)
-        .then((info: ElementInfo | null) => {
-          inFlight = false
-          if (info) {
-            current = { width: info.width ?? info.rect.width, height: info.height ?? info.rect.height }
-            onGeometry(geometryOf(info))
-          }
-          /* the move that arrived while this one was out */
-          if (!done) flush()
-        })
-        .catch(console.error)
+    async function apply(pos: PointerEvent, show: boolean) {
+      if (
+        applied?.clientX === pos.clientX &&
+        applied.clientY === pos.clientY &&
+        applied.altKey === pos.altKey &&
+        applied.shiftKey === pos.shiftKey
+      )
+        return
+      const draft = patchFor(pos)
+      if (!draft) return
+      const { styles, geometry } = draft.edit
+      let info = styles && (await styleElement(frame.id, selector, styles))
+      if (info && geometry) info = await editElementGeometry(frame.id, selector, geometry)
+      applied = pos
+      if (!show) return
+      if (centeredGroup) await readSnapTargets()
+      if (info && !done) {
+        current = { width: info.width ?? info.rect.width, height: info.height ?? info.rect.height }
+        currentInfo = info
+        onGeometry(geometryOf(info))
+        if (draft.guides) useStore.getState().setSnapGuides(draft.guides)
+      }
     }
     function flush() {
       if (!latest || inFlight) return
-      const patch = latest
+      const position = latest
       latest = null
-      send(patch)
+      inFlight = apply(position, true)
+        .catch(console.error)
+        .finally(() => {
+          inFlight = null
+          if (!done) flush()
+        })
     }
     /** the styles the pointer's current place asks for; null before the
      *  gesture has travelled far enough to count as a drag */
-    function patchFor(pos: { x: number; y: number; shift: boolean; alt: boolean }): StylePatch | null {
+    function patchFor(pos: PointerEvent): ResizeDraft | null {
       if (!base || !moved) return null
       const zoom = useStore.getState().viewport.zoom
       /* the pointer's travel along the element's own axes; a turned element
          has no edge lying along a ruler guide, so it does not snap */
-      const travel = derotateDelta({ dx: (pos.x - origin.x) / zoom, dy: (pos.y - origin.y) / zoom }, screenTurn)
-      const world = screenTurn ? travel : snapToGuides(travel, zoom, pos.alt)
-      const delta = { dx: world.dx / scale.x, dy: world.dy / scale.y }
-      const keepRatio = pos.shift
+      const travel = derotateDelta(
+        { dx: (pos.clientX - origin.x) / zoom, dy: (pos.clientY - origin.y) / zoom },
+        screenTurn,
+      )
+      const keepRatio = pos.shiftKey
       if (keepRatio) ratioUsed = true
+      if (centeredGroup && pos.altKey) {
+        centeredUsed = true
+        const world = (r: ElementRect) => ({ ...r, x: frame.x + r.x, y: frame.y + r.y })
+        const snapped = keepRatio
+          ? { delta: travel, guides: [] }
+          : snapLayerSelectionResize(
+              world(centeredGroup.bounds),
+              handle,
+              travel,
+              snapRects.map(world),
+              zoom,
+              visibleGuides(),
+              true,
+            )
+        const [edit] = resizeSelectedLayers(
+          [centeredGroup],
+          centeredGroup.bounds,
+          handle,
+          snapped.delta,
+          keepRatio,
+          ratioUsed,
+          true,
+        )
+        return { edit: edit!, guides: snapped.guides }
+      }
+      const world = screenTurn ? travel : snapToGuides(travel, zoom, pos.altKey)
+      const delta = { dx: world.dx / scale.x, dy: world.dy / scale.y }
       const patch = resizePatch(handle, resizedSize(handle, base, delta, { keepRatio }), { keepRatio, flexAxis })
       if (ratioUsed && !keepRatio && original) {
         if (!movesWidth(handle)) patch.width = original.width ?? null
@@ -194,7 +277,13 @@ export function ElementResizeHandles({
           for (const key of ['flex-grow', 'flex-shrink', 'flex-basis']) patch[key] = original[key] ?? null
         }
       }
-      return patch
+      const seed = centeredGroup?.layers[0]?.info
+      if (centeredUsed && seed?.position === 'absolute') {
+        // Restore the authored offsets when the modifier is lifted, including
+        // positioning supplied by a stylesheet or pinned to the far edge.
+        for (const name of ['left', 'top', 'translate']) patch[name] = seed.inline[name] ?? null
+      }
+      return { edit: { selector, styles: patch }, guides: centeredUsed ? [] : undefined }
     }
     /** The pointer's travel (world px) adjusted so a growing edge lands on
      *  a ruler guide it comes close to; ⌥ resizes freely. A pull on a west
@@ -213,16 +302,15 @@ export function ElementResizeHandles({
     }
     function preview() {
       if (done || !last) return
-      const patch = patchFor(last)
-      if (!patch) return
-      latest = patch
+      if (!base || !moved) return
+      latest = last
       flush()
     }
     void ready.then(preview)
 
     /* Pointer travel counts even while the runtime is still opening the gesture. */
     function trackPointer(ev: PointerEvent) {
-      last = { x: ev.clientX, y: ev.clientY, shift: ev.shiftKey, alt: ev.altKey }
+      last = ev
       if (Math.abs(ev.clientX - origin.x) + Math.abs(ev.clientY - origin.y) >= MOVE_THRESHOLD_PX) moved = true
     }
     function onMove(ev: PointerEvent) {
@@ -235,8 +323,13 @@ export function ElementResizeHandles({
             bottom: edges.bottom + (current.height - base.height) * scale.y,
           }
           base = current
+          if (centeredGroup && currentInfo) {
+            centeredGroup = layerSelectionGroups([{ selector, info: currentInfo }])[0]
+            centeredUsed = false
+          }
         }
         last = null
+        applied = null
         return
       }
       trackPointer(ev)
@@ -244,28 +337,37 @@ export function ElementResizeHandles({
     }
     function finish() {
       done = true
+      settlingResize.current = true
       stop.current = null
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onUp)
-      window.removeEventListener('keydown', onKey)
-      onResizing(false)
+      window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('keyup', onKey, true)
+      if (centerSupported) useStore.getState().setSnapGuides([])
+      if (last?.altKey) swallowAltKeyupOnce()
     }
     /* messages reach the runtime in order, so the final size sent just
        before the commit is part of what it files */
     function end(phase: 'commit' | 'cancel') {
-      void ready.then((open) => {
-        if (!open) return
-        if (phase === 'commit') {
-          const final = last ? patchFor(last) : null
-          if (final) send(final)
-        }
-        styleGesture(frame.id, selector, phase)
-          .then((info) => {
-            if (info) onGeometry(geometryOf(info))
-          })
-          .catch(console.error)
-      })
+      void ready
+        .then(async (open) => {
+          if (!open) return
+          await inFlight
+          try {
+            if (phase === 'commit' && last) await apply(last, false)
+          } catch (error) {
+            console.error(error)
+            phase = 'cancel'
+          }
+          const info = await styleGesture(frame.id, selector, phase)
+          if (info) onGeometry(geometryOf(info))
+        })
+        .catch(console.error)
+        .finally(() => {
+          settlingResize.current = false
+          onResizing(false)
+        })
     }
     function onUp(ev: PointerEvent) {
       if (ev.pointerId !== pointerId) return
@@ -285,15 +387,22 @@ export function ElementResizeHandles({
       end('cancel')
     }
     function onKey(ev: KeyboardEvent) {
-      if (ev.key !== 'Escape') return
-      ev.stopPropagation()
-      cancel()
+      if (ev.key === 'Escape' && ev.type === 'keydown') {
+        ev.preventDefault()
+        ev.stopImmediatePropagation()
+        cancel()
+        return
+      }
+      if (!centeredGroup || (ev.key !== 'Alt' && ev.key !== 'Shift')) return
+      if (ev.key === 'Alt') ev.preventDefault()
+      if (last && moved && !ev.repeat) onMove(replayWithKeys(last, ev))
     }
 
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
     window.addEventListener('pointercancel', onUp)
-    window.addEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
+    window.addEventListener('keyup', onKey, true)
     stop.current = cancel
   }
 

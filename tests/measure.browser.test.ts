@@ -238,4 +238,59 @@ describe.skipIf(!findBrowserPath())('⌥ distances', () => {
     await page.keyboard.up('Meta')
     await expect.poll(html).toBe(original)
   })
+
+  it('reanchors a picked sibling resize on Option press and release without moving the pointer', async () => {
+    await openCanvas(true)
+    const html = () => page.evaluate(() => window.canvasPageHarness.frameHtml('left'))
+    const original = await html()
+    const first = await pointIn(0, 80, 65)
+    const second = await pointIn(0, 220, 65)
+    await page.mouse.click(first.x, first.y)
+    await page.waitForSelector('[data-element-outline]')
+    await page.keyboard.down('Shift')
+    await page.mouse.click(second.x, second.y)
+    await page.keyboard.up('Shift')
+
+    const group = '[data-selection-group][data-selection-count="2"]'
+    await page.waitForSelector(`${group} [data-resize-handle="se"]`)
+    const from = await pointIn(0, 250, 90)
+    const to = await pointIn(0, 270, 120)
+    const base = await page.$eval(group, (el) => {
+      const { x, y } = el.getBoundingClientRect()
+      return { x, y }
+    })
+    const bounds = () =>
+      page.$eval(group, (el) => {
+        const { x, y } = el.getBoundingClientRect()
+        return { x, y }
+      })
+    const badge = () => page.$eval(`${group} [data-element-size]`, (el) => el.textContent)
+    await page.mouse.move(from.x, from.y)
+    await page.mouse.down()
+    try {
+      await page.mouse.move(to.x, to.y, { steps: 10 })
+      await expect.poll(badge).toBe('240 × 80')
+      await page.keyboard.down('Alt')
+      try {
+        await expect.poll(badge).toBe('260 × 110')
+        expect((await bounds()).x).toBeLessThan(base.x)
+        expect((await bounds()).y).toBeLessThan(base.y)
+      } finally {
+        await page.keyboard.up('Alt')
+      }
+      await expect.poll(badge).toBe('240 × 80')
+      expect(await bounds()).toEqual(base)
+      await page.keyboard.down('Alt')
+      try {
+        await expect.poll(badge).toBe('260 × 110')
+        await page.keyboard.press('Escape')
+        await expect.poll(badge).toBe('220 × 50')
+      } finally {
+        await page.keyboard.up('Alt')
+      }
+    } finally {
+      await page.mouse.up()
+    }
+    expect(await html()).toBe(original)
+  })
 })

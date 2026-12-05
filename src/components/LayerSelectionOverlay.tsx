@@ -13,11 +13,12 @@ import {
 } from '../lib/frameBridge'
 import { gesture } from '../lib/gesture'
 import { visibleGuides } from '../lib/guides'
+import { replayWithKeys, swallowAltKeyupOnce } from '../lib/keys'
 import {
   canTransformSelection,
   resizeSelectedLayers,
   rotateSelectedLayers,
-  snapFlexSelection,
+  snapLayerSelectionResize,
   type LayerSelectionGroup,
 } from '../lib/selectionTransforms'
 import { guideDelta, type SnapGuide } from '../lib/snap'
@@ -61,7 +62,7 @@ export function LayerSelectionOverlay({
   function start(
     e: ReactPointerEvent,
     prepare: PrepareEdits,
-    { minTravel = 2, snapAnchor }: { minTravel?: number; snapAnchor?: string } = {},
+    { minTravel = 2, snapAnchor, resize = false }: { minTravel?: number; snapAnchor?: string; resize?: boolean } = {},
   ) {
     if (e.button !== 0 || !e.isPrimary) return
     e.stopPropagation()
@@ -134,12 +135,14 @@ export function LayerSelectionOverlay({
       stopped = true
       settling.current = true
       cancel.current = null
-      if (snapAnchor) useStore.getState().setSnapGuides([])
+      if (resize) useStore.getState().setSnapGuides([])
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', release)
       window.removeEventListener('pointercancel', abort)
       window.removeEventListener('keydown', key, true)
+      window.removeEventListener('keyup', key, true)
       window.removeEventListener('blur', abort)
+      if (resize && latest?.altKey) swallowAltKeyupOnce()
       void (async () => {
         if (!(await ready)) return
         await work
@@ -182,15 +185,21 @@ export function LayerSelectionOverlay({
       finish()
     }
     function key(event: KeyboardEvent) {
-      if (event.key !== 'Escape') return
-      event.preventDefault()
-      event.stopImmediatePropagation()
-      finish()
+      if (event.key === 'Escape' && event.type === 'keydown') {
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        finish()
+        return
+      }
+      if (!resize || (event.key !== 'Alt' && event.key !== 'Shift')) return
+      if (event.key === 'Alt') event.preventDefault()
+      if (activated && latest && !event.repeat) move(replayWithKeys(latest, event))
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', release)
     window.addEventListener('pointercancel', abort)
     window.addEventListener('keydown', key, true)
+    if (resize) window.addEventListener('keyup', key, true)
     window.addEventListener('blur', abort)
     cancel.current = abort
   }
@@ -199,10 +208,8 @@ export function LayerSelectionOverlay({
     const origin = { x: e.clientX, y: e.clientY }
     const { bounds } = group
     const turn = frame.rotation ?? 0
-    const snapAnchor =
-      !turn && group.layers.every(({ info }) => info.position === 'static' && flexSizeAxis(info))
-        ? group.layers[0]?.selector
-        : undefined
+    const flow = group.layers.every(({ info }) => info.position === 'static' && flexSizeAxis(info))
+    const snapAnchor = !turn ? group.layers[0]?.selector : undefined
     let ratioUsed = false
     start(
       e,
@@ -212,12 +219,21 @@ export function LayerSelectionOverlay({
           { dx: (position.clientX - origin.x) / zoom, dy: (position.clientY - origin.y) / zoom },
           turn,
         )
-        let shown: SnapGuide[] | undefined = snapAnchor ? [] : undefined
-        if (!turn && !position.altKey) {
+        const fromCenter = position.altKey
+        let shown: SnapGuide[] = []
+        if (!turn) {
           const guides = visibleGuides()
-          if (snapRects.length && !position.shiftKey) {
+          if ((flow || fromCenter) && !position.shiftKey) {
             const world = (rect: Bounds) => ({ ...rect, x: frame.x + rect.x, y: frame.y + rect.y })
-            const snapped = snapFlexSelection(world(bounds), handle, delta, snapRects.map(world), zoom, guides)
+            const snapped = snapLayerSelectionResize(
+              world(bounds),
+              handle,
+              delta,
+              snapRects.map(world),
+              zoom,
+              guides,
+              fromCenter,
+            )
             delta = snapped.delta
             shown = snapped.guides
           } else {
@@ -233,11 +249,11 @@ export function LayerSelectionOverlay({
         }
         ratioUsed ||= position.shiftKey
         return {
-          edits: [resizeSelectedLayers(groups, bounds, handle, delta, position.shiftKey, ratioUsed)],
+          edits: [resizeSelectedLayers(groups, bounds, handle, delta, position.shiftKey, ratioUsed, fromCenter)],
           guides: shown,
         }
       },
-      { snapAnchor },
+      { snapAnchor, resize: true },
     )
   }
 
