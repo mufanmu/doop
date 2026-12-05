@@ -45,6 +45,8 @@ export function ShaderProperties({
   const fileInput = useRef<HTMLInputElement>(null)
   const imageMode = entry.image
   const mask = imageMode?.endsWith('mask')
+  const imageFit = entry.controls.find(({ name, group }) => name === 'fit' && group === 'image')
+  const builtInMaskFit = mask && !settings.image ? imageFit : undefined
   const title = tr(entry.name)
   useEffect(() => {
     let stopped = false
@@ -149,6 +151,7 @@ export function ShaderProperties({
         const rank = (name: string) => (priority.includes(name) ? priority.indexOf(name) : priority.length)
         return rank(a.name) - rank(b.name)
       })
+  const advanced = ordered('advanced')
 
   function control(field: ShaderControl) {
     const { name, kind } = field
@@ -183,7 +186,7 @@ export function ShaderProperties({
         </div>
       ) : (
         <div key={name} className="space-y-1 text-caption text-ink-soft">
-          <span>{label}</span>
+          {!(name === 'shape' && field.group === 'image') && <span>{label}</span>}
           <SelectField
             label={label}
             value={customMask ? null : active}
@@ -224,8 +227,8 @@ export function ShaderProperties({
               variant="ghost"
               size="sm"
               className={cn(
-                'min-w-0 truncate px-1.5',
-                settings.preset === name && 'bg-brand/12 text-brand shadow-none',
+                'h-6 min-w-0 truncate px-1.5 py-0',
+                settings.preset === name && 'bg-brand/12 text-brand shadow-none hover:bg-brand/12',
               )}
               aria-pressed={settings.preset === name}
               title={tr(name)}
@@ -306,13 +309,11 @@ export function ShaderProperties({
               {tr('Could not load this image')}
             </p>
           )}
-          {ordered('image')
-            .filter(({ name }) => name === 'fit')
-            .map(control)}
+          {imageFit && !builtInMaskFit && control(imageFit)}
         </PropertySection>
       )}
       <PropertySection title={tr('Parameters')}>
-        <div className="grid gap-2.5">{ordered('parameters').map(control)}</div>
+        <div className="grid gap-1.5">{ordered('parameters').map(control)}</div>
       </PropertySection>
       {(['grain', 'margin'] as const).map((group) => {
         const controls = ordered(group)
@@ -330,7 +331,7 @@ export function ShaderProperties({
       })}
       {ordered('transform').length > 0 && (
         <PropertySection title={tr('Transform')}>
-          <div className="grid gap-2.5">{ordered('transform').map(control)}</div>
+          <div className="grid gap-1.5">{ordered('transform').map(control)}</div>
         </PropertySection>
       )}
       {ordered('colors').length > 0 && (
@@ -418,8 +419,11 @@ export function ShaderProperties({
           })}
         </PropertySection>
       )}
-      {ordered('advanced').length > 0 && (
-        <ShaderDisclosure title={tr('Advanced settings')}>{ordered('advanced').map(control)}</ShaderDisclosure>
+      {(advanced.length > 0 || builtInMaskFit) && (
+        <ShaderDisclosure title={tr('Advanced settings')}>
+          {builtInMaskFit && control({ ...builtInMaskFit, group: 'advanced' })}
+          {advanced.map(control)}
+        </ShaderDisclosure>
       )}
     </fieldset>
   )
@@ -447,7 +451,7 @@ function ShaderDisclosure({
         {title}
         {open ? <ChevronDownIcon size="rail" /> : <ChevronRightIcon size="rail" />}
       </Button>
-      {open && <div className="grid gap-2.5 pt-1.5 pb-2">{children}</div>}
+      {open && <div className="grid gap-1.5 pt-1.5 pb-2">{children}</div>}
     </div>
   )
 }
@@ -506,19 +510,21 @@ function ShaderNumberField({
   }
   return (
     <div className="grid gap-1">
-      <span className="text-caption text-ink-soft">{label}</span>
+      <span className="text-caption text-ink">{label}</span>
       <div className={cn('grid items-center gap-2', range ? 'grid-cols-[1fr_62px]' : 'grid-cols-1')}>
         {range && (
           <Input
             data-shader-range={field.name}
             type="range"
+            variant="bare"
+            inputSize="auto"
             aria-label={label}
             aria-valuetext={`${shown}${field.unit ?? ''}`}
             min={range[0] * factor}
             max={range[1] * factor}
             step={field.step === 1 || field.unit === '°' ? 1 : factor === 100 ? 1 : 0.01}
             value={shown}
-            className="shader-range h-4 cursor-ew-resize border-0 bg-transparent p-0 shadow-none focus-visible:ring-2"
+            className="shader-range h-4 cursor-ew-resize"
             style={
               {
                 '--shader-progress': `${Math.max(0, Math.min(100, (100 * (shown / factor - range[0])) / (range[1] - range[0])))}%`,

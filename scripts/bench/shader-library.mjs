@@ -192,6 +192,31 @@ try {
       assert.deepEqual(dimensions, [800, 600])
       await image(frame, id, `${id}-default.png`)
       if (key) await page.screenshot({ path: path.join(output, `${id}-editor.png`) })
+      if (id === 'mesh-gradient') {
+        const slider = await page.$('[data-shader-inspector="mesh-gradient"] [data-shader-range="distortion"]')
+        assert(slider)
+        await page.keyboard.press('Tab')
+        await slider.focus()
+        assert(
+          await slider.evaluate(
+            (element) =>
+              element.matches(':focus-visible') && globalThis.getComputedStyle(element).outlineStyle === 'solid',
+          ),
+        )
+        await page.screenshot({ path: path.join(output, 'mesh-gradient-focus-editor.png') })
+        await page.keyboard.press('Tab')
+        assert(
+          await page.$eval('[data-shader-range="distortion"] + label input', (input) => {
+            const field = input.closest('label')
+            return (
+              field &&
+              input === globalThis.document.activeElement &&
+              globalThis.getComputedStyle(field).outlineStyle === 'solid'
+            )
+          }),
+        )
+        evidence.operations.keyboardFocus = { slider: true, number: true }
+      }
 
       const [property, changed] = variation[id]
       await setValue(page, id, property, changed)
