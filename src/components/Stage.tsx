@@ -281,7 +281,7 @@ export function Stage({
   /* ⌘. — the tool pill and the zoom pill go with the rest of the chrome */
   const uiHidden = useStore((s) => s.uiHidden)
   /* ⇧R — phones have no room for rulers (nor a keyboard to ask for them) */
-  const isMobile = useIsMobile()
+  const isMobile = useIsMobile() && !personalDesktop
   const showRulers = useStore((s) => s.rulers) && !uiHidden && !isMobile
   const tool = useStore((s) => s.tool)
   /* view links get Select and Hand, comment links add the Comment tool */

@@ -31,6 +31,7 @@ function Tile({ className, tone, ...props }: React.ComponentProps<'div'> & Varia
 /* the cover's proportions, as literal classes so Tailwind sees them */
 const TILE_ASPECTS = {
   '5/3': 'aspect-[5/3]',
+  '16/9': 'aspect-video',
   '16/10': 'aspect-[16/10]',
   '4/3': 'aspect-[4/3]',
 } as const

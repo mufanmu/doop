@@ -5,6 +5,7 @@ import { MAX_CANVAS_NAME } from '../../shared/pages'
 import { api, errorMessage, paywalledWorkspace } from '../lib/api'
 import { authClient } from '../lib/auth'
 import { useUserEvents } from '../hooks/use-user-events'
+import { PERSONAL_MOBILE_QUERY, useIsMobile } from '../hooks/use-mobile'
 import { navigate } from '../App'
 import { timeAgo } from '../lib/time'
 import { useStore } from '../lib/store'
@@ -16,6 +17,7 @@ import { AppRail, railLayout } from '../components/AppRail'
 import { ConnectModal } from '../components/ConnectModal'
 import { FramePreview, FrameThumb } from '../components/FramePreview'
 import { HomeHero } from '../components/HomeHero'
+import { LocalFileSearch } from '../components/LocalFileSearch'
 import { IosAppPrompt } from '../components/NativeAppPromo'
 import { StarCard } from '../components/StarCard'
 import { SourcePicker } from '../components/ImportSources'
@@ -56,7 +58,6 @@ import {
   ListIcon,
   MoreHorizontalIcon,
   PlusIcon,
-  SearchIcon,
   ShareIcon,
   TrashIcon,
   UploadIcon,
@@ -91,6 +92,7 @@ function workspaceOf(scope: Scope): string | undefined {
 
 export function Home() {
   const personal = isPersonalLocal()
+  const compactFiles = useIsMobile(PERSONAL_MOBILE_QUERY)
   const [canvases, setCanvases] = useState<CanvasMeta[] | null>(null)
   const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([])
   /* an empty list is an answer too: someone removed from their last workspace */
@@ -102,7 +104,6 @@ export function Home() {
   })
   const [sort, setSort] = useState<Sort>('updated')
   const [view, setView] = useState<'grid' | 'list'>('grid')
-  const [fileQuery, setFileQuery] = useState('')
   const [shareCanvas, setShareCanvas] = useState<ClientCanvas | null>(null)
   const [deleteCanvas, setDeleteCanvas] = useState<CanvasMeta | null>(null)
   const [moveCanvas, setMoveCanvas] = useState<CanvasMeta | null>(null)
@@ -348,16 +349,13 @@ export function Home() {
 
   const visible = useMemo(() => {
     const ws = workspaceOf(scope)
-    const query = fileQuery.trim().toLocaleLowerCase()
-    const list = (canvases ?? [])
-      .filter((c) =>
-        ws ? c.workspaceId === ws : scope === 'mine' ? !c.shared : scope === 'shared' ? !!c.shared : true,
-      )
-      .filter((c) => !query || c.name.toLocaleLowerCase().includes(query))
+    const list = (canvases ?? []).filter((c) =>
+      ws ? c.workspaceId === ws : scope === 'mine' ? !c.shared : scope === 'shared' ? !!c.shared : true,
+    )
     if (sort === 'name') return [...list].sort((a, b) => a.name.localeCompare(b.name))
     if (sort === 'created') return [...list].sort((a, b) => b.createdAt - a.createdAt)
     return list
-  }, [canvases, fileQuery, scope, sort])
+  }, [canvases, scope, sort])
 
   const empty = canvases !== null && canvases.length === 0
   const listTitle = currentWorkspace
@@ -410,6 +408,7 @@ export function Home() {
         workspaces={workspacesLoaded ? workspaces : null}
         onScope={setScope}
         onCreateWorkspace={() => setCreatingWorkspace(true)}
+        fileSearch={personal}
       />
       <DashMain className="[background:var(--paper)]">
         <DashHeader variant="bare">
@@ -417,25 +416,6 @@ export function Home() {
             <h1 className="flex-1 text-lead font-semibold tracking-tight">{t('personal.files')}</h1>
           ) : (
             <span className="flex-1" />
-          )}
-          {personal && (
-            <div data-personal-file-filters className="flex items-center gap-2">
-              <label className="relative min-w-0">
-                <SearchIcon
-                  aria-hidden
-                  className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-faint"
-                />
-                <Input
-                  type="search"
-                  aria-label={t('personal.searchFiles')}
-                  placeholder={t('personal.searchFiles')}
-                  value={fileQuery}
-                  onChange={(e) => setFileQuery(e.target.value)}
-                  className="h-8 w-full pl-8 text-label"
-                />
-              </label>
-              {viewControls}
-            </div>
           )}
           {backupAccess.canRestore && (
             <Button variant="default" size="bar" onClick={() => setBackup({ mode: 'restore' })}>
@@ -452,6 +432,12 @@ export function Home() {
             <span className="max-md:hidden">{t('home.newCanvas')}</span>
             <span className="hidden max-md:inline">{t('home.newShort')}</span>
           </Button>
+          {personal && (
+            <div data-personal-file-filters className="flex items-center gap-2">
+              {viewControls}
+            </div>
+          )}
+          {personal && compactFiles && <LocalFileSearch files={visible} onOpen={(file) => open(file.id, file.name)} />}
         </DashHeader>
 
         <DashContent className="px-0 pt-0 md:px-0 md:pt-0">
@@ -472,7 +458,10 @@ export function Home() {
             />
           )}
 
-          <div className={personal ? 'px-4 pt-2 md:px-8' : 'px-4 pt-8 md:px-8 md:pt-10'}>
+          <div
+            data-personal-file-content={personal ? '' : undefined}
+            className={personal ? undefined : 'px-4 pt-8 md:px-8 md:pt-10'}
+          >
             {personal && needsLocalRecovery() && (
               <Callout className="mb-5 flex items-center justify-between gap-3">
                 {t('personal.recoveryNotice')}
@@ -535,17 +524,22 @@ export function Home() {
                 data-personal-file-grid={personal ? '' : undefined}
                 className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-3.5 xs:grid-cols-[repeat(auto-fill,minmax(230px,1fr))] md:gap-[18px]"
               >
-                {canvases === null && [0, 1, 2, 3].map((i) => <Skeleton key={i} index={i} shape="tile" aspect="5/3" />)}
+                {canvases === null &&
+                  [0, 1, 2, 3].map((i) => (
+                    <Skeleton key={i} index={i} shape="tile" aspect={personal ? '16/9' : '5/3'} />
+                  ))}
                 {visible.map((c) => (
                   <Tile key={c.id}>
                     <Pressable onClick={() => open(c.id, c.name)}>
-                      <TileCover aspect="5/3">
+                      <TileCover aspect={personal ? '16/9' : '5/3'}>
                         <FramePreview frameId={c.previewFrameId} />
                         {!personal && <AgentStack canvas={c} />}
                       </TileCover>
                       <TileBody className="flex items-center gap-2.5">
                         <div className="min-w-0 flex-1">
-                          <div className="truncate text-body font-medium">{c.name}</div>
+                          <div className="truncate text-body font-medium" title={c.name}>
+                            {c.name}
+                          </div>
                           <Meta
                             canvas={c}
                             onClaim={reload}

@@ -15,7 +15,8 @@ type Axis = keyof Size | 'both'
 
 const SIZE_KEY = 'doop:canvas-activity-size'
 const DEFAULT_SIZE = { width: 352, height: 448 }
-const PERSONAL_DEFAULT_SIZE = { width: 380, height: 320 }
+export const PERSONAL_ACTIVITY_WIDTH = 380
+const PERSONAL_DEFAULT_SIZE = { width: PERSONAL_ACTIVITY_WIDTH, height: 320 }
 const MIN_SIZE = { width: 272, height: 284 }
 const MAX_WIDTH = 640
 const KEY_STEP = 16
