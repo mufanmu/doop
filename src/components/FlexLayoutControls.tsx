@@ -33,6 +33,9 @@ import { Segmented, SegmentedItem } from './ui/segmented'
 
 const control = 'h-[26px] min-h-0 rounded-row bg-sub p-0 text-ink-soft'
 const caption = 'mb-1 text-caption text-ink-faint'
+const compactColumns = 'grid grid-cols-[minmax(0,112px)_minmax(0,1fr)] gap-2'
+// The 24px action uses 4px of the panel's right padding, leaving equal input columns.
+const compactActions = 'grid grid-cols-[minmax(0,1fr)_20px] gap-x-1'
 const spacing = [
   ['fixed', 'inspector.spacingFixed'],
   ['space-between', 'inspector.spacingBetween'],
@@ -117,9 +120,9 @@ export function PaddingControls({
   )
   if (compact && !expanded) {
     return (
-      <div className="mt-2 grid grid-cols-[minmax(0,112px)_minmax(0,1fr)] gap-2">
+      <div className={cn(compactColumns, 'mt-2')}>
         {horizontal}
-        <div className="grid grid-cols-[minmax(0,1fr)_24px] gap-1">
+        <div className={compactActions}>
           {vertical}
           {toggle}
         </div>
@@ -216,9 +219,12 @@ export function FlexLayoutControls({
       <WrapTextIcon size="rail" />
     </Button>
   )
+  const rowDirection = { value: 'row', label: t('inspector.rowDirection'), Icon: ArrowRightIcon }
+  const columnDirection = { value: 'column', label: t('inspector.columnDirection'), Icon: ArrowDownIcon }
+  const directions = compact ? [columnDirection, rowDirection] : [rowDirection, columnDirection]
   const directionField = (
     <Segmented
-      className="min-w-0 flex-1 rounded-row bg-sub p-0.5"
+      className={cn('min-w-0 flex-1 rounded-row bg-sub', compact ? 'relative -left-[0.5px] gap-0.5 p-px' : 'p-0.5')}
       aria-label={t('inspector.flexDirection')}
       value={column === null ? '' : column ? 'column' : 'row'}
       onValueChange={(value) =>
@@ -231,10 +237,7 @@ export function FlexLayoutControls({
         })
       }
     >
-      {[
-        { value: 'row', label: t('inspector.rowDirection'), Icon: ArrowRightIcon },
-        { value: 'column', label: t('inspector.columnDirection'), Icon: ArrowDownIcon },
-      ].map(({ value, label, Icon }) => (
+      {directions.map(({ value, label, Icon }) => (
         <SegmentedItem
           key={value}
           value={value}
@@ -342,9 +345,9 @@ export function FlexLayoutControls({
       headerClassName={compact ? 'mb-0 min-h-[19px]' : undefined}
     >
       {compact ? (
-        <div className="grid grid-cols-[minmax(0,112px)_minmax(0,1fr)] gap-2">
+        <div className={compactColumns}>
           {alignmentGrid}
-          <div className="grid grid-cols-[minmax(0,1fr)_24px] items-center gap-x-1 gap-y-1.5">
+          <div className={cn(compactActions, 'grid-rows-[repeat(3,24px)] items-center gap-y-2')}>
             {directionField}
             {wrapButton}
             {gapField}
@@ -360,7 +363,7 @@ export function FlexLayoutControls({
                   <SlidersIcon size="rail" />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent side="left" align="start">
+              <DropdownMenuContent side="left" align="start" onEscapeKeyDown={(event) => event.stopPropagation()}>
                 <DropdownMenuRadioGroup value={mode ?? ''} onValueChange={changeSpacing}>
                   {spacing.map(([value, label]) => (
                     <DropdownMenuRadioItem key={value} value={value} aria-label={t(label)}>
