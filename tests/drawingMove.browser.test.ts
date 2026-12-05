@@ -172,6 +172,37 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
       .toEqual(['#rect', '#second', '#third'])
   })
 
+  it('keeps released double-clicks in their own frames while move hits answer late', async () => {
+    const group = (name: string) =>
+      `<section id="${name}-group" data-doop-drawing="group" style="position:absolute;left:20px;top:20px;width:220px;height:110px;background:white"><p id="${name}-title" style="margin:0;width:180px">${name} title</p></section>`
+    const side = (name: string) => {
+      const frame = layerFrame(group(name))
+      return { ...frame, width: 280, height: 220, html: frame.html.replace('<!doctype html>', '<!doctype html>\n') }
+    }
+    const left = side('left')
+    const right = { ...side('right'), id: 'right', name: 'Right', x: 430 }
+    await seedFrames([left, right])
+    await page.evaluate(() => window.drawingHarness.viewport({ x: 40, y: 20, zoom: 1 }))
+    const a = await visibleDrawing('Layers', '#left-title')
+    const b = await visibleDrawing('Right', '#right-title')
+    await holdReplies('doop:move-hit-result')
+    await page.mouse.click(a.x + 30, a.y + 8, { count: 2 })
+    await page.waitForFunction(() => !!window.heldReplies?.events.length)
+    await page.mouse.click(b.x + 30, b.y + 8, { count: 2 })
+    await page.evaluate(() => window.releaseReplies())
+    const picked = () => page.evaluate(() => window.drawingHarness.state().selectedElement)
+    await expect.poll(picked).toEqual({ frameId: 'right', selector: '#right-title' })
+
+    const target = (await (await page.waitForSelector('iframe[title="Right"]'))!.contentFrame())!
+    if (!(await target.$('[contenteditable="true"]'))) await page.keyboard.press('Enter')
+    await target.waitForSelector('#right-title[contenteditable="true"]')
+    await page.keyboard.sendCharacter('目标画板')
+    await page.keyboard.press('Escape')
+    await expect.poll(() => saved.find((frame) => frame.id === right.id)?.html).toContain('目标画板')
+    expect(saved.find((frame) => frame.id === left.id)?.html).toBe(left.html)
+    expect(saved.find((frame) => frame.id === right.id)?.html).not.toContain('left-title')
+  })
+
   it('keeps a click a click when its hit test answers after the pointer has moved on', async () => {
     const source = layerFrame(
       rectangle + rectangle.replace('id="rect"', 'id="second"').replace('left:50px', 'left:250px'),

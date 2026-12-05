@@ -402,7 +402,7 @@ export const FrameView = memo(function FrameView({
   const [menuElement, setMenuElement] = useState<ProbeHit | null>(null)
   const menuRequest = useRef(0)
   const surfaceRef = useRef<HTMLDivElement>(null)
-  const linkPress = useRef<{ pointerId: number; x: number; y: number } | null>(null)
+  const linkPress = useRef<{ pointerId: number; pointerPress: number; x: number; y: number } | null>(null)
   /* the design point the latest hover probe was asked at, and the one its
      answer (the `hover` drawn) is for: probes are throttled with no trailing
      one, so the drawn hover can be for a spot the pointer has left */
@@ -573,8 +573,9 @@ export const FrameView = memo(function FrameView({
         (selector) => {
           /* a double-click on a picked group goes into it, else edits */
           const at = designOffset(e, frame.rotation)
+          const pointerPress = gesture.pointerPress
           void enterGroup(at).then((entered) => {
-            if (!entered) void enterElementEdit({ selector })
+            if (!entered && gesture.pointerPress === pointerPress) void enterElementEdit({ selector })
           })
         },
         (hit) => {
@@ -1653,9 +1654,11 @@ export const FrameView = memo(function FrameView({
     closeElementPopovers()
     probeIntent.current = intent
     probePoint.current = { x, y }
+    const pointerPress = gesture.pointerPress
     probeTimer.current = window.setTimeout(
       () => {
         probeTimer.current = null
+        if (pointerPress !== gesture.pointerPress) return
         /* a click picks a group as a whole; the Comment tool pins to what is under it */
         askProbe({ x, y, grouped: intent !== 'comment', selected: pickedHere() })
       },
@@ -1667,10 +1670,11 @@ export const FrameView = memo(function FrameView({
    *  lands (cancelProbe drops the one in flight). */
   function askProbe(at: FrameRequests['doop:probe']['send']) {
     const request = ++probeReq.current
+    const pointerPress = gesture.pointerPress
     const win = iframeRef.current?.contentWindow
     if (!win) return
     void askFrameWindow(win, 'doop:probe', at).then((reply) => {
-      if (!reply || request !== probeReq.current) return
+      if (!reply || request !== probeReq.current || pointerPress !== gesture.pointerPress) return
       const probed = reply.hit
       /* the Comment tool on the frame's own background comments on the frame */
       const point = probePoint.current
@@ -1961,7 +1965,7 @@ export const FrameView = memo(function FrameView({
       () => iframeRef.current?.contentWindow,
       (message) => {
         if (message.type === 'doop:text-state') setTextFormat(message.state ?? {})
-        if (message.type !== 'doop:active') return
+        if (message.type !== 'doop:active' || useStore.getState().selectedId !== frame.id) return
         const hit = message.hit ?? null
         /* rect refreshes for the same element keep the composer open;
            switching elements (or deselecting) closes it */
@@ -1981,7 +1985,7 @@ export const FrameView = memo(function FrameView({
         else if (hit) setProbeState((p) => (p?.selector === hit.selector ? hit : p))
       },
     )
-  }, [])
+  }, [frame.id])
 
   /* Esc dismisses popovers (edit mode has its own Esc path inside the iframe) */
   useEffect(() => {
@@ -2013,9 +2017,10 @@ export const FrameView = memo(function FrameView({
     if (!selected.length) return false
     /* the double-click's own second press; a press started while the frame answers is another */
     const press = elementMove.press()
+    const pointerPress = gesture.pointerPress
     const reply = await requestFrame(frame.id, 'doop:enter-group', { ...at, selected })
     const hit = reply?.hit
-    if (!hit || typeof hit.selector !== 'string') return false
+    if (!hit || typeof hit.selector !== 'string' || pointerPress !== gesture.pointerPress) return false
     /* the pending single-click probe would put the group back */
     if (probeTimer.current !== null) window.clearTimeout(probeTimer.current)
     probeTimer.current = null
@@ -2069,6 +2074,9 @@ export const FrameView = memo(function FrameView({
     )
       return
     const request = ++editRequest.current
+    const pointerPress = gesture.pointerPress
+    // The double-click can beat the second frame's asynchronous press hit.
+    if ('x' in where && useStore.getState().selectedId !== frame.id) select(frame.id)
     /* a double-click on a picked group goes into it, as in a design tool */
     if ('x' in where && (await enterGroup(where))) return
     const canvasId = useStore.getState().canvas?.id
@@ -2078,6 +2086,7 @@ export const FrameView = memo(function FrameView({
     const live = state.canvas?.frames.find((f) => f.id === frame.id)
     if (
       request !== editRequest.current ||
+      pointerPress !== gesture.pointerPress ||
       state.canvas?.id !== canvasId ||
       state.activePageId !== pageId ||
       state.tool !== 'select' ||
@@ -2100,6 +2109,7 @@ export const FrameView = memo(function FrameView({
     const afterCropLive = afterCropState.canvas?.frames.find((f) => f.id === frame.id)
     if (
       request !== editRequest.current ||
+      pointerPress !== gesture.pointerPress ||
       afterCropState.canvas?.id !== canvasId ||
       afterCropState.activePageId !== pageId ||
       afterCropState.tool !== 'select' ||
@@ -2145,7 +2155,8 @@ export const FrameView = memo(function FrameView({
        Resolve its element now so the properties panel opens in that case too. */
     if (at && 'x' in at) {
       probeIntent.current = 'pick'
-      askProbe({ x: at.x, y: at.y, grouped: true, selected: pickedHere() })
+      probePoint.current = at
+      askProbe({ x: at.x, y: at.y, grouped: false, selected: pickedHere() })
     }
     setEditing(true)
     /* the keyboard goes to the frame's document, so the next keys type into
@@ -2590,7 +2601,12 @@ export const FrameView = memo(function FrameView({
                 e.stopPropagation()
                 cancelProbe()
                 elementMove.cancel(elementMove.press())
-                linkPress.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY }
+                linkPress.current = {
+                  pointerId: e.pointerId,
+                  pointerPress: gesture.pointerPress,
+                  x: e.clientX,
+                  y: e.clientY,
+                }
                 return
               }
               startDrag(e, 'move', true)
@@ -2629,7 +2645,7 @@ export const FrameView = memo(function FrameView({
                 runtimeDocument?.html === frame.html &&
                 runtimeDocument.request === htmlRequest.current
               void requestFrame(frame.id, 'doop:link-hit', { ...at, pick }).then((reply) => {
-                if (linkPress.current !== press) return
+                if (linkPress.current !== press || press.pointerPress !== gesture.pointerPress) return
                 linkPress.current = null
                 if (typeof reply?.href === 'string') {
                   followLink(reply.href)

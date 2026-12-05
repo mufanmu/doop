@@ -1316,6 +1316,7 @@ export function Stage({
             )}
             style={{ ...bounds, background: pagePaint, ...(tool === 'comment' ? commentCursorStyle() : null) }}
             onPointerDownCapture={(e) => {
+              if (e.isPrimary && e.button === 0) gesture.pointerPress += 1
               leaveOutsideField(e)
               drawing.onPointerDown(e)
             }}
