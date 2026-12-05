@@ -13,6 +13,7 @@ import { auth, getUserName, isBanned } from './auth.ts'
 import { FrameVersionConflict, runCanvasWrite } from './canvasWrites.ts'
 import { compactFrameHtml } from './componentActions.ts'
 import { componentWriteNotes } from './componentTools.ts'
+import { handoffSnapshot } from './developerHandoff.ts'
 import { composedHtml } from './frameCompose.ts'
 import { describeFeedback, mcpAgentKey } from './mcp.ts'
 import { store } from './store.ts'
@@ -238,6 +239,21 @@ export function mountAgentApi(app: express.Express): void {
         .catch(next)
     }
   const html = express.text({ type: () => true, limit: MAX_HTML_BYTES })
+
+  api.get(
+    '/canvases/:id/handoff',
+    route(
+      'api handoff.read',
+      (req) => ({ canvas_id: req.params.id }),
+      (req, res) => {
+        const canvas = store.getCanvas(req.params.id)
+        if (!allowed(res, canvas?.id, 'view', 'canvas') || !canvas) return
+        const snapshot = handoffSnapshot(canvas)
+        if (!snapshot) return fail(res, 409, 'conflict', 'the canvas is still updating; export again when it settles')
+        return (): void => void res.json(snapshot)
+      },
+    ),
+  )
 
   api.get(
     '/frames/:id/html',

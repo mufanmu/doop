@@ -74,8 +74,8 @@ interface Credentials {
   servers: Record<string, { key: string; minted?: boolean }>
 }
 
-export function hashOf(html: string): string {
-  return createHash('sha256').update(html).digest('hex')
+export function hashOf(contents: string | Uint8Array): string {
+  return createHash('sha256').update(contents).digest('hex')
 }
 
 function readJson<T>(path: string): T | undefined {

@@ -498,6 +498,7 @@ const SETTLING_TOOLS: ReadonlySet<string> = new Set([
   'screenshot_frame',
   /* the agent API's frame read (server/agentApi.ts) */
   'api frame.read',
+  'api handoff.read',
 ])
 
 export function settleForRead(tool: string, canvasIds: string[]): Promise<boolean> {
