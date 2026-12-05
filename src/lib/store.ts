@@ -96,6 +96,8 @@ export interface State {
    *  surface and a click on a Layers row both land here, so the outline in
    *  the frame and the highlighted row stay in step */
   selectedElement: { frameId: string; selector: string } | null
+  /** Layer selections that span artboards. Their owning frames aren't selected for frame commands. */
+  pageLayerPicks: Record<string, string[]> | null
   /** every element picked in `selectedElement`'s frame, the primary last:
    *  ⇧-click on the surface or ⌘/Ctrl-click in the Layers rail adds to it
    *  (⇧-click there replaces it with a range). Read it through
@@ -321,6 +323,7 @@ export interface State {
   /** replace the picked set with these elements of one frame, the last
    *  the primary (⌘A inside a frame, a keyboard walk of the tree) */
   pickElements(frameId: string, selectors: string[]): void
+  pickPageLayers(picks: Record<string, string[]>): void
   setElementPanelOpen(v: boolean): void
   /** the person closed the element panel: it stays closed across picks */
   closeProperties(): void
@@ -424,6 +427,7 @@ export const useStore = create<State>((set, get) => ({
   composerSend: null,
   following: null,
   selectedIds: [],
+  pageLayerPicks: null,
   selectedId: null,
   tool: 'select',
   panMode: false,
@@ -466,6 +470,7 @@ export const useStore = create<State>((set, get) => ({
       return {
         /* the stage paints frames in array order: back to front */
         canvas: canvas && { ...canvas, frames: sortByStack(canvas.frames) },
+        pageLayerPicks: canvas?.id === s.canvas?.id ? s.pageLayerPicks : null,
         stalePages: !canvas
           ? {}
           : loadedPageIds
@@ -519,6 +524,7 @@ export const useStore = create<State>((set, get) => ({
         selectedId: null,
         selectedIds: [],
         selectedElement: null,
+        pageLayerPicks: null,
         elementPanelOpen: false,
         inspectorOpen: false,
         ctxMenu: null,
@@ -558,6 +564,7 @@ export const useStore = create<State>((set, get) => ({
               selectedId: null,
               selectedIds: [],
               selectedElement: null,
+              pageLayerPicks: null,
               inspectorOpen: false,
               elementPanelOpen: false,
               ctxMenu: null,
@@ -680,6 +687,9 @@ export const useStore = create<State>((set, get) => ({
       const hidden = s.selectedIds.includes(f.id) && pageId !== s.activePageId
       return {
         canvas: { ...s.canvas, frames },
+        ...(s.pageLayerPicks?.[f.id] && (f.hidden || f.locked || pageId !== s.activePageId)
+          ? { pageLayerPicks: null }
+          : {}),
         ...(stale ? { stalePages: { ...s.stalePages, [pageId]: true as const } } : {}),
         ...(hidden
           ? {
@@ -705,6 +715,7 @@ export const useStore = create<State>((set, get) => ({
       const selectedIds = s.selectedIds.filter((id) => id !== frameId)
       return {
         canvas: { ...s.canvas, frames: s.canvas.frames.filter((f) => f.id !== frameId) },
+        ...(s.pageLayerPicks?.[frameId] ? { pageLayerPicks: null } : {}),
         selectedIds,
         /* losing the primary promotes the last surviving member, so a group
            never sits selected with nothing driving the Inspector/presence */
@@ -828,8 +839,15 @@ export const useStore = create<State>((set, get) => ({
     set((s) => {
       const selectedIds = selectedId ? [selectedId] : []
       return s.selectedId === selectedId
-        ? { selectedId, selectedIds }
-        : { selectedId, selectedIds, inspectorOpen: false, selectedElement: null, elementPanelOpen: false }
+        ? { selectedId, selectedIds, pageLayerPicks: null }
+        : {
+            selectedId,
+            selectedIds,
+            pageLayerPicks: null,
+            inspectorOpen: false,
+            selectedElement: null,
+            elementPanelOpen: false,
+          }
     })
   },
   toggleSelect: (id) =>
@@ -837,8 +855,15 @@ export const useStore = create<State>((set, get) => ({
       const selectedIds = s.selectedIds.includes(id) ? s.selectedIds.filter((x) => x !== id) : [...s.selectedIds, id]
       const selectedId = selectedIds[selectedIds.length - 1] ?? null
       return selectedId === s.selectedId
-        ? { selectedIds }
-        : { selectedIds, selectedId, inspectorOpen: false, selectedElement: null, elementPanelOpen: false }
+        ? { selectedIds, pageLayerPicks: null }
+        : {
+            selectedIds,
+            selectedId,
+            pageLayerPicks: null,
+            inspectorOpen: false,
+            selectedElement: null,
+            elementPanelOpen: false,
+          }
     }),
   selectMany: (ids) => {
     const state = get()
@@ -847,8 +872,15 @@ export const useStore = create<State>((set, get) => ({
     set((s) => {
       const selectedId = ids[ids.length - 1] ?? null
       return selectedId === s.selectedId
-        ? { selectedIds: ids }
-        : { selectedIds: ids, selectedId, inspectorOpen: false, selectedElement: null, elementPanelOpen: false }
+        ? { selectedIds: ids, pageLayerPicks: null }
+        : {
+            selectedIds: ids,
+            selectedId,
+            pageLayerPicks: null,
+            inspectorOpen: false,
+            selectedElement: null,
+            elementPanelOpen: false,
+          }
     })
   },
   setTool: (tool) => set((s) => (toolAllowed(tool, roleOf(s)) ? { tool } : {})),
@@ -884,7 +916,11 @@ export const useStore = create<State>((set, get) => ({
       s.selectedElement?.frameId === selectedElement?.frameId &&
       s.selectedElement?.selector === selectedElement?.selector
         ? s
-        : { selectedElement, selectedElements: selectedElement ? [selectedElement.selector] : [] },
+        : {
+            selectedElement,
+            selectedElements: selectedElement ? [selectedElement.selector] : [],
+            pageLayerPicks: selectedElement ? null : s.pageLayerPicks,
+          },
     ),
   /* `only` collapses a set onto the element — a plain click on one that is
      already picked */
@@ -899,7 +935,7 @@ export const useStore = create<State>((set, get) => ({
       if (same && (s.elementPanelOpen || s.propertiesClosed) && !collapse) return s
       return same && !collapse
         ? { elementPanelOpen: true }
-        : { selectedElement: el, selectedElements: [el.selector], ...panelOnPick(s) }
+        : { selectedElement: el, selectedElements: [el.selector], pageLayerPicks: null, ...panelOnPick(s) }
     }),
   toggleElement: (el) =>
     set((s) => {
@@ -908,6 +944,7 @@ export const useStore = create<State>((set, get) => ({
         return {
           selectedElement: el,
           selectedElements: [...picked, el.selector],
+          pageLayerPicks: null,
           ...panelOnPick(s),
         }
       }
@@ -923,9 +960,33 @@ export const useStore = create<State>((set, get) => ({
     set((s) => ({
       selectedElement: { frameId, selector: primary },
       selectedElements: selectors,
+      pageLayerPicks: null,
       ...panelOnPick(s),
     }))
   },
+  pickPageLayers: (pageLayerPicks) =>
+    set((s) => {
+      const prior = s.pageLayerPicks
+      const picks = Object.entries(pageLayerPicks)
+      if (
+        prior &&
+        picks.length === Object.keys(prior).length &&
+        picks.every(
+          ([id, selectors]) =>
+            selectors.length === prior[id]?.length && selectors.every((selector, i) => selector === prior[id]?.[i]),
+        )
+      )
+        return s
+      return {
+        pageLayerPicks,
+        selectedIds: [],
+        selectedId: null,
+        selectedElement: null,
+        selectedElements: [],
+        inspectorOpen: false,
+        elementPanelOpen: false,
+      }
+    }),
   setElementPanelOpen: (elementPanelOpen) => set({ elementPanelOpen }),
   /* closing either panel empties the slot: the element panel and the frame
      Inspector it covered both go, and stay shut until the rail opens one */

@@ -461,7 +461,7 @@ export const ACTIONS: readonly CanvasAction[] = [
     section: 5,
     keys: [{ key: 'Escape', shift: true }],
     hintOnly: true,
-    enabled: hasSelection,
+    enabled: () => hasSelection() || !!store().pageLayerPicks,
     run: () => {
       store().select(null)
     },
@@ -617,7 +617,7 @@ export const ACTIONS: readonly CanvasAction[] = [
     menu: 'view',
     section: 2,
     keys: [code('Digit2', { shift: true })],
-    enabled: hasSelection,
+    enabled: () => hasSelection() || !!store().pageLayerPicks,
     run: () => runViewCommand('zoom-selection'),
   },
   {

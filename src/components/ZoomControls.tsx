@@ -45,7 +45,7 @@ export function ZoomControls({
 }) {
   const t = useT()
   const isMobile = useIsMobile() && !inInspector
-  const hasSelection = useStore((s) => s.selectedIds.length > 0)
+  const hasSelection = useStore((s) => s.selectedIds.length > 0 || !!s.pageLayerPicks)
   const drawing = useStore((s) => isDrawingTool(s.tool))
   const rulers = useStore((s) => s.rulers)
   const toggleRulers = useStore((s) => s.toggleRulers)

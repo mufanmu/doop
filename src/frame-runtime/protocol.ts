@@ -131,6 +131,7 @@ export interface FrameRequests {
     send: { x: number; y: number; marquee?: boolean } & Picked
     reply: { hit: HitInfo | null; layers?: MarqueeLayer[] }
   }
+  'doop:marquee-layers': { send: NoFields; reply: { layers: MarqueeLayer[] } }
   'doop:placement-origin': { send: NoFields; reply: { origin: PlacementOrigin } }
   'doop:layer-placement': { send: { selector: string; target: DropTarget }; reply: { styles: FlowPlacement | null } }
   /** where a drop at (x, y) puts the layer; `at` is where a drag draws its copy */

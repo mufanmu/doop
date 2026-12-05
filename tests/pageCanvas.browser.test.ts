@@ -16,7 +16,9 @@ declare global {
       activePageId: string
       viewport: { x: number; y: number; zoom: number }
       selectedId: string
+      selectedIds: string[]
       selectedElement: { frameId: string; selector: string } | null
+      pageLayerPicks: Record<string, string[]> | null
       elementPanelOpen: boolean
       inspectorOpen: boolean
       notice?: string
@@ -319,6 +321,93 @@ describe.skipIf(!findBrowserPath())('page camera and snapping', { timeout: 30_00
     await waitState('the painted background layer is selected', () => {
       return window.pageState().selectedElement?.selector === '#backdrop'
     })
+  })
+
+  it('marquees intersected layers across artboards until a whole artboard enters the marquee', async () => {
+    await page.evaluateOnNewDocument(() => Object.assign(window, { __DOOP_PERSONAL_DESKTOP__: true }))
+    const board = (id: string, x: number, name: string) => ({
+      ...frame(id, 'first', x),
+      html: `<body style="margin:0"><div id="tile" data-doop-name="${name}" style="position:absolute;left:70px;top:50px;width:50px;height:40px;background:coral"></div></body>`,
+    })
+    const first = board('board-a', 0, 'Layer A')
+    const second = board('board-b', 250, 'Layer B')
+    await load(canvas([first, second]))
+    const host = (await page.waitForSelector('iframe[title="board-a"]'))!
+    const neighbor = (await page.waitForSelector('iframe[title="board-b"]'))!
+    await (await host.contentFrame())!.waitForSelector('#tile')
+    await (await neighbor.contentFrame())!.waitForSelector('#tile')
+    const box = (await host.boundingBox())!
+    const point = (x: number, y: number) => [box.x + (x * box.width) / 200, box.y + (y * box.height) / 200] as const
+    const state = () => page.evaluate(() => window.pageState())
+
+    await page.mouse.move(...point(-12, -14))
+    await page.mouse.down()
+    try {
+      await page.mouse.move(...point(34, 85), { steps: 5 })
+      await page.waitForSelector('[data-canvas-marquee]')
+      expect(await state()).toMatchObject({ selectedIds: [], selectedElement: null, pageLayerPicks: null })
+      await page.mouse.move(...point(90, 85), { steps: 5 })
+      await waitState(
+        'the marquee selects a direct layer',
+        () => window.pageState().selectedElement?.selector === '#tile',
+      )
+      expect((await state()).selectedElement).toEqual({ frameId: 'board-a', selector: '#tile' })
+      await page.mouse.move(...point(343, 112), { steps: 5 })
+      await page.waitForFunction(() => document.querySelectorAll('[data-selection-group]').length === 2)
+      expect(await state()).toMatchObject({
+        selectedIds: [],
+        pageLayerPicks: { 'board-a': ['#tile'], 'board-b': ['#tile'] },
+      })
+      await page.mouse.move(...point(272, 216), { steps: 5 })
+      await page.waitForFunction(() => document.querySelectorAll('[data-frame-selection]').length === 2)
+      expect((await state()).selectedIds).toEqual(['board-a', 'board-b'])
+      await page.mouse.move(...point(343, 112), { steps: 5 })
+      await page.waitForFunction(() => document.querySelectorAll('[data-selection-group]').length === 2)
+    } finally {
+      await page.mouse.up()
+    }
+    await page.waitForSelector('[data-canvas-marquee]', { hidden: true })
+    expect(await state()).toMatchObject({
+      selectedIds: [],
+      pageLayerPicks: { 'board-a': ['#tile'], 'board-b': ['#tile'] },
+    })
+    expect(await page.evaluate(() => [window.frameHtml('board-a'), window.frameHtml('board-b')])).toEqual([
+      first.html,
+      second.html,
+    ])
+  })
+
+  it('keeps frame grips until an artboard actually moves and restores them when Escape cancels', async () => {
+    await page.evaluateOnNewDocument(() => Object.assign(window, { __DOOP_PERSONAL_DESKTOP__: true }))
+    const source = frame('board', 'first', 0)
+    await load(canvas([source]))
+    const host = (await page.waitForSelector('iframe[title="board"]'))!
+    await (await host.contentFrame())!.waitForSelector('h1')
+    const box = (await host.boundingBox())!
+    const title = (await (await page.waitForSelector('[data-frame-title]'))!.boundingBox())!
+    await page.mouse.click(title.x + 9, title.y + title.height / 2)
+    await page.waitForSelector('[data-frame-resize-handles]')
+    const x = box.x + box.width / 2
+    const y = box.y + box.height * 0.8
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    try {
+      await page.mouse.move(x + 2, y)
+      expect(await host.boundingBox()).toEqual(box)
+      expect(await page.$('[data-frame-size]')).not.toBeNull()
+      await page.mouse.move(x + 35, y + 24, { steps: 6 })
+      await page.waitForFunction(
+        () => !document.querySelector('[data-frame-selection], [data-frame-size], [data-frame-resize-handles]'),
+      )
+      expect((await host.boundingBox())?.x).toBeGreaterThan(box.x + 17)
+      await page.keyboard.press('Escape')
+      await page.waitForSelector('[data-frame-resize-handles]')
+      expect(await host.boundingBox()).toEqual(box)
+    } finally {
+      await page.mouse.up()
+    }
+    expect(await page.evaluate(() => window.pageState().selectedId)).toBe('board')
+    expect(await page.evaluate(() => window.frameHtml('board'))).toBe(source.html)
   })
 
   it('opens the web link under a ⌘-click, not the one hovered a moment before', async () => {

@@ -271,6 +271,7 @@ export function LayersPanel({
   const selectedId = useStore((s) => s.selectedId)
   const selectedIds = useStore((s) => s.selectedIds)
   const selectedElement = useStore((s) => s.selectedElement)
+  const pageLayerPicks = useStore((s) => s.pageLayerPicks)
   /* every row of a multi-element pick is highlighted; a string key keeps
      the selection identity-stable between store updates */
   const pickedKeys = useStore((s) =>
@@ -278,7 +279,9 @@ export function LayersPanel({
       ? pickedSelectors(s)
           .map((selector) => rowKey(s.selectedElement!.frameId, selector))
           .join('\n')
-      : '',
+      : Object.entries(s.pageLayerPicks ?? {})
+          .flatMap(([frameId, selectors]) => selectors.map((selector) => rowKey(frameId, selector)))
+          .join('\n'),
   )
   const pickedRows = useMemo(() => new Set(pickedKeys.split('\n')), [pickedKeys])
   const setLayersOpen = useStore((s) => s.setLayersOpen)
@@ -319,6 +322,11 @@ export function LayersPanel({
         return next
       })
     }
+  }
+  const [seenPagePicks, setSeenPagePicks] = useState(pageLayerPicks)
+  if (seenPagePicks !== pageLayerPicks) {
+    setSeenPagePicks(pageLayerPicks)
+    if (pageLayerPicks) setExpanded((prev) => new Set([...prev, ...Object.keys(pageLayerPicks)]))
   }
 
   /* ⌥L (Collapse layers) folds every row */
