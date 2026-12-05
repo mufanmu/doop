@@ -1,9 +1,10 @@
 import { cssList, splitCssWords } from '../lib/objectProperties'
-import { SHADOW_MARGIN, type ArtboardShadow } from '../../shared/artboardShadows'
+import { SHADOW_MARGIN, type ArtboardPaint, type ArtboardShadow } from '../../shared/artboardShadows'
 import { DOOP_ATTR } from '../../shared/doopAttrs'
 import { frameHeight, frameWidth } from './bleed'
 import { postToEditor } from './channel'
 import { designRect, ownRotation, renderScale, sizable } from './geometry'
+import { textShadowPaint } from './textShadowPaint'
 import { requestAnimationFrame } from './timers'
 import type { Rect } from './types'
 
@@ -14,7 +15,7 @@ function collectShadows(): ArtboardShadow[] {
   const height = frameHeight()
   const out: ArtboardShadow[] = []
 
-  function visit(el: HTMLElement, clip: Rect, parentOpacity: number) {
+  function visit(el: HTMLElement, clip: Rect, parentOpacity: number, parentPaintsText: boolean) {
     const style = getComputedStyle(el)
     const opacity = parentOpacity * Number(style.opacity)
     if (style.display === 'none' || !opacity || style.contentVisibility === 'hidden') return
@@ -41,6 +42,7 @@ function collectShadows(): ArtboardShadow[] {
       })
       if (nearEdge && (root || (sizable(el) && el.offsetWidth > 0 && el.offsetHeight > 0))) {
         out.push({
+          kind: 'box',
           box: root
             ? paintBox
             : {
@@ -70,7 +72,25 @@ function collectShadows(): ArtboardShadow[] {
     const bottom = clipY ? Math.min(clip.y + clip.height, rect.y + rect.height) : clip.y + clip.height
     if (right <= x || bottom <= y || (x >= 0 && y >= 0 && right <= width && bottom <= height)) return
     const childrenClip = { x, y, width: right - x, height: bottom - y }
-    for (const child of el.children) if (child instanceof HTMLElement) visit(child, childrenClip, opacity)
+    // Use the untransformed range only where the canvas can paint the same glyphs.
+    const paintsText =
+      parentPaintsText &&
+      style.transform === 'none' &&
+      style.rotate === 'none' &&
+      style.scale === 'none' &&
+      style.clipPath === 'none' &&
+      style.maskImage === 'none' &&
+      style.filter === 'none'
+    if (
+      paintsText &&
+      style.visibility === 'visible' &&
+      style.textShadow !== 'none' &&
+      style.writingMode === 'horizontal-tb' &&
+      style.textTransform === 'none'
+    ) {
+      out.push(...textShadowPaint(el, style, childrenClip, opacity))
+    }
+    for (const child of el.children) if (child instanceof HTMLElement) visit(child, childrenClip, opacity, paintsText)
   }
 
   visit(
@@ -82,23 +102,34 @@ function collectShadows(): ArtboardShadow[] {
       height: height + 2 * SHADOW_MARGIN,
     },
     1,
+    true,
   )
   return out
 }
 
 let observer: MutationObserver | null = null
 let pending = false
-let last = '[]'
+let last = ''
+
+function clipsCorners(el: HTMLElement) {
+  const { overflowX, overflowY } = getComputedStyle(el)
+  return /^(hidden|clip)$/.test(overflowX) && /^(hidden|clip)$/.test(overflowY)
+}
+
 function schedule() {
   if (pending) return
   pending = true
   requestAnimationFrame(() => {
     pending = false
-    const shadows = collectShadows()
-    const next = JSON.stringify(shadows)
+    if (!document.body) return
+    const paint: ArtboardPaint = {
+      shadows: collectShadows(),
+      clipsCorners: { html: clipsCorners(document.documentElement), body: clipsCorners(document.body) },
+    }
+    const next = JSON.stringify(paint)
     if (next === last) return
     last = next
-    postToEditor({ type: 'doop:artboard-shadows', shadows })
+    postToEditor({ type: 'doop:artboard-shadows', ...paint })
   })
 }
 

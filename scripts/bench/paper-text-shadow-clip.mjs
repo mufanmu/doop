@@ -1,14 +1,18 @@
+/* eslint-disable no-undef -- Puppeteer callbacks use the page's globals. */
 import assert from 'node:assert/strict'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
+import { setTimeout } from 'node:timers/promises'
+import { pathToFileURL } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import sharp from 'sharp'
 
-const [address, output, interFile] = process.argv.slice(2)
+const [address, output, interFile, mode] = process.argv.slice(2)
 assert(
   address && output && interFile,
-  'Usage: node scripts/bench/paper-text-shadow-clip.mjs <personal origin> <evidence directory> <Inter Regular WOFF2>',
+  'Usage: node scripts/bench/paper-text-shadow-clip.mjs <personal origin> <evidence directory> <Inter Regular WOFF2> [--baseline]',
 )
+assert(mode === undefined || mode === '--baseline')
 const origin = new URL(address)
 assert(origin.protocol === 'http:' && origin.hostname === '127.0.0.1' && origin.port)
 await mkdir(output, { recursive: true })
@@ -30,17 +34,19 @@ const path = `/api/canvases/${id}`
 const { pages } = await api(path)
 await api(`${path}/pages/${pages[0].id}/background`, { color: '#282828' }, 'PUT')
 const add = (frame) => api(`${path}/frames`, frame)
-const body = 'margin:0;width:100%;height:100%;position:relative;background:white;overflow:hidden'
+// Keep the authored artboard's own overflow boundary in the independent, wider viewport.
+const body = (width, height) =>
+  `margin:0;width:${width}px;height:${height}px;position:relative;contain:layout;background:white;overflow:hidden`
+const htmlRoot = '<!doctype html><html style="background:#282828">'
 const text = await add({
   name: '字形',
   x: -320,
   y: -140,
   width: 220,
   height: 140,
-  html: `<!doctype html><html><head><style>
+  html: `${htmlRoot}<head><style>
     @font-face { font-family: Inter; src: url(data:font/woff2;base64,${inter}) format('woff2'); font-weight: 400 }
-    html { width:100%; height:100% }
-  </style></head><body style="${body}">
+  </style></head><body style="${body(220, 140)}">
     <div id="glyph" data-doop-text data-doop-name="H" style="position:absolute;left:166px;top:30px;font:400 64px/78px Inter,sans-serif;color:#000">H</div>
   </body></html>`,
 })
@@ -50,7 +56,7 @@ const avatar = await add({
   y: -140,
   width: 120,
   height: 120,
-  html: `<!doctype html><html style="width:100%;height:100%"><body style="${body}">
+  html: `${htmlRoot}<body style="${body(120, 120)}">
     <div id="photo" data-doop-name="头像内容" style="position:absolute;left:14px;top:14px;width:130px;height:100px;background:#ddd"></div>
   </body></html>`,
 })
@@ -66,10 +72,14 @@ const browser = await puppeteer.launch({
   defaultViewport: viewport,
 })
 const page = await browser.newPage()
+const offline = await browser.newPage()
+await offline.setViewport({ width: 410, height: 260, deviceScaleFactor: viewport.deviceScaleFactor })
+await offline.setRequestInterception(true)
+offline.on('request', (request) => (/^https?:/.test(request.url()) ? request.abort() : request.continue()))
 const modifier = process.platform === 'darwin' ? 'Meta' : 'Control'
 const url = new URL(`/c/${id}`, origin).href
 const errors = []
-const checks = { viewport, text: {}, avatar: {} }
+const checks = { viewport, browser: await browser.version(), text: {}, avatar: {}, native: {} }
 const field = (label) => `input[aria-label="${label}"]`
 const clip = 'button[aria-label="裁剪溢出内容"]'
 page.setDefaultTimeout(8000)
@@ -81,6 +91,7 @@ async function shortcut(key) {
   await page.keyboard.up(modifier)
 }
 async function open() {
+  await page.bringToFront()
   await page.goto(url)
   await page.waitForSelector('.stage [data-frame-title]')
   const activity = await page.$('button[aria-label="关闭面板"]')
@@ -109,16 +120,19 @@ async function board(frame) {
   await page.mouse.click(x, y)
   await page.waitForSelector(`[data-row-key="${frame.id}"][aria-selected="true"]`)
 }
-async function layer(frame, selector) {
+async function layer(frame, selector, point) {
   const { element, inner } = await frameOf(frame)
   await inner.waitForSelector(selector)
   const box = await element.boundingBox()
-  const [x, y] = await inner.$eval(selector, (el) => {
-    const r = el.getBoundingClientRect()
-    return [(r.x + r.width / 2) / innerWidth, (r.y + r.height / 2) / innerHeight]
-  })
+  const [x, y] =
+    point ??
+    (await inner.$eval(selector, (el) => {
+      const r = el.getBoundingClientRect()
+      return [r.x + r.width / 2, r.y + r.height / 2]
+    }))
+  const [width, height] = await inner.evaluate(() => [innerWidth, innerHeight])
   await page.keyboard.down(modifier)
-  await page.mouse.click(box.x + x * box.width, box.y + y * box.height)
+  await page.mouse.click(box.x + (x / width) * box.width, box.y + (y / height) * box.height)
   await page.keyboard.up(modifier)
   await page.waitForSelector(`[data-row-key="${frame.id}|${selector}"][aria-selected="true"]`)
   return inner
@@ -143,6 +157,12 @@ async function undo(frame) {
 function waitOverflow(inner, overflow) {
   return inner.waitForFunction((value) => getComputedStyle(document.body).overflow === value, {}, overflow)
 }
+async function setClip(frame, inner, overflow) {
+  const saved = frameSave(frame)
+  await page.click(clip)
+  await waitOverflow(inner, overflow)
+  await (await saved).json()
+}
 function waitShadow(inner, expected) {
   return inner.waitForFunction(
     (value) => getComputedStyle(document.querySelector('#glyph')).textShadow.includes(value),
@@ -150,34 +170,39 @@ function waitShadow(inner, expected) {
     expected,
   )
 }
-async function capture(frame, name) {
-  const { surface } = await frameOf(frame)
-  const dir = join(output, `${name}.png`)
-  await page.screenshot({ path: dir })
+async function measure(frame, name, surface, leftInset, topInset) {
+  const image = join(output, `${name}.png`)
   const dpr = viewport.deviceScaleFactor
-  const left = Math.round((surface.x - 16) * dpr)
-  const top = Math.round((surface.y - 20) * dpr)
-  const width = surface.width + 80
-  const height = surface.height + 44
-  const cropped = await sharp(dir)
+  const left = Math.round((surface.x - leftInset) * dpr)
+  const top = Math.round((surface.y - topInset) * dpr)
+  const width = frame.width + 64 + leftInset
+  const height = frame.height + 24 + topInset
+  const cropped = await sharp(image)
     .extract({ left, top, width: width * dpr, height: height * dpr })
     .removeAlpha()
-    .resize(width, height)
     .raw()
     .toBuffer()
-  await sharp(cropped, { raw: { width, height, channels: 3 } })
+  await sharp(cropped, { raw: { width: width * dpr, height: height * dpr, channels: 3 } })
+    .resize(width, height)
     .png()
     .toFile(join(output, `${name}-crop.png`))
-  const pixel = (x, y) =>
-    Array.from(cropped.subarray(((y + 20) * width + x + 16) * 3, ((y + 20) * width + x + 16) * 3 + 3))
+  const pixel = (x, y) => {
+    const offsetX = (x + leftInset) * dpr + Math.floor(dpr / 2)
+    const offsetY = (y + topInset) * dpr + Math.floor(dpr / 2)
+    const offset = (offsetY * width * dpr + offsetX) * 3
+    return Array.from(cropped.subarray(offset, offset + 3))
+  }
   let coloredGlyphInside = 0
   let coloredGlyphOutside = 0
+  let paintedOutsidePoint = null
   for (let y = 20; y < 125; y++) {
-    for (let x = 0; x < Math.min(width - 16, 270); x++) {
+    for (let x = 0; x < Math.min(frame.width + 60, 280); x++) {
       const [r, g, b] = pixel(x, y)
       if (r > g + 40 && r > b + 20) {
-        if (x >= surface.width) coloredGlyphOutside++
-        else coloredGlyphInside++
+        if (x >= frame.width + 2) {
+          coloredGlyphOutside++
+          paintedOutsidePoint = [x, y]
+        } else coloredGlyphInside++
       }
     }
   }
@@ -185,10 +210,90 @@ async function capture(frame, name) {
     surface,
     coloredGlyphInside,
     coloredGlyphOutside,
+    paintedOutsidePoint,
     corner: pixel(16, 16),
     middle: pixel(80, 55),
-    pastRight: pixel(surface.width + 8, 55),
+    pastRight: pixel(frame.width + 8, 55),
   }
+}
+async function capture(frame, name) {
+  const { inner, surface, element } = await frameOf(frame)
+  await page.evaluate(async () => {
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    await Promise.all([...document.querySelectorAll('[data-artboard-shadows] img')].map((img) => img.decode()))
+  })
+  await page.screenshot({ path: join(output, `${name}.png`) })
+  const view = await inner.evaluate(() => [innerWidth, innerHeight])
+  const radius = await element.evaluate((el) => getComputedStyle(el.closest('[data-frame-surface]')).borderRadius)
+  assert.deepEqual(view, [frame.width, frame.height])
+  assert.deepEqual([surface.width, surface.height], view)
+  return { ...(await measure(frame, name, surface, 16, 20)), view, radius }
+}
+
+async function compareNative(frame, name) {
+  const saved = (await api(path)).frames.find(({ id }) => id === frame.id)
+  assert.deepEqual([saved.width, saved.height], [frame.width, frame.height])
+  const dir = resolve(output, name)
+  await mkdir(dir, { recursive: true })
+  await writeFile(join(dir, 'source.html'), saved.html)
+  await page.browserContext().setDownloadBehavior({ policy: 'allow', downloadPath: dir })
+  const exportButton = 'button[title="导出 HTML"]'
+  await page.waitForSelector(exportButton)
+  const summary = await page.$('details:not([open]):has(button[title="导出 HTML"]) > summary')
+  if (summary) await summary.click()
+  await page.locator(exportButton).click()
+  const exportedName = `${frame.name}.html`
+  const exported = join(dir, exportedName)
+  let html
+  for (let attempt = 0; attempt < 50 && html === undefined; attempt++) {
+    html = await readFile(exported, 'utf8').catch((error) => {
+      if (error.code !== 'ENOENT') throw error
+    })
+    if (html === undefined) await setTimeout(100)
+  }
+  assert(html?.includes('contain: layout') || html?.includes('contain:layout'))
+  assert(!html.includes('data-artboard-shadows'))
+  const surface = { x: 0, y: 0, width: frame.width, height: frame.height }
+  const variants = {}
+  await offline.bringToFront()
+  for (const [kind, file] of Object.entries({ source: 'source.html', export: exportedName })) {
+    await offline.goto(pathToFileURL(join(dir, file)).href)
+    if (frame === text) await offline.evaluate(() => document.fonts.load('64px Inter'))
+    const png = `${name}/${kind}`
+    await offline.screenshot({ path: join(output, `${png}.png`) })
+    variants[kind] = await measure(frame, png, surface, 0, 0)
+  }
+  assert.deepEqual(variants.export, variants.source)
+  const sourceImage = await readFile(join(dir, 'source.png'))
+  assert(sourceImage.equals(await readFile(join(dir, 'export.png'))))
+  await page.bringToFront()
+  checks.native[name] = variants
+}
+async function compareOutside(frame, state, editorImage, nativeImage) {
+  const dpr = viewport.deviceScaleFactor
+  const region = { left: (frame.width + 2) * dpr, top: 25 * dpr, width: 54 * dpr, height: 95 * dpr }
+  const pixels = (image, extract) => sharp(join(output, image)).extract(extract).removeAlpha().raw().toBuffer()
+  const [native, editor] = await Promise.all([
+    pixels(nativeImage, region),
+    pixels(editorImage, {
+      ...region,
+      left: region.left + Math.round(state.surface.x * dpr),
+      top: region.top + Math.round(state.surface.y * dpr),
+    }),
+  ])
+  let maxChannelDelta = 0
+  let total = 0
+  for (let i = 0; i < native.length; i += 3) {
+    const delta = Math.max(
+      Math.abs(native[i] - editor[i]),
+      Math.abs(native[i + 1] - editor[i + 1]),
+      Math.abs(native[i + 2] - editor[i + 2]),
+    )
+    maxChannelDelta = Math.max(maxChannelDelta, delta)
+    total += delta
+  }
+  const pixelCount = region.width * region.height
+  return { pixelCount, maxChannelDelta, meanMaxChannelDelta: total / pixelCount }
 }
 const textPaint = (inner) =>
   inner.$eval('#glyph', (el) => {
@@ -197,11 +302,16 @@ const textPaint = (inner) =>
     return { textShadow: s.textShadow, boxShadow: s.boxShadow, font: s.font, bounds: [r.x, r.y, r.width, r.height] }
   })
 const readShadowField = () =>
-  page.$eval(field('阴影颜色'), (el) => ({
-    value: el.value,
-    placeholder: el.placeholder,
-    rect: el.closest('[data-property-field]').getBoundingClientRect().toJSON(),
-  }))
+  page.$eval(field('阴影颜色'), (el) => {
+    const field = el.closest('[data-property-field]')
+    const swatch = field.querySelector('span[style]')
+    return {
+      value: el.value,
+      placeholder: el.placeholder,
+      rect: field.getBoundingClientRect().toJSON(),
+      swatch: getComputedStyle(swatch).backgroundColor,
+    }
+  })
 
 try {
   await page.evaluateOnNewDocument(() => {
@@ -249,9 +359,13 @@ try {
   await undo(text)
   await waitShadow(inner, '24px 2px 12px')
   await board(text)
-  await page.click(clip)
-  await waitOverflow(inner, 'visible')
+  await setClip(text, inner, 'visible')
   checks.text.unclipped = await capture(text, 'glyph-unclipped')
+  await undo(text)
+  await waitOverflow(inner, 'hidden')
+  checks.text.clipUndone = await capture(text, 'glyph-clip-undone')
+  assert.equal(checks.text.clipUndone.coloredGlyphOutside, 0)
+  await setClip(text, inner, 'visible')
   await layer(text, '#glyph')
   await input('阴影横向偏移', 38)
   await waitShadow(inner, '38px 2px 12px')
@@ -272,17 +386,45 @@ try {
   checks.text.reopened = { ...(await capture(text, 'glyph-reopened')), paint: await textPaint(inner) }
   checks.text.reopened.field = await readShadowField()
   assert.equal(checks.text.reopened.field.value.toUpperCase(), '#CC3366')
+  assert.equal(checks.text.reopened.field.swatch, 'rgb(204, 51, 102)')
+  await board(text)
+  await compareNative(text, 'glyph-visible-html')
+  await setClip(text, inner, 'hidden')
+  checks.text.closed = await capture(text, 'glyph-closed')
+  await compareNative(text, 'glyph-hidden-html')
+  await undo(text)
+  await waitOverflow(inner, 'visible')
+  checks.text.closeUndone = await capture(text, 'glyph-close-undone')
+  if (!mode) {
+    const [x, y] = checks.text.closeUndone.paintedOutsidePoint
+    const { surface } = await frameOf(text)
+    await page.mouse.click(surface.x + text.width + 65, surface.y + text.height + 36)
+    const hit = await page.evaluate(
+      (x, y) => document.elementFromPoint(x, y)?.closest('[data-frame-surface], [data-artboard-shadows]') !== null,
+      surface.x + x,
+      surface.y + y,
+    )
+    assert(!hit)
+    await page.mouse.click(surface.x + x, surface.y + y)
+    assert.equal(await page.$(`[data-row-key="${text.id}"][aria-selected="true"]`), null)
+    checks.text.hit = { outsidePaintedPoint: [x, y], targetsFrame: hit, selectedBoard: false }
+    await layer(text, '#glyph')
+    checks.text.hit.insideSelection = '#glyph'
+  }
 
   await board(avatar)
   const avatarDoc = (await frameOf(avatar)).inner
+  const savedRadius = frameSave(avatar)
   await input('圆角半径', 60)
   await avatarDoc.waitForFunction(() => getComputedStyle(document.body).borderTopLeftRadius === '60px')
+  await (await savedRadius).json()
   checks.avatar.clipped = await capture(avatar, 'avatar-clipped')
   assert(checks.avatar.clipped.corner.every((channel) => channel < 64))
   assert.deepEqual(checks.avatar.clipped.middle, [221, 221, 221])
-  await page.click(clip)
-  await waitOverflow(avatarDoc, 'visible')
+  await compareNative(avatar, 'avatar-hidden-html')
+  await setClip(avatar, avatarDoc, 'visible')
   checks.avatar.unclipped = await capture(avatar, 'avatar-unclipped')
+  await compareNative(avatar, 'avatar-visible-html')
   await undo(avatar)
   await waitOverflow(avatarDoc, 'hidden')
   checks.avatar.undone = await capture(avatar, 'avatar-undone')
@@ -292,14 +434,63 @@ try {
     {},
     clip,
   )
-  const saveReappliedClip = frameSave(avatar)
-  await page.click(clip)
-  await waitOverflow(avatarDoc, 'visible')
-  await (await saveReappliedClip).json()
+  await setClip(avatar, avatarDoc, 'visible')
   await open()
   await board(avatar)
   await waitOverflow((await frameOf(avatar)).inner, 'visible')
   checks.avatar.reopened = await capture(avatar, 'avatar-reopened')
+  if (!mode) {
+    await layer(avatar, '#photo', [16, 16])
+    checks.avatar.cornerSelection = '#photo'
+  }
+  await board(avatar)
+  await setClip(avatar, (await frameOf(avatar)).inner, 'hidden')
+  await board(text)
+  await setClip(text, (await frameOf(text)).inner, 'hidden')
+  await open()
+  await board(avatar)
+  await waitOverflow((await frameOf(avatar)).inner, 'hidden')
+  checks.avatar.reopenedHidden = await capture(avatar, 'avatar-reopened-hidden')
+  await board(text)
+  await waitOverflow((await frameOf(text)).inner, 'hidden')
+  checks.text.reopenedHidden = await capture(text, 'glyph-reopened-hidden')
+
+  const nativeText = checks.native['glyph-visible-html'].source
+  const nativeCircle = checks.native['avatar-visible-html'].source
+  assert(nativeText.coloredGlyphOutside > 0)
+  assert.equal(checks.native['glyph-hidden-html'].source.coloredGlyphOutside, 0)
+  assert.equal(checks.text.closed.coloredGlyphOutside, 0)
+  assert.equal(checks.text.reopenedHidden.coloredGlyphOutside, 0)
+  assert.deepEqual(checks.avatar.reopenedHidden.corner, checks.avatar.clipped.corner)
+  assert(
+    checks.avatar.clipped.corner.every(
+      (value, channel) => Math.abs(value - checks.native['avatar-hidden-html'].source.corner[channel]) <= 2,
+    ),
+  )
+  assert.deepEqual(nativeCircle.corner, [221, 221, 221])
+  if (mode === '--baseline') {
+    assert.equal(checks.text.reopened.coloredGlyphOutside, 0)
+    assert.notDeepEqual(checks.avatar.reopened.corner, nativeCircle.corner)
+  } else {
+    for (const [state, image] of Object.entries({
+      edited: 'edited',
+      reopened: 'reopened',
+      closeUndone: 'close-undone',
+    })) {
+      const sample = checks.text[state]
+      assert(sample.coloredGlyphOutside > 0)
+      sample.nativeDifference = await compareOutside(
+        text,
+        sample,
+        `glyph-${image}.png`,
+        'glyph-visible-html/export.png',
+      )
+      assert(sample.nativeDifference.maxChannelDelta <= 2)
+    }
+    for (const state of [checks.avatar.unclipped, checks.avatar.reopened]) {
+      assert.deepEqual(state.corner, nativeCircle.corner)
+    }
+  }
   assert.deepEqual(errors, [])
 } catch (error) {
   await page.screenshot({ path: join(output, 'failure.png') })
