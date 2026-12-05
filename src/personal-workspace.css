@@ -617,6 +617,11 @@ html[data-doop-personal]
   background: var(--sub);
 }
 
+.dark [data-personal-file-grid] [data-slot='tile-cover'] {
+  background-color: #282828;
+  border-color: transparent;
+}
+
 [data-personal-file-grid] [data-slot='tile-cover'] img {
   /* The cover's 1px border contributes to the inset of 8px per 512px. */
   padding: max(0px, calc(1.5625% - 1px));
