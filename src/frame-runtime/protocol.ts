@@ -33,6 +33,7 @@ import type {
   StylePatch,
 } from '../lib/frameBridge'
 import type { DropTarget, FlowPlacement } from '../lib/layers'
+import type { MeasureLine } from '../lib/measure'
 import type { TextFormatCommand, TextFormatState } from '../lib/richText'
 import type { SelectionColor, SelectionColorEdit } from './selectionColors'
 import type { DrawingHit, HitInfo, HoverHit } from './hit'
@@ -152,8 +153,15 @@ export interface FrameRequests {
   'doop:select': { send: { selector: string }; reply: { hit: HitInfo | null } }
   /** where a selector's element is now: comment pins, outlines of a pick */
   'doop:locate': {
-    send: { selector: string }
-    reply: { selector: string; rect: Rect | null; sizable: boolean; rotation: number; box: Size | null }
+    send: { selector: string; includePositionGuides?: boolean }
+    reply: {
+      selector: string
+      rect: Rect | null
+      sizable: boolean
+      rotation: number
+      box: Size | null
+      positionGuides?: MeasureLine[]
+    }
   }
   /** the live document with what an image export needs captured in; null when it could not be read */
   'doop:snapshot': { send: NoFields; reply: { html: string | null } }

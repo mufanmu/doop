@@ -35,6 +35,7 @@ import {
   linkHrefAt,
   measure,
   moveHit,
+  positionGuides,
   probe,
   probeTarget,
 } from './hit'
@@ -211,6 +212,7 @@ function locate(d: EditorMessageOf<'doop:locate'>): void {
     sizable: canSize,
     rotation: canSize ? ownRotation(target!) || 0 : 0,
     box: target && found ? renderedBox(target, found) : null,
+    positionGuides: d.includePositionGuides && target && found ? positionGuides(target, found) : undefined,
   })
 }
 

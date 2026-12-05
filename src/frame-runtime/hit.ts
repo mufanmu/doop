@@ -1,9 +1,11 @@
 import type { ElementMeasure } from '../lib/frameBridge'
+import { positionGuideLines, type MeasureLine, type PositionEdge } from '../lib/measure'
 import { overflowElementsAt } from './artboardOverflow'
 import { viewX } from './bleed'
 import { isLocked, styleTarget } from './dom'
 import { editing } from './edit'
 import { cssPath, designRect, elementGeometry, ownRotation, parentBounds, renderedBox, sizable } from './geometry'
+import { layoutValue } from './inspect'
 import type { Rect, Size } from './types'
 import { DOOP_ATTR } from '../../shared/doopAttrs'
 
@@ -29,6 +31,7 @@ export interface HitInfo {
   box: Size
   locked: boolean
   snapRects?: Rect[]
+  positionGuides?: MeasureLine[]
 }
 
 export interface DrawingHit {
@@ -59,21 +62,36 @@ function selectorList(selected: Selected): unknown[] {
   return Array.isArray(selected) ? selected : selected ? [selected] : []
 }
 
+export function positionGuides(el: Element, rect: Rect): MeasureLine[] | undefined {
+  if (!(el instanceof HTMLElement) || !el.offsetParent) return
+  const css = getComputedStyle(el)
+  if (css.position !== 'absolute') return
+  const inset = (edge: PositionEdge) => {
+    const value =
+      typeof el.computedStyleMap === 'function' ? layoutValue(el, edge, css) : el.style.getPropertyValue(edge)
+    return !!value && value !== 'auto'
+  }
+  const edges = (['left', 'right', 'top', 'bottom'] as const).filter(inset)
+  return positionGuideLines(rect, parentBounds(el, el.offsetParent), edges)
+}
+
 export function hitInfo(el: Element): HitInfo {
   let snippet = el.outerHTML || ''
   if (snippet.length > 400) snippet = snippet.slice(0, 397) + '...'
   const canSize = sizable(el)
+  const rect = designRect(el)
   return {
     selector: cssPath(el),
     elementId: el.getAttribute(DOOP_ATTR.id) || undefined,
     tag: el.tagName.toLowerCase(),
     text: (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 80),
     snippet,
-    rect: designRect(el),
+    rect,
     sizable: canSize,
     rotation: canSize ? ownRotation(el) || 0 : 0,
-    box: renderedBox(el, designRect(el)),
+    box: renderedBox(el, rect),
     locked: isLocked(el),
+    positionGuides: canSize ? positionGuides(el, rect) : undefined,
   }
 }
 

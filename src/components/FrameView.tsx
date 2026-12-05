@@ -107,6 +107,8 @@ import { composeFrame, frameSource, useComposedFrame } from '@/lib/frameCompose'
 import { canvasFonts } from '../lib/customFonts'
 import { t as translate, useT } from '../lib/i18n'
 import { isPersonalLocal } from '../lib/personalLocal'
+import type { MeasureLine } from '../lib/measure'
+import { ParentPositionGuides } from './MeasureOverlay'
 import { McpFrameActivity } from './McpFrameActivity'
 import { GradientCanvasHandles } from './GradientCanvasHandles'
 import { useCanvasGradientTarget } from '../lib/canvasGradientTarget'
@@ -342,6 +344,7 @@ interface ProbeHit {
   box?: { width: number; height: number }
   /** inside a locked layer: selectable, but it takes no edits */
   locked?: boolean
+  positionGuides?: MeasureLine[]
 }
 
 /* what a surface click's probe is for; see `probeIntent` */
@@ -353,10 +356,11 @@ function locate(
   iframe: HTMLIFrameElement | null,
   selector: string,
   then: (found: FrameRequests['doop:locate']['reply']) => void,
+  includePositionGuides?: boolean,
 ) {
   const win = iframe?.contentWindow
   if (!win) return
-  void askFrameWindow(win, 'doop:locate', { selector }).then((reply) => {
+  void askFrameWindow(win, 'doop:locate', { selector, includePositionGuides }).then((reply) => {
     if (reply) then(reply)
   })
 }
@@ -1754,18 +1758,23 @@ export const FrameView = memo(function FrameView({
   useEffect(() => {
     if (!runtimeReady || !probeSel || probeSel === FRAME_COMMENT_SELECTOR) return
     /* Refresh both the outline and handle eligibility after style edits. */
-    locate(iframeRef.current, probeSel, (found) =>
-      setProbeState((p) => {
-        if (!p || p.selector !== found.selector) return p
-        if (!found.rect) return null
-        return {
-          ...p,
-          rect: found.rect,
-          sizable: found.sizable === true,
-          rotation: typeof found.rotation === 'number' ? found.rotation : 0,
-          ...(found.box ? { box: found.box } : {}),
-        }
-      }),
+    locate(
+      iframeRef.current,
+      probeSel,
+      (found) =>
+        setProbeState((p) => {
+          if (!p || p.selector !== found.selector) return p
+          if (!found.rect) return null
+          return {
+            ...p,
+            rect: found.rect,
+            sizable: found.sizable === true,
+            rotation: typeof found.rotation === 'number' ? found.rotation : 0,
+            ...(found.box ? { box: found.box } : {}),
+            positionGuides: found.positionGuides,
+          }
+        }),
+      isPersonalLocal(),
     )
   }, [runtimeReady, html, probeSel])
   useEffect(() => {
@@ -3036,7 +3045,12 @@ export const FrameView = memo(function FrameView({
                 />
               )}
               {furnitureShown && !gradientShown && !resizing && !stream && probe && (
-                <FlexCanvasHandles key={probe.selector} frame={frame} selector={probe.selector} />
+                <>
+                  {isPersonalLocal() && !!probe.positionGuides?.length && (
+                    <ParentPositionGuides lines={probe.positionGuides} />
+                  )}
+                  <FlexCanvasHandles key={probe.selector} frame={frame} selector={probe.selector} />
+                </>
               )}
             </div>
             {/* someone else just changed this frame: their highlight, the remote
