@@ -1,5 +1,9 @@
 export const personal = {
   workspace: 'Personal workspace',
+  files: 'Local files',
+  searchFiles: 'Search files',
+  noMatchingFiles: 'No files match your search.',
+  commentHistory: 'Comments',
   emptyCanvas: 'Create a canvas to start designing. Your work is saved on this computer.',
   localDescription: 'Your canvases and preferences are stored on this computer.',
   reopenWorkspace: 'Reopen the personal workspace',

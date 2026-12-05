@@ -1,5 +1,9 @@
 export const personal = {
   workspace: 'Espaço pessoal',
+  files: 'Arquivos locais',
+  searchFiles: 'Buscar arquivos',
+  noMatchingFiles: 'Nenhum arquivo corresponde à busca.',
+  commentHistory: 'Comentários',
   emptyCanvas: 'Crie um canvas para começar a desenhar. Seu trabalho fica salvo neste computador.',
   localDescription: 'Seus canvas e preferências são armazenados neste computador.',
   reopenWorkspace: 'Reabrir o espaço pessoal',

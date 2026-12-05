@@ -56,6 +56,7 @@ import {
   ListIcon,
   MoreHorizontalIcon,
   PlusIcon,
+  SearchIcon,
   ShareIcon,
   TrashIcon,
   UploadIcon,
@@ -101,6 +102,7 @@ export function Home() {
   })
   const [sort, setSort] = useState<Sort>('updated')
   const [view, setView] = useState<'grid' | 'list'>('grid')
+  const [fileQuery, setFileQuery] = useState('')
   const [shareCanvas, setShareCanvas] = useState<ClientCanvas | null>(null)
   const [deleteCanvas, setDeleteCanvas] = useState<CanvasMeta | null>(null)
   const [moveCanvas, setMoveCanvas] = useState<CanvasMeta | null>(null)
@@ -346,13 +348,16 @@ export function Home() {
 
   const visible = useMemo(() => {
     const ws = workspaceOf(scope)
-    const list = (canvases ?? []).filter((c) =>
-      ws ? c.workspaceId === ws : scope === 'mine' ? !c.shared : scope === 'shared' ? !!c.shared : true,
-    )
+    const query = fileQuery.trim().toLocaleLowerCase()
+    const list = (canvases ?? [])
+      .filter((c) =>
+        ws ? c.workspaceId === ws : scope === 'mine' ? !c.shared : scope === 'shared' ? !!c.shared : true,
+      )
+      .filter((c) => !query || c.name.toLocaleLowerCase().includes(query))
     if (sort === 'name') return [...list].sort((a, b) => a.name.localeCompare(b.name))
     if (sort === 'created') return [...list].sort((a, b) => b.createdAt - a.createdAt)
     return list
-  }, [canvases, scope, sort])
+  }, [canvases, fileQuery, scope, sort])
 
   const empty = canvases !== null && canvases.length === 0
   const listTitle = currentWorkspace
@@ -363,8 +368,42 @@ export function Home() {
         ? t('home.sharedWithMe')
         : t('home.allCanvases')
 
+  const viewControls = (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <MenuButton aria-label={t('home.sortAria', { label: t(SORT_LABELS[sort]) })}>
+            {t(SORT_LABELS[sort])}
+          </MenuButton>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" width="sm">
+          <DropdownMenuRadioGroup value={sort} onValueChange={(next) => isSort(next) && setSort(next)}>
+            {(Object.keys(SORT_LABELS) as Sort[]).map((key) => (
+              <DropdownMenuRadioItem key={key} value={key}>
+                {t(SORT_LABELS[key])}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <SegmentedIcons
+        className="flex-none"
+        aria-label={t('home.viewAria')}
+        value={view}
+        onValueChange={(next) => setView(next as 'grid' | 'list')}
+      >
+        <SegmentedIconItem value="grid" aria-label={t('home.gridView')}>
+          <GridIcon width={14} height={14} />
+        </SegmentedIconItem>
+        <SegmentedIconItem value="list" aria-label={t('home.listView')}>
+          <ListIcon width={14} height={14} />
+        </SegmentedIconItem>
+      </SegmentedIcons>
+    </>
+  )
+
   return (
-    <DashLayout className={railLayout}>
+    <DashLayout className={railLayout} data-personal-files={personal ? '' : undefined}>
       <AppRail
         active={scope}
         canvases={canvases}
@@ -374,7 +413,30 @@ export function Home() {
       />
       <DashMain className="[background:var(--paper)]">
         <DashHeader variant="bare">
-          <span className="flex-1" />
+          {personal ? (
+            <h1 className="flex-1 text-lead font-semibold tracking-tight">{t('personal.files')}</h1>
+          ) : (
+            <span className="flex-1" />
+          )}
+          {personal && (
+            <div data-personal-file-filters className="flex items-center gap-2">
+              <label className="relative min-w-0">
+                <SearchIcon
+                  aria-hidden
+                  className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-faint"
+                />
+                <Input
+                  type="search"
+                  aria-label={t('personal.searchFiles')}
+                  placeholder={t('personal.searchFiles')}
+                  value={fileQuery}
+                  onChange={(e) => setFileQuery(e.target.value)}
+                  className="h-8 w-full pl-8 text-label"
+                />
+              </label>
+              {viewControls}
+            </div>
+          )}
           {backupAccess.canRestore && (
             <Button variant="default" size="bar" onClick={() => setBackup({ mode: 'restore' })}>
               {backupLabels.restore}
@@ -410,7 +472,7 @@ export function Home() {
             />
           )}
 
-          <div className="px-4 pt-8 md:px-8 md:pt-10">
+          <div className={personal ? 'px-4 pt-2 md:px-8' : 'px-4 pt-8 md:px-8 md:pt-10'}>
             {personal && needsLocalRecovery() && (
               <Callout className="mb-5 flex items-center justify-between gap-3">
                 {t('personal.recoveryNotice')}
@@ -434,50 +496,24 @@ export function Home() {
             )}
 
             {/* the list's own header: what is listed, and the controls that narrow it */}
-            <div className="flex flex-wrap items-center gap-2 md:flex-nowrap">
-              <h2 className="min-w-0 flex-1 truncate text-body font-medium text-ink">
-                {personal ? t('personal.workspace') : currentWorkspace && listTitle}
-                {currentWorkspace && (
-                  <span className="ml-2 font-normal text-ink-faint">
-                    {t('home.people', { count: currentWorkspace.memberCount })} ·{' '}
-                    {currentWorkspace.plan === 'team' && currentWorkspace.active
-                      ? t('home.teamPlan')
-                      : currentWorkspace.active
-                        ? t('home.sharedWorkspace')
-                        : t('home.noPlanYet')}
-                  </span>
-                )}
-              </h2>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <MenuButton aria-label={t('home.sortAria', { label: t(SORT_LABELS[sort]) })}>
-                    {t(SORT_LABELS[sort])}
-                  </MenuButton>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" width="sm">
-                  <DropdownMenuRadioGroup value={sort} onValueChange={(next) => isSort(next) && setSort(next)}>
-                    {(Object.keys(SORT_LABELS) as Sort[]).map((key) => (
-                      <DropdownMenuRadioItem key={key} value={key}>
-                        {t(SORT_LABELS[key])}
-                      </DropdownMenuRadioItem>
-                    ))}
-                  </DropdownMenuRadioGroup>
-                </DropdownMenuContent>
-              </DropdownMenu>
-              <SegmentedIcons
-                className="flex-none"
-                aria-label={t('home.viewAria')}
-                value={view}
-                onValueChange={(next) => setView(next as 'grid' | 'list')}
-              >
-                <SegmentedIconItem value="grid" aria-label={t('home.gridView')}>
-                  <GridIcon width={14} height={14} />
-                </SegmentedIconItem>
-                <SegmentedIconItem value="list" aria-label={t('home.listView')}>
-                  <ListIcon width={14} height={14} />
-                </SegmentedIconItem>
-              </SegmentedIcons>
-            </div>
+            {!personal && (
+              <div className="flex flex-wrap items-center gap-2 md:flex-nowrap">
+                <h2 className="min-w-0 flex-1 truncate text-body font-medium text-ink">
+                  {currentWorkspace && listTitle}
+                  {currentWorkspace && (
+                    <span className="ml-2 font-normal text-ink-faint">
+                      {t('home.people', { count: currentWorkspace.memberCount })} ·{' '}
+                      {currentWorkspace.plan === 'team' && currentWorkspace.active
+                        ? t('home.teamPlan')
+                        : currentWorkspace.active
+                          ? t('home.sharedWorkspace')
+                          : t('home.noPlanYet')}
+                    </span>
+                  )}
+                </h2>
+                {viewControls}
+              </div>
+            )}
 
             {empty ? (
               <EmptyState
@@ -491,9 +527,14 @@ export function Home() {
                 }
               />
             ) : canvases !== null && visible.length === 0 ? (
-              <p className="mt-7 text-copy text-ink-soft">{t('home.nothingHere')}</p>
+              <p role="status" className="mt-7 text-copy text-ink-soft">
+                {t(personal ? 'personal.noMatchingFiles' : 'home.nothingHere')}
+              </p>
             ) : view === 'grid' ? (
-              <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-3.5 xs:grid-cols-[repeat(auto-fill,minmax(230px,1fr))] md:gap-[18px]">
+              <div
+                data-personal-file-grid={personal ? '' : undefined}
+                className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-3.5 xs:grid-cols-[repeat(auto-fill,minmax(230px,1fr))] md:gap-[18px]"
+              >
                 {canvases === null && [0, 1, 2, 3].map((i) => <Skeleton key={i} index={i} shape="tile" aspect="5/3" />)}
                 {visible.map((c) => (
                   <Tile key={c.id}>
@@ -511,7 +552,7 @@ export function Home() {
                             workspace={scopedWorkspace ? undefined : workspaceName(c.workspaceId)}
                           />
                         </div>
-                        <PeopleStack canvas={c} />
+                        {!personal && <PeopleStack canvas={c} />}
                       </TileBody>
                     </Pressable>
                     <CanvasActions
@@ -526,7 +567,7 @@ export function Home() {
                     />
                   </Tile>
                 ))}
-                {canvases !== null && (
+                {!personal && canvases !== null && (
                   <Pressable
                     className="grid min-h-[132px] place-items-center content-center gap-2.5 rounded-panel border border-dashed border-line p-6 text-body text-ink-faint transition-colors hover:border-ink-faint hover:text-ink xs:min-h-full"
                     aria-label={t('home.createNewCanvasAria')}
@@ -555,14 +596,18 @@ export function Home() {
                       <span className="hidden w-[82px] flex-none text-caption text-ink-faint sm:block">
                         {t('home.frames', { count: c.frameCount })}
                       </span>
-                      <span className="hidden w-[72px] flex-none xs:flex">
-                        <PeopleStack canvas={c} />
-                      </span>
-                      <span className="hidden w-[62px] flex-none gap-[3px] xs:flex">
-                        {(c.agents ?? []).slice(0, 3).map((a) => (
-                          <AgentTile key={a.name} name={a.name} size={14} />
-                        ))}
-                      </span>
+                      {!personal && (
+                        <span className="hidden w-[72px] flex-none xs:flex">
+                          <PeopleStack canvas={c} />
+                        </span>
+                      )}
+                      {!personal && (
+                        <span className="hidden w-[62px] flex-none gap-[3px] xs:flex">
+                          {(c.agents ?? []).slice(0, 3).map((a) => (
+                            <AgentTile key={a.name} name={a.name} size={14} />
+                          ))}
+                        </span>
+                      )}
                       <span className="w-auto flex-none text-right text-caption text-ink-faint md:w-[66px]">
                         {timeAgo(c.updatedAt)}
                       </span>

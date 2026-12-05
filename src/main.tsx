@@ -11,6 +11,7 @@ import { initLocale } from './lib/i18n'
 import { isPersonalLocal } from './lib/personalLocal'
 import { installTranslateGuard } from './lib/translateGuard'
 import './styles.css'
+import './personal-workspace.css'
 
 installTranslateGuard()
 initTheme()

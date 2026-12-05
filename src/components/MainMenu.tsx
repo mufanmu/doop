@@ -1,5 +1,7 @@
 import { Fragment, type ReactNode } from 'react'
 import { useT } from '../lib/i18n'
+import { isPersonalLocal } from '../lib/personalLocal'
+import { navigate } from '../lib/navigate'
 import { chordHint, firstChord } from '../lib/actions/chords'
 import { ACTIONS, MENUS, isEnabled, runAction, type CanvasAction, type MenuId } from '../lib/actions/registry'
 import {
@@ -14,7 +16,7 @@ import {
   DropdownMenuTrigger,
 } from './ui/dropdown-menu'
 import { MenuHint } from './ui/menu'
-import { FolderIcon, SearchIcon } from './ui/icons'
+import { FolderIcon, GearIcon, SearchIcon } from './ui/icons'
 
 /* The rows of one menu, a separator between each section. Rows are read as
    the menu opens (Radix mounts the content then), so what is enabled or
@@ -80,6 +82,11 @@ export function MainMenu({ trigger }: { trigger: ReactNode }) {
           label={t('actions.palette')}
           icon={<SearchIcon width={14} height={14} aria-hidden className="flex-none text-ink-faint" />}
         />
+        {isPersonalLocal() && (
+          <DropdownMenuItem onSelect={() => navigate('/settings')}>
+            <GearIcon /> {t('shell.settings')}
+          </DropdownMenuItem>
+        )}
         <DropdownMenuSeparator />
         {MENUS.map((menu) => (
           <Fragment key={menu.id}>

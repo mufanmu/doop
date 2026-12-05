@@ -100,7 +100,7 @@ export function ActivityPanel({
   }, [])
 
   return (
-    <Panel className="bottom-0 left-0 z-[37]" style={style}>
+    <Panel data-personal-activity-panel={personal ? '' : undefined} className="bottom-0 left-0 z-[37]" style={style}>
       <PanelTabsRoot value={tab} onValueChange={(next) => setTab(next as typeof tab)}>
         <PanelHeader className="pl-2">
           <PanelTabs aria-label={t('panels.activityPanelAria')}>
@@ -118,7 +118,7 @@ export function ActivityPanel({
               title={
                 openThreads
                   ? t('panels.activityCommentsOpen', { count: openThreads })
-                  : t('panels.activityCommentsTitle')
+                  : t(personal ? 'personal.commentHistory' : 'panels.activityCommentsTitle')
               }
               /* open threads on this page: a count on the tab itself */
               badge={
@@ -129,7 +129,7 @@ export function ActivityPanel({
                 )
               }
             >
-              {t('panels.activityComments')}
+              {t(personal ? 'personal.commentHistory' : 'panels.activityComments')}
             </PanelIconTab>
             {canEdit && (
               <>

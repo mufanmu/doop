@@ -428,7 +428,7 @@ export function AppRail({
           active={active === 'all'}
           onClick={() => scope('all')}
         >
-          {t('rail.allCanvases')}
+          {t(personal ? 'personal.files' : 'rail.allCanvases')}
         </DashNavItem>
         {!personal && (
           <>

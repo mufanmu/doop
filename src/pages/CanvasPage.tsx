@@ -86,6 +86,7 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from '../components
 import { AuthCard, AuthCardText, AuthScreen } from '../components/ui/screen'
 import {
   BrainIcon,
+  CheckIcon,
   CopyIcon,
   ExportIcon,
   GearIcon,
@@ -93,11 +94,13 @@ import {
   LayersIcon,
   LinkIcon,
   MoreHorizontalIcon,
+  PanelCollapseIcon,
   PlayIcon,
   PlusIcon,
   PrototypeModeIcon,
   ShareIcon,
   ShareUpIcon,
+  SlidersIcon,
   XIcon,
 } from '../components/ui/icons'
 import { Badge, badgeVariants } from '../components/ui/badge'
@@ -111,6 +114,7 @@ import {
 import { Input } from '../components/ui/input'
 import { Field } from '../components/ui/field'
 import { Toast, ToastAction, ToastSpinner } from '../components/ui/toast'
+import { ToolbarButton } from '../components/ui/toolbar'
 import { Tooltip } from '../components/ui/tooltip'
 import { Modal, ModalActions, ModalLede, ModalTitle } from '../components/ui/modal'
 import { createCenteredFrame } from '../lib/framePlacement'
@@ -146,9 +150,17 @@ const FLOAT_GAP = 10
 /* the narrowest stage docked panels squeeze it to, while their minimums allow */
 const DOCKED_STAGE_MIN = 320
 const PANEL_WIDTH_KEY = 'doop:canvas-panel-widths'
+const PERSONAL_PANEL_WIDTH_KEY = 'doop:personal-layers-width'
+const PERSONAL_LAYERS_W = 240
+const PERSONAL_TOOLS_W = 42
+const PERSONAL_PROPERTIES_W = 281
 
-function readLayersWidth(): number {
+function readLayersWidth(personal: boolean): number {
   try {
+    if (personal) {
+      const saved = Number(localStorage.getItem(PERSONAL_PANEL_WIDTH_KEY))
+      return saved > 0 && Number.isFinite(saved) ? saved : PERSONAL_LAYERS_W
+    }
     const saved: unknown = JSON.parse(localStorage.getItem(PANEL_WIDTH_KEY) ?? 'null')
     if (
       saved &&
@@ -165,7 +177,17 @@ function readLayersWidth(): number {
   return LAYERS_W
 }
 
-function chromeLayout(layersOpen: boolean, propertiesShown: boolean, layersWidth: number, docked: boolean) {
+function chromeLayout(
+  layersOpen: boolean,
+  propertiesShown: boolean,
+  layersWidth: number,
+  docked: boolean,
+  personalDesktop: boolean,
+) {
+  if (personalDesktop) {
+    const toolRail = layersOpen ? layersWidth : RAIL_W
+    return { toolRail, properties: 0, island: 0, left: toolRail + PERSONAL_TOOLS_W, right: PERSONAL_PROPERTIES_W }
+  }
   if (docked) {
     const toolRail = layersOpen ? layersWidth : RAIL_W
     const island = propertiesShown ? INSPECTOR_W : 0
@@ -229,7 +251,7 @@ export function CanvasPage({
   const [guestSheetExpanded, setGuestSheetExpanded] = useState(true)
   useCanvasAppBanner(personal ? undefined : canvasId)
   const prototypeMode = useStore((s) => s.prototypeMode)
-  const [savedLayersWidth, setLayersWidth] = useState(readLayersWidth)
+  const [savedLayersWidth, setLayersWidth] = useState(() => readLayersWidth(personal))
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth)
   /* a day spent editing a canvas counts toward Home's GitHub star ask (StarCard) */
   useEffect(() => {
@@ -242,18 +264,20 @@ export function CanvasPage({
   }, [])
   useEffect(() => {
     try {
-      localStorage.setItem(PANEL_WIDTH_KEY, JSON.stringify({ layers: savedLayersWidth }))
+      if (personal) localStorage.setItem(PERSONAL_PANEL_WIDTH_KEY, String(savedLayersWidth))
+      else localStorage.setItem(PANEL_WIDTH_KEY, JSON.stringify({ layers: savedLayersWidth }))
     } catch {
       /* Resizing still works when preferences cannot be saved. */
     }
-  }, [savedLayersWidth])
+  }, [personal, savedLayersWidth])
   /* open on desktop for anyone signed in: an editor gets the Agents panel,
      a viewer or commenter its Comments tab alone (ActivityPanel). A guest has
      no panel at all — the team's conversation is not sent to them. */
   const [showActivity, setShowActivity] = useState(
     () =>
       !guest &&
-      (new URLSearchParams(location.search).get('connect') === '1' || !window.matchMedia('(max-width: 900px)').matches),
+      (new URLSearchParams(location.search).get('connect') === '1' ||
+        (!personal && !window.matchMedia('(max-width: 900px)').matches)),
   )
   /* ?connect=1 (the "connect your agent" email) lands on the Connect AI
      modal; the flag comes off the URL once the page is up so a reload or a
@@ -729,7 +753,8 @@ export function CanvasPage({
   async function addFrame() {
     if (readOnly) return
     const n = (canvas?.frames.length ?? 0) + 1
-    const frame = await createCenteredFrame(canvasId, t('canvas.numberedFrame', { count: n }), STARTER_HTML)
+    const html = personal ? '<!doctype html><html><body style="margin:0;background:white"></body></html>' : STARTER_HTML
+    const frame = await createCenteredFrame(canvasId, t('canvas.numberedFrame', { count: n }), html)
     select(frame.id)
   }
 
@@ -762,30 +787,42 @@ export function CanvasPage({
   /* with nothing selected the slot is the page's own settings, once opened
      from the rail, until closed */
   const pagePanelOpen = useStore((s) => s.pagePanelOpen)
-  const pageShown = !readOnly && !selectedFrame && pagePanelOpen && !deferPanel
+  const propertiesClosed = useStore((s) => s.propertiesClosed)
+  const personalDesktop = personal && !isMobile
+  const pageShown = !readOnly && !selectedFrame && (personalDesktop || pagePanelOpen) && !deferPanel
+  const frameInspectorShown = inspectorOpen || (personalDesktop && !propertiesClosed)
   /* the frame Inspector, the element panel or the Page panel, whichever has the slot */
   const propertiesShown =
-    (!readOnly && !!selectedFrame && !deferPanel && (!!panelElement || inspectorOpen)) || pageShown
+    (!readOnly && !!selectedFrame && !deferPanel && (!!panelElement || frameInspectorShown)) || pageShown
   /* ⇧R docks the rulers on the canvas's top and left edges; the bar and the
      floating chrome step in past them (the same test Stage draws them by) */
   const rulers = useStore((s) => s.rulers)
   const chromeHidden = useStore((s) => s.uiHidden)
   const rulersShown = rulers && !chromeHidden && !isMobile
   /* docked panels: the stage sits between the columns, under a solid bar */
-  const docked = usePanelLayout() === 'docked' && !isMobile
+  const panelLayout = usePanelLayout()
+  const docked = (personal || panelLayout === 'docked') && !isMobile
   const panelSurface = docked ? 'docked' : 'floating'
   /* docked, the rulers sit on the stage's own edges inside the columns, so
      nothing steps in past them */
   const rulerInset = rulersShown && !docked ? RULER_PX : 0
   const hasSelection = useStore((s) => s.selectedIds.length > 0)
 
-  const fixedChrome = chromeLayout(layersOpen, propertiesShown, 0, docked)
+  const fixedChrome = chromeLayout(layersOpen, propertiesShown, 0, docked, personalDesktop)
   const layers = fitLayersWidth(
     savedLayersWidth,
     viewportWidth,
     fixedChrome.left + fixedChrome.right + rulerInset + (docked ? DOCKED_STAGE_MIN : 0),
   )
-  const chrome = chromeLayout(layersOpen, propertiesShown, layers.width, docked)
+  const chrome = chromeLayout(layersOpen, propertiesShown, layers.width, docked, personalDesktop)
+
+  function toggleInspector() {
+    const s = useStore.getState()
+    if (!selectedFrame) s.setPagePanelOpen(!s.pagePanelOpen)
+    else if (propertiesShown && !isMobile) s.closeProperties()
+    else if (elementPicked) s.openElementPanel()
+    else s.openInspector()
+  }
 
   /* the desktop shell's View menu: its toggles act here, and it mirrors
      their state; leaving the canvas disables its canvas items */
@@ -813,8 +850,9 @@ export function CanvasPage({
   }, [rulers, uiHidden, hideUiActive, layersOpen, showActivity, hasSelection])
   useEffect(() => () => syncViewMenu(NO_CANVAS), [])
   const chromeVars = {
-    '--chrome-top': isMobile ? '0px' : `${(docked ? DOCKED_BAR_H : BAR_H) + rulerInset}px`,
+    '--chrome-top': personalDesktop || isMobile ? '0px' : `${(docked ? DOCKED_BAR_H : BAR_H) + rulerInset}px`,
     '--rail-left': `${chrome.toolRail + rulerInset}px`,
+    '--personal-properties-width': `${PERSONAL_PROPERTIES_W}px`,
     /* what floats over the canvas (the zoom pill, toasts) keeps clear of a
        docked column's edge */
     '--chrome-left': `${chrome.left + (docked ? FLOAT_GAP : 0)}px`,
@@ -823,13 +861,17 @@ export function CanvasPage({
   /* what the bar and the floating chrome cover of the stage, which spans the
      whole window; phones open their panels as sheets over everything */
   const stageInsets: StageInsets =
-    isMobile || uiHidden || docked
-      ? NO_INSETS
-      : { top: BAR_H + rulerInset, right: chrome.right, bottom: 0, left: chrome.left + rulerInset }
+    personal && isMobile && !uiHidden
+      ? { top: 54, right: 0, bottom: 105, left: 0 }
+      : isMobile || uiHidden || docked
+        ? NO_INSETS
+        : { top: BAR_H + rulerInset, right: chrome.right, bottom: 0, left: chrome.left + rulerInset }
   /* docked, the stage is the gap between the bar and the columns; ⌘. gives
      it the whole window back */
   const stageBounds: StageInsets | undefined =
-    docked && !uiHidden ? { top: DOCKED_BAR_H, right: chrome.right, bottom: 0, left: chrome.left } : undefined
+    docked && !uiHidden
+      ? { top: personalDesktop ? 0 : DOCKED_BAR_H, right: chrome.right, bottom: 0, left: chrome.left }
+      : undefined
   const meFace = {
     name: me.name,
     image: avatarUrl(session?.user.image),
@@ -862,148 +904,185 @@ export function CanvasPage({
        fixed layer starts below the banner instead of under it */
     <div
       className={cn('fixed inset-x-0 bottom-0 top-[var(--app-inset,0px)] bg-canvas', mobileGuest && 'flex flex-col')}
+      data-personal-canvas={personal ? (personalDesktop ? 'docked' : 'compact') : undefined}
     >
-      {/* Floating pills over the canvas, which shows through the transparent
-          bar: the title pill on the left, live presence centred, sharing on
-          the right. Phones and tablets fold actions into the ••• sheet. ⌘. hides the chrome (this
-          bar, the panels, the toolbars) with display:none rather than
-          unmounting it, so what it holds — a composer draft, the expanded
-          layers, a scroll position — is exactly as it was when ⌘. brings it
-          back. */}
-      {/* with rulers on, the top ruler takes the window's top edge and the
-          bar's pills float below it */}
-      <TopBar
-        variant={docked ? 'docked' : 'canvas'}
-        className={cn(uiHidden && 'hidden')}
-        style={rulerInset ? { top: rulerInset, left: rulerInset } : undefined}
-      >
-        <div className="flex min-w-0 items-center gap-2">
-          <BarPill className="min-w-0 gap-1 pr-3 pl-1">
-            <MainMenu
-              trigger={
-                <Button
-                  variant="bare"
-                  size="icon-sm"
-                  className={barPillIconBtn}
-                  aria-label={t('actions.mainMenu')}
-                  title={t('actions.mainMenu')}
-                >
-                  <DoopMark size={14} />
-                </Button>
-              }
-            />
-            <CanvasName readOnly={readOnly} />
-            {readOnly && (
-              <Badge tone="outline" title={t('canvas.readOnlyBadgeTitle')}>
-                {role === 'comment' ? t('canvas.canComment') : t('canvas.viewOnly')}
-              </Badge>
-            )}
-            <CanvasIdMenu canvasId={canvasId} onCopied={showToast} />
-            {connected ? (
-              /* nothing to save for someone who can only look */
-              !readOnly && (
-                <span className="ml-1 whitespace-nowrap text-ink-faint max-lg:hidden">{t('canvas.autoSaved')}</span>
-              )
-            ) : (
-              <span className="ml-1 whitespace-nowrap text-accent-ink">{t('canvas.reconnecting')}</span>
-            )}
-          </BarPill>
-        </div>
-        {/* the presence pill takes the bar's true centre from 1180px; below
-            that the actions need it, so the pill sits in the room between the
-            title and them, its status line truncating. A phone has no room. */}
-        <div
-          className={cn(
-            'flex min-w-0 flex-1 justify-center max-sm:hidden min-[1180px]:absolute min-[1180px]:left-1/2 min-[1180px]:flex-none min-[1180px]:-translate-x-1/2',
-            docked ? 'min-[1180px]:top-1' : 'min-[1180px]:top-3.5',
-          )}
+      {personal ? (
+        <header
+          data-personal-document-bar
+          data-collapsed={personalDesktop && !layersOpen ? '' : undefined}
+          className={cn('absolute top-0 left-0 z-40 flex min-w-0 items-center gap-1 px-2', uiHidden && 'hidden')}
+          style={personalDesktop ? { width: chrome.toolRail } : undefined}
         >
-          {!personal && <LivePresence me={meFace} others={others} onRenameSelf={() => setRenaming(true)} />}
-        </div>
-        <div className="ml-auto flex flex-none items-center gap-2 max-md:hidden">
-          {!guest && (
-            <BarPill>
-              {!readOnly && !personal && (
-                <>
+          <MainMenu
+            trigger={
+              <ToolbarButton aria-label={t('actions.mainMenu')} title={t('actions.mainMenu')}>
+                <DoopMark size={16} />
+              </ToolbarButton>
+            }
+          />
+          <div data-personal-document-name className="min-w-0 flex-1">
+            <CanvasName readOnly={readOnly} />
+          </div>
+          {personalDesktop && layersOpen && (
+            <>
+              <span role="status" title={t(connected ? 'canvas.autoSaved' : 'canvas.reconnecting')}>
+                <span className="sr-only">{t(connected ? 'canvas.autoSaved' : 'canvas.reconnecting')}</span>
+                {connected ? <CheckIcon className="size-3 text-success" /> : <ToastSpinner />}
+              </span>
+              <ToolbarButton
+                aria-label={t('panels.layersCollapsePanel')}
+                title={t('panels.layersCollapsePanel')}
+                onClick={() => useStore.getState().setLayersOpen(false)}
+              >
+                <PanelCollapseIcon />
+              </ToolbarButton>
+            </>
+          )}
+          {!personalDesktop && (
+            <>
+              <ToolbarButton aria-label={t('canvas.layers')} onClick={() => setShowMobileLayers(true)}>
+                <LayersIcon />
+              </ToolbarButton>
+              <ToolbarButton aria-label={t('canvas.canvasActions')} onClick={() => setShowMobileActions(true)}>
+                <MoreHorizontalIcon />
+              </ToolbarButton>
+            </>
+          )}
+        </header>
+      ) : (
+        <TopBar
+          variant={docked ? 'docked' : 'canvas'}
+          className={cn(uiHidden && 'hidden')}
+          style={rulerInset ? { top: rulerInset, left: rulerInset } : undefined}
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <BarPill className="min-w-0 gap-1 pr-3 pl-1">
+              <MainMenu
+                trigger={
                   <Button
                     variant="bare"
-                    className={barPillBtn}
-                    onClick={() => setShowImport(true)}
-                    title={t('canvas.importTitle')}
+                    size="icon-sm"
+                    className={barPillIconBtn}
+                    aria-label={t('actions.mainMenu')}
+                    title={t('actions.mainMenu')}
                   >
-                    <ImportIcon className="size-3.5" />
-                    {t('canvas.import')}
+                    <DoopMark size={14} />
                   </Button>
-                  <BarDivider className="mx-0.5" />
-                </>
+                }
+              />
+              <CanvasName readOnly={readOnly} />
+              {readOnly && (
+                <Badge tone="outline" title={t('canvas.readOnlyBadgeTitle')}>
+                  {role === 'comment' ? t('canvas.canComment') : t('canvas.viewOnly')}
+                </Badge>
               )}
-              <Button variant="bare" className={barPillBtn} onClick={openExport} title={t('canvas.exportTitle')}>
-                <ExportIcon className="size-3.5" />
-                {t('canvas.export')}
-              </Button>
+              <CanvasIdMenu canvasId={canvasId} onCopied={showToast} />
+              {connected ? (
+                /* nothing to save for someone who can only look */
+                !readOnly && (
+                  <span className="ml-1 whitespace-nowrap text-ink-faint max-lg:hidden">{t('canvas.autoSaved')}</span>
+                )
+              ) : (
+                <span className="ml-1 whitespace-nowrap text-accent-ink">{t('canvas.reconnecting')}</span>
+              )}
             </BarPill>
-          )}
-          <BarPill>
-            {!guest && !personal && (
-              <Button variant="bare" className={barPillBtn} onClick={() => setShowShare(true)}>
-                <ShareUpIcon className="size-3.5" />
-                {t('canvas.share')}
-              </Button>
+          </div>
+          {/* the presence pill takes the bar's true centre from 1180px; below
+            that the actions need it, so the pill sits in the room between the
+            title and them, its status line truncating. A phone has no room. */}
+          <div
+            className={cn(
+              'flex min-w-0 flex-1 justify-center max-sm:hidden min-[1180px]:absolute min-[1180px]:left-1/2 min-[1180px]:flex-none min-[1180px]:-translate-x-1/2',
+              docked ? 'min-[1180px]:top-1' : 'min-[1180px]:top-3.5',
             )}
-            <Tooltip label={playFrom ? `${presentLabel} · ${PRESENT_SHORTCUT_HINT}` : presentLabel} side="bottom">
-              <span className="inline-flex">
-                <Button
-                  variant="bare"
-                  size="icon-sm"
-                  className={barPillIconBtn}
-                  aria-label={t('canvas.presentPrototypeLabel')}
-                  disabled={!playFrom}
-                  onClick={present}
-                >
-                  <PlayIcon className="size-3.5" />
+          >
+            {!personal && <LivePresence me={meFace} others={others} onRenameSelf={() => setRenaming(true)} />}
+          </div>
+          <div className="ml-auto flex flex-none items-center gap-2 max-md:hidden">
+            {!guest && (
+              <BarPill>
+                {!readOnly && !personal && (
+                  <>
+                    <Button
+                      variant="bare"
+                      className={barPillBtn}
+                      onClick={() => setShowImport(true)}
+                      title={t('canvas.importTitle')}
+                    >
+                      <ImportIcon className="size-3.5" />
+                      {t('canvas.import')}
+                    </Button>
+                    <BarDivider className="mx-0.5" />
+                  </>
+                )}
+                <Button variant="bare" className={barPillBtn} onClick={openExport} title={t('canvas.exportTitle')}>
+                  <ExportIcon className="size-3.5" />
+                  {t('canvas.export')}
                 </Button>
-              </span>
-            </Tooltip>
-          </BarPill>
-          {/* the bar's one black action — it opens the MCP connection modal;
+              </BarPill>
+            )}
+            <BarPill>
+              {!guest && !personal && (
+                <Button variant="bare" className={barPillBtn} onClick={() => setShowShare(true)}>
+                  <ShareUpIcon className="size-3.5" />
+                  {t('canvas.share')}
+                </Button>
+              )}
+              <Tooltip label={playFrom ? `${presentLabel} · ${PRESENT_SHORTCUT_HINT}` : presentLabel} side="bottom">
+                <span className="inline-flex">
+                  <Button
+                    variant="bare"
+                    size="icon-sm"
+                    className={barPillIconBtn}
+                    aria-label={t('canvas.presentPrototypeLabel')}
+                    disabled={!playFrom}
+                    onClick={present}
+                  >
+                    <PlayIcon className="size-3.5" />
+                  </Button>
+                </span>
+              </Tooltip>
+            </BarPill>
+            {/* the bar's one black action — it opens the MCP connection modal;
               an agent connected through a view or comment link could not
               change anything, so readers are not offered it */}
-          {!readOnly && !personal && (
-            <Button
-              variant="primary"
-              className={cn(docked ? barPrimaryCompactBtn : barPrimaryBtn, 'shadow-ring')}
-              onClick={openConnect}
-            >
-              <PlusIcon className="size-3.5" strokeWidth={1.4} />
-              {t('canvas.connectAi')}
-            </Button>
-          )}
-        </div>
-        <div className="ml-auto hidden shrink-0 items-center gap-1.5 max-md:flex">
-          {!readOnly && !personal && (
-            <Button
-              variant="primary"
-              className={cn(docked ? barPrimaryCompactBtn : barPrimaryBtn, 'shadow-ring')}
-              onClick={openConnect}
-            >
-              <PlusIcon className="size-3.5" strokeWidth={1.4} />
-              <span className="max-sm:hidden">{t('canvas.connectAi')}</span>
-              <span className="sm:hidden">{t('canvas.connectAiShort')}</span>
-            </Button>
-          )}
-          <Tooltip label={t('canvas.canvasActions')} side="bottom" align="end">
-            <Button
-              variant="ghost"
-              size="icon"
-              className={barIconBtn}
-              aria-label={t('canvas.canvasActions')}
-              onClick={() => setShowMobileActions(true)}
-            >
-              <MoreHorizontalIcon className="size-4" />
-            </Button>
-          </Tooltip>
-        </div>
-      </TopBar>
+            {!readOnly && !personal && (
+              <Button
+                variant="primary"
+                className={cn(docked ? barPrimaryCompactBtn : barPrimaryBtn, 'shadow-ring')}
+                onClick={openConnect}
+              >
+                <PlusIcon className="size-3.5" strokeWidth={1.4} />
+                {t('canvas.connectAi')}
+              </Button>
+            )}
+          </div>
+          <div className="ml-auto hidden shrink-0 items-center gap-1.5 max-md:flex">
+            {!readOnly && !personal && (
+              <Button
+                variant="primary"
+                className={cn(docked ? barPrimaryCompactBtn : barPrimaryBtn, 'shadow-ring')}
+                onClick={openConnect}
+              >
+                <PlusIcon className="size-3.5" strokeWidth={1.4} />
+                <span className="max-sm:hidden">{t('canvas.connectAi')}</span>
+                <span className="sm:hidden">{t('canvas.connectAiShort')}</span>
+              </Button>
+            )}
+            <Tooltip label={t('canvas.canvasActions')} side="bottom" align="end">
+              <Button
+                variant="ghost"
+                size="icon"
+                className={barIconBtn}
+                aria-label={t('canvas.canvasActions')}
+                onClick={() => setShowMobileActions(true)}
+              >
+                <MoreHorizontalIcon className="size-4" />
+              </Button>
+            </Tooltip>
+          </div>
+        </TopBar>
+      )}
 
       {/* the canvas runs under the transparent top bar to the window's top
           edge; the floating chrome gets its own layer that starts below the
@@ -1018,6 +1097,7 @@ export function CanvasPage({
           insets={stageInsets}
           bounds={stageBounds}
           docked={docked}
+          personalDesktop={personalDesktop}
           hideTools={mobileGuest && !!loadedCanvasId && guestSheetExpanded}
         />
         <div
@@ -1095,6 +1175,7 @@ export function CanvasPage({
                 <LayersPanel
                   onAddFrame={addFrame}
                   surface={panelSurface}
+                  collapseInTitle={personalDesktop}
                   resize={{
                     label: t('canvas.resizeLayers'),
                     edge: 'right',
@@ -1116,6 +1197,33 @@ export function CanvasPage({
                 right={isMobile ? 8 : chrome.right + FLOAT_GAP}
               />
             )}
+            {personalDesktop && (
+              <header
+                data-personal-inspector-bar
+                className="pointer-events-auto absolute top-0 right-0 z-[38] flex items-center gap-1 px-3"
+              >
+                <CanvasIdMenu canvasId={canvasId} onCopied={showToast} />
+                <ToolbarButton
+                  title={t('canvas.exportTitle')}
+                  aria-label={t('canvas.exportTitle')}
+                  onClick={openExport}
+                >
+                  <ExportIcon />
+                </ToolbarButton>
+                <ToolbarButton aria-label={presentLabel} title={presentLabel} disabled={!playFrom} onClick={present}>
+                  <PlayIcon />
+                </ToolbarButton>
+                {!propertiesShown && selectedFrame && (
+                  <ToolbarButton
+                    aria-label={t('canvas.inspectFrame')}
+                    title={t('canvas.inspectFrame')}
+                    onClick={toggleInspector}
+                  >
+                    <SlidersIcon />
+                  </ToolbarButton>
+                )}
+              </header>
+            )}
             {!isMobile && !readOnly && selectedFrame && panelElement && !deferPanel && (
               <ElementPanel
                 /* never keyed: picking the next element, in this frame or
@@ -1124,32 +1232,33 @@ export function CanvasPage({
                 selector={panelElement.selector}
                 surface={panelSurface}
                 style={{ right: chrome.properties }}
+                className={personalDesktop ? 'personal-properties' : undefined}
               />
             )}
-            {!isMobile && !readOnly && selectedFrame && inspectorOpen && !panelElement && !deferPanel && (
-              <Inspector frame={selectedFrame} surface={panelSurface} style={{ right: chrome.properties }} />
+            {!isMobile && !readOnly && selectedFrame && frameInspectorShown && !panelElement && !deferPanel && (
+              <Inspector
+                frame={selectedFrame}
+                surface={panelSurface}
+                style={{ right: chrome.properties }}
+                className={personalDesktop ? 'personal-properties' : undefined}
+              />
             )}
-            {!isMobile && pageShown && <PagePanel surface={panelSurface} style={{ right: chrome.properties }} />}
-            {!isMobile && (
+            {!isMobile && pageShown && (
+              <PagePanel
+                surface={panelSurface}
+                style={{ right: chrome.properties }}
+                persistent={personalDesktop}
+                className={personalDesktop ? 'personal-properties' : undefined}
+              />
+            )}
+            {!isMobile && !personal && (
               <SideRail
                 style={{ right: chrome.island }}
                 docked={docked}
                 inspectorOpen={propertiesShown}
                 inspectorAvailable={!readOnly}
                 inspectTarget={selectedFrame ? (elementPicked ? 'element' : 'frame') : 'page'}
-                onToggleInspector={() => {
-                  const s = useStore.getState()
-                  if (!selectedFrame) {
-                    s.setPagePanelOpen(!s.pagePanelOpen)
-                    return
-                  }
-                  if (propertiesShown) {
-                    /* the element panel and the inspector share the slot —
-                       hiding it closes whichever is showing */
-                    s.closeProperties()
-                  } else if (elementPicked) s.openElementPanel()
-                  else s.openInspector()
-                }}
+                onToggleInspector={toggleInspector}
                 guest={guest}
               />
             )}
@@ -1190,6 +1299,18 @@ export function CanvasPage({
                 >
                   <LayersIcon /> {t('canvas.layers')}
                 </Button>
+                {personal && !readOnly && (
+                  <Button
+                    variant="ghost"
+                    className="h-11 justify-start gap-2.5 border-line bg-surface px-4"
+                    onClick={() => {
+                      setShowMobileActions(false)
+                      toggleInspector()
+                    }}
+                  >
+                    <SlidersIcon /> {t(selectedFrame ? 'canvas.inspectFrame' : 'canvas.pageSettings')}
+                  </Button>
+                )}
                 {!readOnly && !personal && (
                   <Button
                     variant="ghost"
@@ -1269,11 +1390,21 @@ export function CanvasPage({
               the open state they read from is untouched, so they are back
               as they were when ⌘. restores the chrome */}
           <Sheet
-            open={!readOnly && !!selectedFrame && inspectorOpen && !deferPanel && !uiHidden}
+            open={
+              !readOnly &&
+              !deferPanel &&
+              !uiHidden &&
+              (selectedFrame ? inspectorOpen || (personal && !!panelElement) : personal && pageShown)
+            }
             /* closing the sheet keeps the frame selected: tapping its name
                brings the properties back, as it first opened them */
             onOpenChange={(open) => {
-              if (!open) useStore.getState().setInspectorOpen(false)
+              if (!open) {
+                const s = useStore.getState()
+                if (!selectedFrame) s.setPagePanelOpen(false)
+                else if (personal && panelElement) s.closeProperties()
+                else s.setInspectorOpen(false)
+              }
             }}
           >
             <SheetContent
@@ -1284,8 +1415,18 @@ export function CanvasPage({
               onOpenAutoFocus={(e) => e.preventDefault()}
               className="max-h-[calc(100svh-56px)] gap-0 overflow-hidden rounded-t-panel border-line bg-surface p-0 shadow-pop data-[side=bottom]:h-[min(78svh,680px)]"
             >
-              <SheetTitle className="sr-only">{t('canvas.frameInspector')}</SheetTitle>
-              {selectedFrame && <Inspector frame={selectedFrame} surface="inline" />}
+              <SheetTitle className="sr-only">
+                {t(selectedFrame ? 'canvas.frameInspector' : 'canvas.pageSettings')}
+              </SheetTitle>
+              {selectedFrame ? (
+                personal && panelElement ? (
+                  <ElementPanel frame={selectedFrame} selector={panelElement.selector} surface="inline" />
+                ) : (
+                  <Inspector frame={selectedFrame} surface="inline" />
+                )
+              ) : (
+                personal && <PagePanel surface="inline" />
+              )}
             </SheetContent>
           </Sheet>
         </>
