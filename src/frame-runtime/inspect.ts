@@ -14,7 +14,7 @@ import { holdStill, releaseStill } from './sheets'
 
 type BorderSide = 'Top' | 'Right' | 'Bottom' | 'Left'
 
-function layoutValue(
+export function layoutValue(
   el: HTMLElement,
   property: 'width' | 'height' | 'top' | 'right' | 'bottom' | 'left',
   cs: CSSStyleDeclaration,

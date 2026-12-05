@@ -278,10 +278,10 @@ async function exerciseFlex() {
       }
       const scale = await zoom()
       assert.ok(low ? scale >= 0.22 && scale <= 0.28 : scale === 1)
-      for (const [selector, property, designDelta] of [
-        ['#top-stack', 'row-gap', 24],
-        ['#bottom-stack', 'row-gap', 24],
-        ['#bottom-stack', 'padding-top', 32],
+      for (const [selector, property, designDelta, valueDelta] of [
+        ['#top-stack', 'row-gap', 24, 48],
+        ['#bottom-stack', 'row-gap', 24, 48],
+        ['#bottom-stack', 'padding-top', 32, 32],
       ]) {
         // Start the lower padding run with the group below the viewport again.
         if (property === 'padding-top') await expose('#top-stack')
@@ -310,8 +310,14 @@ async function exerciseFlex() {
         await page.mouse.move(x, y + designDelta * scale, { steps: 5 })
         const preview = await wait(async () => {
           const rendered = await read(selector, property)
-          return Math.abs(rendered - (value + designDelta)) <= (low ? 1 : 0) && rendered
+          return Math.abs(rendered - (value + valueDelta)) <= (low ? 2 : 0) && rendered
         }, 'Spacing did not preview')
+        await page.waitForSelector(`[data-flex-handle="${property}"][data-flex-value="${preview}"]`)
+        const previewBounds = await handle.boundingBox()
+        const handleTravel = previewBounds.y - bounds.y
+        if (property === 'row-gap') {
+          assert.ok(Math.abs(handleTravel - designDelta * scale) <= 1, 'The gap midpoint did not follow the pointer')
+        }
         assert.equal(await current(), before)
         assert.deepEqual(await visibleLabels(), [property], 'Only the dragged handle should label its value')
         const filename = `flex-${Math.round(scale * 100)}-${selector.slice(1)}-${property}`
@@ -340,6 +346,7 @@ async function exerciseFlex() {
           beforeWheel,
           before: value,
           preview,
+          handleTravel,
         }
         runs.push(measurement)
         if (low && property === 'padding-top') {

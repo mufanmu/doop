@@ -77,8 +77,16 @@ export function FlexCanvasHandles({ frame, selector }: { frame: Frame; selector:
                 { dx: event.clientX - origin.x, dy: event.clientY - origin.y },
                 frame.rotation ?? 0,
               )
-              const delta = (across ? travel.dx : travel.dy) / (zoom * layout.scale[handle.axis])
-              const value = Math.max(0, Math.round(handle.value + delta * handle.sign))
+              const delta = (across ? travel.dx : travel.dy) / zoom
+              const scale = layout.scale[handle.axis]
+              let spacing = handle.value + (delta / scale) * handle.sign
+              if (handle.gapStart !== undefined) {
+                // Reflect the stationary edge across the midpoint the pointer is pulling.
+                const midpoint = handle.y + delta
+                const gapEnd = midpoint + (midpoint - handle.gapStart)
+                spacing = (gapEnd - handle.gapStart) / scale
+              }
+              const value = Math.max(0, Math.round(spacing))
               return Math.abs(value - handle.value) < 0.5 ? null : { [handle.property]: `${value}px` }
             },
             onPreview: refresh,
