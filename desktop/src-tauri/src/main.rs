@@ -630,6 +630,13 @@ fn main() {
         .build(context)
         .expect("failed to start doop")
         .run(|app, event| {
+            #[cfg(all(chromium, target_os = "macos"))]
+            if PERSONAL_DESKTOP && matches!(event, tauri::RunEvent::Ready) {
+                // The local service starts during setup. Activate the window
+                // once the event loop is ready so CEF can present its first
+                // document when Launch Services opened the app in the background.
+                focus_main_window(app);
+            }
             if matches!(event, tauri::RunEvent::ExitRequested { .. }) {
                 claude::shutdown(&app.state::<claude::ClaudeState>());
                 cli_agents::shutdown(&app.state::<cli_agents::CliAgentState>());
