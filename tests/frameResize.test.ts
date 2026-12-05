@@ -7,6 +7,7 @@ import {
   resizeFrameRect,
 } from '../src/lib/frameResize'
 import { snapFrame } from '../src/lib/snap'
+import { resizeArtboardInGroup, rotateArtboardInGroup } from '../src/lib/artboardGroup'
 import type { CanvasGuide } from '../shared/types'
 
 const orig = { x: 100, y: 50, width: 200, height: 100 }
@@ -59,6 +60,46 @@ describe('movingEdges', () => {
     expect(movingEdges('nw')).toEqual({ x: 'start', y: 'start' })
     expect(movingEdges('e')).toEqual({ x: 'end', y: null })
     expect(movingEdges('n')).toEqual({ x: null, y: 'start' })
+  })
+})
+
+describe('resizing artboards in a group', () => {
+  const group = { x: 0, y: 0, width: 888, height: 400 }
+  const first = { x: 0, y: 0, width: 720, height: 400, rotation: 0 }
+  const second = { x: 780, y: 130, width: 108, height: 160, rotation: 0 }
+
+  it('scales each artboard position and dimensions around the opposite group corner', () => {
+    const resized = resizeFrameRect('se', group, { dx: -88, dy: -87 }, { precise: true })
+    expect(resizeArtboardInGroup(first, group, resized, false)).toEqual({
+      x: 0,
+      y: 0,
+      width: 649,
+      height: 313,
+      rotation: 0,
+    })
+    expect(resizeArtboardInGroup(second, group, resized, false)).toEqual({
+      x: 703,
+      y: 102,
+      width: 97,
+      height: 125,
+      rotation: 0,
+    })
+  })
+
+  it('rounds both artboard edges before deriving the saved width and height', () => {
+    const resized = resizeFrameRect('s', group, { dx: 42, dy: -38 }, { precise: true })
+    expect(resizeArtboardInGroup(second, group, resized, false)).toEqual({
+      x: 780,
+      y: 118,
+      width: 108,
+      height: 144,
+      rotation: 0,
+    })
+  })
+
+  it('turns the centres about the common pivot while retaining the artboards’ sizes', () => {
+    expect(rotateArtboardInGroup(first, group, 90)).toEqual({ x: 84, y: -84, width: 720, height: 400, rotation: 90 })
+    expect(rotateArtboardInGroup(second, group, 90)).toEqual({ x: 380, y: 510, width: 108, height: 160, rotation: 90 })
   })
 })
 

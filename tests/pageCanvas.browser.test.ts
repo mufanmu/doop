@@ -410,6 +410,52 @@ describe.skipIf(!findBrowserPath())('page camera and snapping', { timeout: 30_00
     expect(await page.evaluate(() => window.frameHtml('board'))).toBe(source.html)
   })
 
+  it('moves a complete artboard selection from the gap and restores both boards when cancelled', async () => {
+    await page.evaluateOnNewDocument(() => Object.assign(window, { __DOOP_PERSONAL_DESKTOP__: true }))
+    const first = frame('board-a', 'first', 0)
+    const second = { ...frame('board-b', 'first', 250), y: 40, width: 96, height: 100 }
+    await load(canvas([first, second]))
+    const a = (await page.waitForSelector('iframe[title="board-a"]'))!
+    const b = (await page.waitForSelector('iframe[title="board-b"]'))!
+    const firstBox = (await a.boundingBox())!
+    const secondBox = (await b.boundingBox())!
+    const scale = firstBox.width / first.width
+    const at = (x: number, y: number) => [firstBox.x + x * scale, firstBox.y + y * scale] as const
+    const group = '[data-artboard-group-selection]'
+    await page.mouse.move(...at(-16, -26))
+    await page.mouse.down()
+    try {
+      await page.mouse.move(...at(360, 220), { steps: 10 })
+    } finally {
+      await page.mouse.up()
+    }
+    await page.waitForSelector(group)
+    expect(await page.$$eval('[data-frame-size]', (badges) => badges.map((badge) => badge.textContent))).toEqual([
+      '346 × 200',
+    ])
+    expect(await page.$$eval('[data-frame-resize-handles]', (groups) => groups.length)).toBe(1)
+
+    await page.mouse.move(...at(224, 100))
+    await page.mouse.down()
+    try {
+      await page.mouse.move(...at(256, 122), { steps: 6 })
+      await page.waitForSelector(group, { hidden: true })
+      const movedA = (await a.boundingBox())!
+      const movedB = (await b.boundingBox())!
+      expect(movedA.x - firstBox.x).toBeCloseTo(32 * scale, 1)
+      expect(movedA.y - firstBox.y).toBeCloseTo(22 * scale, 1)
+      expect(movedB.x - secondBox.x).toBeCloseTo(movedA.x - firstBox.x, 1)
+      expect(movedB.y - secondBox.y).toBeCloseTo(movedA.y - firstBox.y, 1)
+      await page.keyboard.press('Escape')
+      await page.waitForSelector(group)
+      expect(await a.boundingBox()).toEqual(firstBox)
+      expect(await b.boundingBox()).toEqual(secondBox)
+    } finally {
+      await page.mouse.up()
+    }
+    expect(await page.evaluate(() => window.pageState().selectedIds)).toEqual(['board-a', 'board-b'])
+  })
+
   it('opens the web link under a ⌘-click, not the one hovered a moment before', async () => {
     const source = {
       ...frame('links', 'first', 0),

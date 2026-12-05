@@ -418,6 +418,9 @@ export const FrameView = memo(function FrameView({
   layoutZoom,
   onFollowLink,
   onArtboardMarquee,
+  artboardGroup = false,
+  groupMoving = false,
+  groupTransforming = false,
 }: {
   frame: Frame
   /** its place in the page's paint order (the Stage's z-index), front highest */
@@ -425,6 +428,9 @@ export const FrameView = memo(function FrameView({
   layoutZoom: number
   onFollowLink?: (source: Frame, href: string) => void
   onArtboardMarquee?: (press: MarqueePress, artboard: ArtboardMarquee) => void
+  artboardGroup?: boolean
+  groupMoving?: boolean
+  groupTransforming?: boolean
 }) {
   const t = useT()
   const [menuTarget, setMenuTarget] = useState<
@@ -468,6 +474,7 @@ export const FrameView = memo(function FrameView({
     setCropEdit(null)
   }, [])
   const selected = useStore((s) => s.selectedIds.includes(frame.id))
+  const groupedFrame = selected && artboardGroup
   const contextMenuOpen = useStore((s) => s.ctxMenu?.frameId === frame.id)
   /* space held: the shield stays up even in edit mode, so the press reaches
      the Stage and pans instead of vanishing into the editable iframe */
@@ -1278,7 +1285,11 @@ export const FrameView = memo(function FrameView({
   // acknowledged it. Inline edits already live there and set this on save.
   const htmlRequest = useRef(0)
   const [runtimeDocument, setRuntimeDocument] = useState<{ html: string; request: number } | null>(null)
-  useArtboardFit(frame, runtimeDocument?.html === frame.html, readOnly || !!frame.locked || dragging)
+  useArtboardFit(
+    frame,
+    runtimeDocument?.html === frame.html,
+    readOnly || !!frame.locked || dragging || (groupedFrame && groupTransforming),
+  )
   /* the markup the document last showed, superseded posts included */
   const [shownHtml, setShownHtml] = useState<string | null>(null)
   /* the dragged image's stand-in: while dragging, then until the document
@@ -1611,6 +1622,7 @@ export const FrameView = memo(function FrameView({
     !!pathEdit ||
     !!cropEdit ||
     dragging ||
+    (groupedFrame && groupTransforming) ||
     elementMove.moving ||
     resizing ||
     !!frame.locked ||
@@ -2666,6 +2678,7 @@ export const FrameView = memo(function FrameView({
         >
           {labelLayer &&
             selected &&
+            !groupedFrame &&
             !movingSelection &&
             !editing &&
             !pathEdit &&
@@ -2690,7 +2703,7 @@ export const FrameView = memo(function FrameView({
             <div
               /* the Stage reads this off the press target */
               data-frame-locked={frame.locked ? '' : undefined}
-              data-frame-title=""
+              data-frame-title={frame.id}
               /* inside the frame's box, so the name stacks with its own frame:
                a frame added later covers it, an earlier one never does. It is
                counter-scaled from its bottom-left corner to screen px, so it
@@ -2745,7 +2758,7 @@ export const FrameView = memo(function FrameView({
               )}
               <span
                 className="min-w-0 overflow-hidden text-ellipsis"
-                style={artboardHovered ? { color: 'var(--canvas-hover-title)' } : undefined}
+                style={artboardHovered || groupedFrame ? { color: 'var(--canvas-hover-title)' } : undefined}
               >
                 {frame.name}
               </span>
@@ -2800,7 +2813,7 @@ export const FrameView = memo(function FrameView({
             <ArtboardShadows shadows={artboardPaint.shadows} stack={lifted ? stack : undefined} />
           )}
           <div
-            data-frame-surface=""
+            data-frame-surface={frame.id}
             ref={surfaceRef}
             className={cn(
               /* a standalone shape's stroke spills past its box */
@@ -3054,13 +3067,26 @@ export const FrameView = memo(function FrameView({
               grid it runs down the middle of the edge's line */}
             {/* a picked element inside the frame is the selection: the frame
               keeps no ring of its own then, as its grips go too */}
-            {selected && (!wantedSel || shellPicked) && !pathEdit && !cropEdit && !stream && !movingSelection && (
-              <div
-                data-frame-selection=""
-                className="pointer-events-none absolute inset-0 outline-solid outline-brand"
-                style={{ outlineWidth: 'calc(2px / var(--zoom, 1))', outlineOffset: 'calc(-1px / var(--zoom, 1))' }}
-              />
-            )}
+            {selected &&
+              (!wantedSel || shellPicked) &&
+              !pathEdit &&
+              !cropEdit &&
+              !stream &&
+              !movingSelection &&
+              !(groupedFrame && groupMoving) && (
+                <div
+                  data-frame-selection=""
+                  className={cn(
+                    'pointer-events-none absolute inset-0 outline-solid',
+                    groupedFrame ? 'outline-(--selection-badge)' : 'outline-brand',
+                  )}
+                  style={
+                    groupedFrame
+                      ? { outlineWidth: 'calc(1px / var(--zoom, 1))', outlineOffset: 'calc(-0.5px / var(--zoom, 1))' }
+                      : { outlineWidth: 'calc(2px / var(--zoom, 1))', outlineOffset: 'calc(-1px / var(--zoom, 1))' }
+                  }
+                />
+              )}
             {/* the element's hover and selection furniture: outlines, grips and
               the size badge sit outside the surface, whose overflow clips the
               document to the frame, so a layer wider or taller than its frame
@@ -3412,6 +3438,7 @@ export const FrameView = memo(function FrameView({
             {/* the frame's grips: only with Select, and never over a picked
               element's own grips, which sit under this layer */}
             {selected &&
+              !groupedFrame &&
               tool === 'select' &&
               (!wantedSel || shellPicked) &&
               !elementMove.moving &&

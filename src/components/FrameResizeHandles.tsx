@@ -33,15 +33,19 @@ const keepGrip = (e: React.MouseEvent) => {
  *  the frame's own drag, which previews and saves the resize or the turn. */
 export function FrameResizeHandles({
   rotation = 0,
+  group = false,
   onStart,
   onRotateStart,
 }: {
   /** the frame's current rotation, which turns the rotate cursors with it */
   rotation?: number
+  group?: boolean
   onStart: (e: React.PointerEvent<HTMLDivElement>, handle: ResizeHandle) => void
   onRotateStart: (e: React.PointerEvent<HTMLDivElement>, corner: RotateCorner) => void
 }) {
   const t = useT()
+  const edge = group ? 'calc(17px / var(--zoom, 1))' : EDGE_SIZE
+  const rotateZone = group ? 'calc(9px / var(--zoom, 1))' : ROTATE_ZONE_SIZE
   return (
     <div data-frame-resize-handles="" className="pointer-events-none absolute inset-0 z-[5]">
       {ROTATE_CORNERS.map((corner) => {
@@ -55,8 +59,8 @@ export function FrameResizeHandles({
             style={{
               left: side.x < 0 ? 0 : '100%',
               top: side.y < 0 ? 0 : '100%',
-              width: ROTATE_ZONE_SIZE,
-              height: ROTATE_ZONE_SIZE,
+              width: rotateZone,
+              height: rotateZone,
               /* the zone's near corner sits a little past the frame's corner,
                  clear of the corner grip's hit box, and the rest of it
                  extends away from the frame */
@@ -79,8 +83,8 @@ export function FrameResizeHandles({
             style={{
               left: `${anchor.x * 100}%`,
               top: `${anchor.y * 100}%`,
-              width: horizontal ? '100%' : EDGE_SIZE,
-              height: horizontal ? EDGE_SIZE : '100%',
+              width: horizontal ? '100%' : edge,
+              height: horizontal ? edge : '100%',
               transform: 'translate(-50%, -50%)',
               cursor: handleCursor(handle),
             }}
