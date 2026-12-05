@@ -1,4 +1,5 @@
 import { sizeLabel, type Size } from '../lib/elementResize'
+import { formatDistance } from '../lib/measure'
 import { isPersonalLocal } from '../lib/personalLocal'
 import { cn } from '../lib/utils'
 
@@ -12,6 +13,7 @@ export function SelectionSizeBadge({
   kind = 'element',
   rotation = 0,
   className,
+  precise = false,
 }: {
   size: Size
   x: number | string
@@ -19,6 +21,7 @@ export function SelectionSizeBadge({
   kind?: 'element' | 'frame'
   rotation?: number
   className?: string
+  precise?: boolean
 }) {
   const personal = isPersonalLocal()
   const gap = personal ? CANVAS_LABEL_GAP : 10
@@ -41,7 +44,7 @@ export function SelectionSizeBadge({
           : `translate(-50%, calc(${gap}px / var(--zoom, 1))) scale(calc(1 / var(--zoom, 1))) rotate(${-rotation}deg)`,
       }}
     >
-      {sizeLabel(size)}
+      {precise ? `${formatDistance(size.width)} × ${formatDistance(size.height)}` : sizeLabel(size)}
     </div>
   )
 }

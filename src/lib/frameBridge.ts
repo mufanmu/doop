@@ -72,6 +72,7 @@ export interface ElementInfo {
   id: string
   classes: string[]
   parent: {
+    selector?: string
     tag: string
     id: string
     className: string

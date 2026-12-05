@@ -82,6 +82,13 @@ export interface ElementMoveHit {
   snapRects?: DrawingRect[]
 }
 
+interface MoveSelection {
+  parent: string
+  rect: DrawingRect
+  primary: string
+  completeFlexGroup: boolean
+}
+
 /** Hit testing happens inside the iframe. Buffer pointer events while it
  * answers so even a fast drag follows the visible element under the press. */
 export function useElementMove(frame: Frame, layoutZoom: number) {
@@ -127,6 +134,7 @@ export function useElementMove(frame: Frame, layoutZoom: number) {
     fallback: Fallback,
     onDoubleClick: (selector: string) => void,
     onLayerHit: (hit: ElementMoveHit) => void,
+    selection?: MoveSelection,
   ): boolean {
     const s = useStore.getState()
     /* ⌥-drag with a layer of this frame picked copies the layer, not the
@@ -457,6 +465,8 @@ export function useElementMove(frame: Frame, layoutZoom: number) {
     /** `landed` holds the moved copy in place until the save it waits on shows */
     function cancel(commit = false, landed?: Promise<void>) {
       if (closed) return
+      // A full Flex selection has no unselected sibling to reorder past.
+      if (selection?.completeFlexGroup && followers.length && !altHeld) commit = false
       closed = true
       unsubscribe()
       window.removeEventListener('pointermove', onMove)
@@ -960,6 +970,24 @@ export function useElementMove(frame: Frame, layoutZoom: number) {
         if (closed) return
         if (supersededClick()) return cancel()
         layer = response?.hit ?? null
+        if (
+          selection &&
+          pickedHere.includes(selection.primary) &&
+          !press.shiftKey &&
+          !press.metaKey &&
+          !press.ctrlKey &&
+          (!layer || layer.selector === selection.parent)
+        ) {
+          const point = frameDesignPoint(origin, frame)
+          const x = point.x - contentOffset.x
+          const y = point.y - contentOffset.y
+          const rect = selection.rect
+          if (x >= rect.x && x <= rect.x + rect.width && y >= rect.y && y <= rect.y + rect.height) {
+            const at = await requestFrame(frame.id, 'doop:select', { selector: selection.primary })
+            if (closed || supersededClick()) return cancel()
+            if (at?.hit && !at.hit.locked) layer = at.hit
+          }
+        }
         /* the standalone's own root moves with its shell, by the frame drag */
         if (layer && layer.selector === shell) layer = null
         if (layer) {
