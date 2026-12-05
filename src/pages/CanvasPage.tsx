@@ -830,6 +830,13 @@ export function CanvasPage({
         : !propertiesClosed
           ? shellPick
           : null
+  const palettePicks =
+    !panelElement && selectedIds.length > 1
+      ? selectedIds.flatMap((id) => {
+          const frame = canvas?.frames.find((candidate) => candidate.id === id)
+          return frame ? [{ frameId: id, selector: standaloneSelector(frame) ?? 'html' }] : []
+        })
+      : undefined
   /* with nothing selected the slot is the page's own settings, once opened
      from the rail, until closed */
   const pagePanelOpen = useStore((s) => s.pagePanelOpen)
@@ -1346,6 +1353,7 @@ export function CanvasPage({
               !deferPanel && (
                 <Inspector
                   frame={selectedFrame}
+                  palettePicks={palettePicks}
                   surface={panelSurface}
                   style={{ right: chrome.properties }}
                   className={personalDesktop ? 'personal-properties' : undefined}
@@ -1548,7 +1556,7 @@ export function CanvasPage({
                     surface="inline"
                   />
                 ) : (
-                  <Inspector frame={selectedFrame} surface="inline" />
+                  <Inspector frame={selectedFrame} palettePicks={palettePicks} surface="inline" />
                 )
               ) : (
                 personal && <PagePanel surface="inline" />

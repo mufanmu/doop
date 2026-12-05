@@ -28,6 +28,9 @@ export const inspector: Catalog['inspector'] = {
   blendLuminosity: 'Luminosidade',
   blendPlus: 'Adição',
   addFill: 'Adicionar preenchimento',
+  selectionColors: 'Cores da seleção',
+  selectionColorLabel: 'Cor {color} da seleção',
+  selectionColorOpacity: 'Opacidade da cor {color} da seleção',
   removeFill: 'Remover preenchimento',
   solidFill: 'Preenchimento sólido',
   removeLayer: 'Remover {label}',
@@ -121,6 +124,8 @@ export const inspector: Catalog['inspector'] = {
   fitArtboard: 'Ajustar prancheta ao conteúdo',
   fitWidth: 'Ajustar largura ao conteúdo',
   fitHeight: 'Ajustar altura ao conteúdo',
+  fixWidth: 'Usar largura fixa',
+  fixHeight: 'Usar altura fixa',
   // frame inspector
   frameName: 'Nome do frame',
   lockedTitle: 'Bloqueado — não pode ser movido, redimensionado nem excluído no canvas',

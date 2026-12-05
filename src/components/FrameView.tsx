@@ -84,6 +84,9 @@ import { ElementResizeHandles, type ElementGeometry } from './ElementResizeHandl
 import { selectionBox } from '../lib/elementRotate'
 import { FrameResizeHandles } from './FrameResizeHandles'
 import { keepAnchorTurned, keepRatioAfterSnap, resizeFrameRect } from '../lib/frameResize'
+import { fixedOnResize, useArtboardFit } from '../lib/artboardFit'
+import type { ArtboardShadow } from '../../shared/artboardShadows'
+import { ArtboardShadows } from './ArtboardShadows'
 import {
   pointerAngle,
   rotateVector,
@@ -1042,8 +1045,10 @@ export const FrameView = memo(function FrameView({
           rect.height === g.orig.height
         )
           continue
-        const after = reshaped ? { ...rect, html } : rect
-        const before = reshaped ? { ...g.orig, html: origHtml } : g.orig
+        const fixed = fixedOnResize(html, g.orig, rect)
+        if (fixed !== html) useStore.getState().patchFrameLocal(f.id, { html: fixed })
+        const after = reshaped || fixed !== html ? { ...rect, html: fixed } : rect
+        const before = reshaped || fixed !== html ? { ...g.orig, html: reshaped ? origHtml : html } : g.orig
         trackSave(api.updateFrame(f.id, after).catch(console.error))
         updates.push({ frameId: f.id, before, after })
       }
@@ -1187,6 +1192,7 @@ export const FrameView = memo(function FrameView({
   // acknowledged it. Inline edits already live there and set this on save.
   const htmlRequest = useRef(0)
   const [runtimeDocument, setRuntimeDocument] = useState<{ html: string; request: number } | null>(null)
+  useArtboardFit(frame, runtimeDocument?.html === frame.html, readOnly || !!frame.locked || dragging)
   /* the markup the document last showed, superseded posts included */
   const [shownHtml, setShownHtml] = useState<string | null>(null)
   /* the dragged image's stand-in: while dragging, then until the document
@@ -1204,6 +1210,7 @@ export const FrameView = memo(function FrameView({
   /* the margin the iframe reaches past a standalone shape's box, so a stroke
      spills past it as in Figma (the runtime asks, see `bleed` there) */
   const [bleed, setBleed] = useState(0)
+  const [shadows, setShadows] = useState<ArtboardShadow[]>([])
   /* Private to the bootstrap runtime, established before the first design renders. */
   const runtimePort = useRef<MessagePort | null>(null)
   /* saves a document the runtime serialized after an edit (set below) */
@@ -1317,6 +1324,7 @@ export const FrameView = memo(function FrameView({
           runtimePort.current = channel.port1
           postToFrame(win, { type: 'doop:runtime-port' }, [channel.port2])
         }
+        postToFrame(win, { type: 'doop:observe-artboard-shadows' })
         setRuntimeReady(true)
       }
       if (message.type === 'doop:bleed-want') {
@@ -1324,6 +1332,7 @@ export const FrameView = memo(function FrameView({
         const px = Number(message.px)
         setBleed(Number.isFinite(px) ? Math.min(1024, Math.max(0, px)) : 0)
       }
+      if (message.type === 'doop:artboard-shadows' && Array.isArray(message.shadows)) setShadows(message.shadows)
     })
     return () => {
       unsubscribe()
@@ -2541,6 +2550,9 @@ export const FrameView = memo(function FrameView({
               </div>,
               dropTarget.world,
             )}
+          {!imageShown && !isCanvasElement(frame.html) && (
+            <ArtboardShadows shadows={shadows} stack={lifted ? stack : undefined} />
+          )}
           <div
             data-frame-surface=""
             ref={surfaceRef}

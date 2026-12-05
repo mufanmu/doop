@@ -63,6 +63,7 @@ import { cssInput } from '../lib/objectProperties'
 import { addAutoLayout, patchFrames, type FramePatch } from '../lib/actions/edits'
 import { normalizeRotation } from '../../shared/frameRotation'
 import { TextFormatting, TextSpacing, UnderlineControls, VerticalTextAlign } from './TextFormatting'
+import { SelectionColors } from './SelectionColors'
 import { recordCanvasStyleBatch } from '../lib/history'
 import { isPersonalLocal } from '../lib/personalLocal'
 import { InteractionsPanel } from './InteractionsPanel'
@@ -420,6 +421,9 @@ export function ElementPanel({
                   editGeometry={editGeometry}
                   editCanvasBox={standalone && !frame.locked ? (change) => editCanvasBox(change(info)) : undefined}
                 />
+                {info.hasChildren && !info.textOnly && !frame.locked && (
+                  <SelectionColors picks={[{ frameId: frame.id, selector }]} />
+                )}
               </PropertyScrubContext.Provider>
             ) : standIn ? (
               <div aria-busy="true" inert>
@@ -1340,6 +1344,7 @@ function PickedDesign({ frame, picks }: { frame: Frame; picks: string[] }) {
           )
         }
       />
+      <SelectionColors picks={picks.map((selector) => ({ frameId: frame.id, selector }))} />
     </PropertyScrubContext.Provider>
   )
 }
@@ -1464,6 +1469,7 @@ function CanvasPickedDesign({ picks }: { picks: CanvasPick[] }) {
           else write(layers.map((layer) => ({ ...layer, geometry })))
         }}
       />
+      <SelectionColors picks={picks.map(({ frame, selector }) => ({ frameId: frame.id, selector }))} />
     </PropertyScrubContext.Provider>
   )
 }

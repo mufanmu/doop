@@ -27,6 +27,9 @@ export const DOOP_ATTR = {
   drawing: 'data-doop-drawing',
   /** on `<body>`: a standalone element, a drawing on the canvas with no frame around it */
   canvasElement: 'data-doop-canvas-element',
+  /** On an artboard body: keep the viewport fitted to its authored contents. */
+  fitWidth: 'data-doop-fit-width',
+  fitHeight: 'data-doop-fit-height',
   /** a paragraph edited as one text layer */
   text: 'data-doop-text',
   /** a styled run being inserted while a text edit restyles a selection; never saved */
