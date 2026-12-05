@@ -36,6 +36,7 @@ const borderSides = ['top', 'right', 'bottom', 'left']
 interface Paint {
   value: string
   opacity?: number
+  gradientStop?: boolean
   set: (value: string, opacity: number) => void
 }
 
@@ -86,6 +87,7 @@ function elementPaints(el: Element & ElementCSSInlineStyle, style: CSSStyleDecla
         for (const stop of getStops(gradient))
           paints.push({
             value: stop.color,
+            gradientStop: true,
             set: (hex, alpha) => {
               stop.color = colorWithAlpha(hex, alpha)
               write(serializeGradient(gradient))
@@ -115,7 +117,7 @@ export function objectPaintColors(el: Element & ElementCSSInlineStyle, style: CS
     const parsed = parseColor(paint.value)
     if (!parsed) continue
     const alpha = parsed.color.alpha * (paint.opacity ?? 1) * opacity
-    if (alpha <= 0) continue
+    if (alpha <= 0 && !paint.gradientStop) continue
     const format = parsed.format === 'display-p3' ? 'display-p3' : alpha < 1 ? 'rgb' : 'hex'
     colors.push(formatColor({ ...parsed.color, alpha }, format))
   }

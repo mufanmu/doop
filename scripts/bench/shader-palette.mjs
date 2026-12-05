@@ -65,7 +65,8 @@ try {
         'beforebegin',
         `<div id="alpha" style="position:absolute;left:35px;top:50px;width:197px;height:153px;background:rgb(255 48 0 / .5)"></div>
          <div id="solid" style="position:absolute;left:35px;top:226px;width:197px;height:144px;background:#1e5afe"></div>
-         <div id="gradient" style="position:absolute;left:35px;top:385px;width:197px;height:60px;background:linear-gradient(180deg, rgb(255 48 0 / .5), rgb(39 75 255 / .2))"></div>`,
+         <div id="gradient" style="position:absolute;left:35px;top:385px;width:197px;height:60px;background:linear-gradient(180deg, rgb(255 48 0 / .5), rgb(39 75 255 / .2))"></div>
+         <div id="transparent-stop" style="position:absolute;left:280px;top:427px;width:197px;height:40px;background:linear-gradient(180deg, rgb(255 48 0 / .5), rgb(39 75 255 / 0))"></div>`,
       )
       return '<!doctype html>\n' + doc.documentElement.outerHTML
     },
@@ -153,6 +154,13 @@ try {
   await page.screenshot({ path: path.join(output, 'palette-opaque.png') })
   await undo()
   await waitFor(before)
+  const transparentStop = await sample('#transparent-stop', 2)
+  assert.deepEqual(swatches(transparentStop).reverse(), [
+    ['274BFF', 0],
+    ['FF3000', 0.5],
+  ])
+  await undo()
+  await waitFor(before)
   const gradient = await sample('#gradient', 2)
   assert.deepEqual(swatches(gradient).reverse(), [
     ['274BFF', 0.2],
@@ -178,6 +186,7 @@ try {
     alpha: swatches(alpha),
     opaque: swatches(opaque),
     gradient: swatches(gradient).reverse(),
+    transparentStop: swatches(transparentStop).reverse(),
     undo: true,
     redo: true,
   }
