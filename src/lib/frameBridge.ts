@@ -487,6 +487,8 @@ export interface FlexSpacingHandle {
   axis: 'x' | 'y'
   sign: 1 | -1
   value: number
+  /** The stationary edge in frame coordinates when the grip tracks the gap midpoint. */
+  gapStart?: number
 }
 
 export interface FlexSpacing {
