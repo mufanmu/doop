@@ -36,7 +36,7 @@ import type { DropTarget, FlowPlacement } from '../lib/layers'
 import type { MeasureLine } from '../lib/measure'
 import type { TextFormatCommand, TextFormatState } from '../lib/richText'
 import type { SelectionColor, SelectionColorEdit } from './selectionColors'
-import type { DrawingHit, FlowParent, HitInfo, HoverHit } from './hit'
+import type { DrawingHit, FlowParent, HitInfo, HoverHit, MarqueeLayer } from './hit'
 import type { ImageCropQuery, ImageCropTarget } from './images'
 import type { PathInfo, PathQuery } from './paths'
 import type { Rect, Size } from './types'
@@ -127,7 +127,10 @@ export interface FrameRequests {
     send: { x: number; y: number; standalone?: boolean } & Picked
     reply: { hit: DrawingHit | null }
   }
-  'doop:move-hit': { send: { x: number; y: number } & Picked; reply: { hit: HitInfo | null } }
+  'doop:move-hit': {
+    send: { x: number; y: number; marquee?: boolean } & Picked
+    reply: { hit: HitInfo | null; layers?: MarqueeLayer[] }
+  }
   'doop:placement-origin': { send: NoFields; reply: { origin: PlacementOrigin } }
   'doop:layer-placement': { send: { selector: string; target: DropTarget }; reply: { styles: FlowPlacement | null } }
   /** where a drop at (x, y) puts the layer; `at` is where a drag draws its copy */

@@ -61,6 +61,11 @@ export interface HoverHit {
   linkRect: Rect | null
 }
 
+export interface MarqueeLayer {
+  selector: string
+  rect: Rect
+}
+
 /** the editor's picked layers: one selector, or every selector of a multi-pick */
 export type Selected = unknown
 
@@ -340,8 +345,24 @@ export function contextHit(x: number, y: number, selected: Selected): HitInfo | 
   return hitInfo(el)
 }
 
-export function moveHit(x: number, y: number, selected: Selected): HitInfo | null {
+export function moveHit(
+  x: number,
+  y: number,
+  selected: Selected,
+  marquee?: boolean,
+): { hit: HitInfo | null; layers?: MarqueeLayer[] } {
   let el = elementAt(x, y, selected)
+  if (!el && marquee) {
+    const layers: MarqueeLayer[] = []
+    for (const child of document.body.children) {
+      if (isLocked(child) || child.hasAttribute(DOOP_ATTR.defs)) continue
+      const css = getComputedStyle(child)
+      if (css.visibility !== 'visible' || css.pointerEvents === 'none') continue
+      const rect = designRect(child)
+      if (rect.width > 0 && rect.height > 0) layers.push({ selector: cssPath(child), rect })
+    }
+    return { hit: null, layers }
+  }
   // A selected group moves as a whole even when the press hits a child.
   const picked = el && pickedAround(selected, el)
   if (picked) el = picked
@@ -350,12 +371,12 @@ export function moveHit(x: number, y: number, selected: Selected): HitInfo | nul
     if (elementGeometry(el).enabled) {
       const info = hitInfo(el)
       info.snapRects = snapRects(el)
-      return info
+      return { hit: info }
     }
     // Inline text and SVG paths move with their containing box/SVG.
     el = el.parentElement
   }
-  return null
+  return { hit: null }
 }
 
 /* the Layers panel selects by selector rather than by point */

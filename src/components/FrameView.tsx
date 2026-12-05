@@ -110,7 +110,7 @@ import { composeFrame, frameSource, useComposedFrame } from '@/lib/frameCompose'
 import { canvasFonts } from '../lib/customFonts'
 import { t as translate, useT } from '../lib/i18n'
 import { isPersonalLocal } from '../lib/personalLocal'
-import type { FlowParent } from '../frame-runtime/hit'
+import type { FlowParent, MarqueeLayer } from '../frame-runtime/hit'
 import type { MeasureLine } from '../lib/measure'
 import { FlowParentOutline, ParentPositionGuides } from './MeasureOverlay'
 import { McpFrameActivity } from './McpFrameActivity'
@@ -396,6 +396,15 @@ interface HoverHit {
   linkRect?: { x: number; y: number; width: number; height: number } | null
 }
 
+export type MarqueePress = Pick<PointerEvent, 'pointerId' | 'clientX' | 'clientY' | 'shiftKey'>
+
+export interface ArtboardMarquee {
+  frame: Frame
+  layers: MarqueeLayer[]
+  move?: PointerEvent | null
+  release?: PointerEvent | null
+}
+
 /* Counter-scaled overlays (labels, pins, popovers) get their scale from the
    `--zoom` CSS variable the Stage sets, so a viewport change never re-renders
    this component — memo holds as long as the frame and layout zoom are unchanged. */
@@ -408,12 +417,14 @@ export const FrameView = memo(function FrameView({
   stack,
   layoutZoom,
   onFollowLink,
+  onArtboardMarquee,
 }: {
   frame: Frame
   /** its place in the page's paint order (the Stage's z-index), front highest */
   stack?: number
   layoutZoom: number
   onFollowLink?: (source: Frame, href: string) => void
+  onArtboardMarquee?: (press: MarqueePress, artboard: ArtboardMarquee) => void
 }) {
   const t = useT()
   const [menuTarget, setMenuTarget] = useState<
@@ -580,6 +591,29 @@ export const FrameView = memo(function FrameView({
       if (!s.selectedIds.includes(frame.id)) select(frame.id)
       return
     }
+    const ordinaryArtboardPress =
+      mode === 'move' &&
+      probeOnClick &&
+      personalSelectHover &&
+      e.isPrimary &&
+      e.pointerType !== 'touch' &&
+      !e.shiftKey &&
+      !e.altKey &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      !overflowPress
+    const point = ordinaryArtboardPress ? designPoint(e, e.currentTarget, frame.rotation) : null
+    const clearsBlank = !!point && insideArtboard(point.x, point.y)
+    const framePicked = s.selectedIds.includes(frame.id) && s.selectedElement?.frameId !== frame.id
+    const marquee = clearsBlank && !framePicked ? onArtboardMarquee : undefined
+    if (!skipElement && marquee && !frame.html) {
+      e.stopPropagation()
+      e.preventDefault()
+      closePopovers()
+      clearHover()
+      marquee(e, { frame, layers: [] })
+      return
+    }
     // A new surface press supersedes the previous click, including an iframe
     // reply that is already in flight when the next layer starts moving.
     if (mode === 'move' && probeOnClick && !skipElement) {
@@ -616,6 +650,12 @@ export const FrameView = memo(function FrameView({
           setProbe(hit)
         },
         selectionMove,
+        marquee &&
+          ((press, layers, lastMove, release) => {
+            closePopovers()
+            clearHover()
+            marquee(press, { frame, layers, move: lastMove, release })
+          }),
       )
     )
       return
@@ -1091,7 +1131,10 @@ export const FrameView = memo(function FrameView({
          the cursor: probe it and pick it */
       if (!moved && probeOnClick) {
         if (togglesElement) enqueueToggle(off)
-        else probeAt(off.x, off.y)
+        else if (clearsBlank && !frame.html) {
+          closePopovers()
+          select(null)
+        } else probeAt(off.x, off.y, 'pick', clearsBlank)
       }
       /* a moved frame carries its picked element along, so the pick (and
          the panel showing it) stays; a press on a layer that cannot move
@@ -1560,7 +1603,7 @@ export const FrameView = memo(function FrameView({
     elementMove.moving ||
     resizing ||
     !!frame.locked ||
-    !frame.html ||
+    (!frame.html && !personalSelectHover) ||
     !runtimeReady ||
     tool === 'hand' ||
     tool === 'zoom' ||
@@ -1735,7 +1778,7 @@ export const FrameView = memo(function FrameView({
     })
   }
 
-  function probeAt(x: number, y: number, intent: ProbeIntent = 'pick') {
+  function probeAt(x: number, y: number, intent: ProbeIntent = 'pick', clearsBlank = false) {
     if (!frame.html || editing) return
     /* the current pick stays until the probe answers: clearing it here would
        close the element panel and reopen it a beat later on the next
@@ -1749,7 +1792,7 @@ export const FrameView = memo(function FrameView({
         probeTimer.current = null
         if (pointerPress !== gesture.pointerPress) return
         /* a click picks a group as a whole; the Comment tool pins to what is under it */
-        askProbe({ x, y, grouped: intent !== 'comment', selected: pickedHere() })
+        askProbe({ x, y, grouped: intent !== 'comment', selected: pickedHere() }, clearsBlank)
       },
       intent === 'pick' ? 250 : 0,
     )
@@ -1757,7 +1800,7 @@ export const FrameView = memo(function FrameView({
 
   /** Hit-test the document for the probe; only the latest probe's answer
    *  lands (cancelProbe drops the one in flight). */
-  function askProbe(at: FrameRequests['doop:probe']['send']) {
+  function askProbe(at: FrameRequests['doop:probe']['send'], clearsBlank = false) {
     const request = ++probeReq.current
     const pointerPress = gesture.pointerPress
     const win = iframeRef.current?.contentWindow
@@ -1773,8 +1816,10 @@ export const FrameView = memo(function FrameView({
           ? frameCommentHit(point.x, point.y)
           : null
       /* a plain click on one of several picked elements leaves it alone picked */
-      if (hit && probeIntent.current === 'pick')
-        useStore.getState().pickElement({ frameId: frame.id, selector: hit.selector }, true)
+      if (probeIntent.current === 'pick') {
+        if (hit) useStore.getState().pickElement({ frameId: frame.id, selector: hit.selector }, true)
+        else if (clearsBlank && useStore.getState().selectedId === frame.id) select(null)
+      }
       setProbe(hit)
       /* the Comment tool opens the composer on the hit */
       if (hit && probeIntent.current === 'comment') {

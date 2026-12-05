@@ -233,6 +233,94 @@ describe.skipIf(!findBrowserPath())('page camera and snapping', { timeout: 30_00
     await page.waitForSelector('[data-artboard-hover]', { hidden: true })
   })
 
+  it('clears an ordinary blank artboard click and lasso-selects layers on a drag from the same point', async () => {
+    await page.evaluateOnNewDocument(() => Object.assign(window, { __DOOP_PERSONAL_DESKTOP__: true }))
+    const source = {
+      ...frame('blank', 'first', 0),
+      html: `<body style="margin:0;background:#ddd">
+        <div id="first" style="position:absolute;left:70px;top:55px;width:35px;height:35px;background:coral"></div>
+        <div id="second" style="position:absolute;left:120px;top:62px;width:35px;height:25px;background:teal"></div>
+      </body>`,
+    }
+    await load(canvas([source]))
+    const host = (await page.waitForSelector('iframe[title="blank"]'))!
+    const doc = (await host.contentFrame())!
+    await doc.waitForSelector('#first')
+    const box = (await host.boundingBox())!
+    const point = (x: number, y: number) => ({ x: box.x + (x * box.width) / 200, y: box.y + (y * box.height) / 200 })
+    const child = point(85, 68)
+    const blank = point(25, 35)
+    await page.mouse.click(child.x, child.y)
+    await waitState('clicked the first layer', () => window.pageState().selectedElement?.selector === '#first')
+    await page.mouse.click(blank.x, blank.y)
+    await waitState('a blank click clears the layer and frame', () => !window.pageState().selectedId)
+    await page.keyboard.down('Meta')
+    try {
+      await page.waitForSelector('[data-artboard-hover]')
+    } finally {
+      await page.keyboard.up('Meta')
+    }
+    await page.waitForSelector('[data-artboard-hover]', { hidden: true })
+
+    const title = (await (await page.waitForSelector('[data-frame-title]'))!.boundingBox())!
+    await page.mouse.click(title.x + 8, title.y + title.height / 2)
+    await waitState('the title explicitly selects the frame', () => window.pageState().selectedId === 'blank')
+    await page.mouse.click(blank.x, blank.y)
+    await waitState('a blank click clears a frame selection too', () => !window.pageState().selectedId)
+
+    const end = point(162, 102)
+    await page.mouse.move(blank.x, blank.y)
+    await page.mouse.down()
+    try {
+      await page.mouse.move(end.x, end.y, { steps: 8 })
+      await page.waitForSelector('[data-canvas-marquee]')
+      await page.waitForSelector('[data-selection-group][data-selection-count="2"]')
+    } finally {
+      await page.mouse.up()
+    }
+    await page.waitForSelector('[data-canvas-marquee]', { hidden: true })
+    expect(await page.evaluate(() => window.frameHtml('blank'))).toBe(source.html)
+  })
+
+  it('reveals an empty artboard with Command after clicking its blank surface', async () => {
+    await page.evaluateOnNewDocument(() => Object.assign(window, { __DOOP_PERSONAL_DESKTOP__: true }))
+    await load(canvas([{ ...frame('empty', 'first', 0), html: '' }]))
+    const host = (await page.waitForSelector('iframe[title="empty"]'))!
+    const box = (await host.boundingBox())!
+    const x = box.x + box.width / 2
+    const y = box.y + box.height / 2
+    await page.mouse.click(x, y)
+    expect(await page.evaluate(() => window.pageState().selectedId)).toBeNull()
+    await page.keyboard.down('Meta')
+    try {
+      await page.waitForSelector('[data-artboard-hover]')
+      await page.mouse.click(x, y)
+      await waitState('a deep click selects the empty frame', () => window.pageState().selectedId === 'empty')
+    } finally {
+      await page.keyboard.up('Meta')
+    }
+  })
+
+  it('picks a full-size selectable background as a layer in the personal canvas', async () => {
+    await page.evaluateOnNewDocument(() => Object.assign(window, { __DOOP_PERSONAL_DESKTOP__: true }))
+    await load(
+      canvas([
+        {
+          ...frame('background', 'first', 0),
+          html: '<body style="margin:0"><div id="backdrop" style="position:absolute;inset:0;background:#ddd"></div></body>',
+        },
+      ]),
+    )
+    const host = (await page.waitForSelector('iframe[title="background"]'))!
+    const doc = (await host.contentFrame())!
+    await doc.waitForSelector('#backdrop')
+    const box = (await host.boundingBox())!
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+    await waitState('the painted background layer is selected', () => {
+      return window.pageState().selectedElement?.selector === '#backdrop'
+    })
+  })
+
   it('opens the web link under a ⌘-click, not the one hovered a moment before', async () => {
     const source = {
       ...frame('links', 'first', 0),
