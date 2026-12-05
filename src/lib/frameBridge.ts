@@ -448,6 +448,26 @@ export async function inspectElement(frameId: string, selector: string): Promise
   return infoOf(await requestFrame(frameId, 'doop:inspect', { selector }))
 }
 
+export type FlexSpacingProperty = 'row-gap' | 'column-gap' | `padding-${'top' | 'right' | 'bottom' | 'left'}`
+
+export interface FlexSpacingHandle {
+  property: FlexSpacingProperty
+  x: number
+  y: number
+  axis: 'x' | 'y'
+  sign: 1 | -1
+  value: number
+}
+
+export interface FlexSpacing {
+  handles: FlexSpacingHandle[]
+  scale: ElementInfo['scale']
+}
+
+export async function inspectFlexSpacing(frameId: string, selector: string): Promise<FlexSpacing | null> {
+  return (await requestFrame(frameId, 'doop:flex-spacing', { selector }))?.spacing ?? null
+}
+
 export interface InspectedLayer {
   selector: string
   info: ElementInfo

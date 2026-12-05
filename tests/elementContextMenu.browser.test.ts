@@ -271,7 +271,7 @@ describe.skipIf(!findBrowserPath())('frame and element context menus', () => {
       'Duplicate',
       'Group selection',
       'Ungroup selection',
-      'Add flex layout',
+      'Wrap in flex',
       'Create component',
       'Bring to front',
       'Bring forward',

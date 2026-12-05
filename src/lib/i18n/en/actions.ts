@@ -86,7 +86,7 @@ export const actions = {
   groupGridFailed: 'Layers in a grid can’t be grouped yet: the grid would lose their places',
   frameChanged: 'The frame changed meanwhile. Pick the layers again and retry.',
   ungroupFailed: 'Nothing to ungroup: pick a box that holds layers',
-  addAutoLayout: 'Add flex layout',
+  addAutoLayout: 'Wrap in flex',
   removeAutoLayout: 'Remove flex layout',
   bringToFront: 'Bring to front',
   bringForward: 'Bring forward',

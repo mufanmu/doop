@@ -4,7 +4,7 @@ import { canEditOpenCanvas, pickedSelectors, roleOf, useStore } from '../lib/sto
 import { followPageInUrl } from '../lib/pageUrl'
 import { takeSideButtons } from '../lib/sideButtons'
 import { MOD_KEY, PRESENT_SHORTCUT_HINT, isControlTarget, isMenuTarget, isTypingTarget, pressedKey } from '../lib/keys'
-import { enterSelection, exitSelection, selectSibling } from '../lib/selectionKeys'
+import { editSelectedLeaf, enterSelection, exitSelection, selectSibling } from '../lib/selectionKeys'
 import { dispatchActionKey, isCanvasChord, setActionHost, type ActionHost } from '../lib/actions/registry'
 import { presentStartFrame } from '../lib/present'
 import { canHideUi, hideUiHinted } from '../lib/hideUi'
@@ -415,7 +415,7 @@ export function CanvasPage({
      selection walk on ↩ and Tab, the arrow nudge and Esc */
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.defaultPrevented) return
+      if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return
       const typing = isTypingTarget(e.target)
       /* an open menu has the keyboard, as in Figma: a letter is its
          typeahead and no shortcut runs. The canvas's own chords are still
@@ -444,15 +444,19 @@ export function CanvasPage({
         e.preventDefault()
         if (canEdit && !e.repeat) deleteSelection()
       }
-      /* Figma's walk of the selection: ↩ into it, ⇧↩ out to the parent, Tab
-         and ⇧Tab along the siblings. Only the bare keys, and only when no
+      /* Walk the selection: ↩ into it or edit the leaf, ⇧↩ out to the parent,
+         and Tab along the siblings. Only when no
          control (a button, a menu, the Layers tree) has the keyboard — there
          ↩ presses and Tab moves focus, as they must. An unhandled key is left
          alone, so Tab still walks the chrome when nothing is selected. */
       const bare = !e.metaKey && !e.ctrlKey && !e.altKey
       if (bare && !presenting && (e.key === 'Enter' || e.key === 'Tab') && !isControlTarget(e.target)) {
         const moved =
-          e.key === 'Enter' ? (e.shiftKey ? exitSelection() : enterSelection()) : selectSibling(e.shiftKey ? -1 : 1)
+          e.key === 'Enter'
+            ? e.shiftKey
+              ? exitSelection()
+              : enterSelection() || (canEdit && editSelectedLeaf())
+            : selectSibling(e.shiftKey ? -1 : 1)
         if (moved) {
           e.preventDefault()
           return
@@ -465,7 +469,9 @@ export function CanvasPage({
         return
       }
       if (e.key === 'Escape') {
-        select(null)
+        const walkingOut = isPersonalLocal() && bare && !e.shiftKey && !presenting && exitSelection()
+        if (!walkingOut) select(null)
+        else e.preventDefault()
         useStore.getState().setFollowing(null)
       }
     }
@@ -651,17 +657,17 @@ export function CanvasPage({
     setExporting({ frames, selected: s.selectedIds.filter((id) => frames.some((f) => f.id === id)) })
   }
 
-  /* the agent's composer: ⌘/ (and / outside a field) opens the side panel on
-     the Agents tab and puts the keyboard there. Asking for the composer ends
-     ⌘. hide-UI — a field under `hidden` cannot take focus. */
-  function openAgent() {
+  /* Personal mode opens the external MCP panel. The hosted composer is a
+     separate destination and only it receives a focus request. */
+  function openAgent(kind: 'external' | 'embedded' = 'embedded') {
+    if ((kind === 'external') !== personal) return
     const state = useStore.getState()
     /* the composer is an editor's: readers (and guests) have none */
     if (guest || !state.canvas || !canEditOpenCanvas(state)) return
     setShowActivity(true)
     if (state.uiHidden) state.toggleUiHidden()
     state.setPanelTab('tasks')
-    if (!personal) state.requestComposerFocus()
+    if (kind === 'embedded') state.requestComposerFocus()
   }
 
   /* lend the action registry what only this page holds, fresh every render */

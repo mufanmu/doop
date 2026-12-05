@@ -14,9 +14,10 @@ import { canEditOpenCanvas, pickedSelectors, useStore } from '../store'
 import { currentPageCanvas } from '../pages'
 import { LAYER_TEXT_PROPERTIES } from '../richText'
 import { recordUpdates, trackSave } from '../history'
-import { isCanvasElement } from '../drawing'
+import { isCanvasElement, saveDrawing } from '../drawing'
 import {
   computedStyles,
+  editPickedLayers,
   editElementGeometry,
   inspectElement,
   styleElement,
@@ -37,7 +38,14 @@ import {
   type LayerNode,
 } from '../layers'
 import { FLEX_ITEM_STYLE, flexItemStyle, groupStyle, planGroup, type GroupPlan } from '../groupLayout'
-import { isLayerLocked, saveFrameHtml, setFramesHidden, setLayersHidden, standaloneSelector } from '../layerEdits'
+import {
+  isLayerLocked,
+  isStackLocked,
+  saveFrameHtml,
+  setFramesHidden,
+  setLayersHidden,
+  standaloneSelector,
+} from '../layerEdits'
 import { groupableCanvasShapes, groupCanvasShapes, selectedCanvasGroup, ungroupCanvasGroup } from '../canvasGroups'
 import {
   alignBoxes,
@@ -75,6 +83,17 @@ export function pickedLayers(): Picked | null {
  *  shapes on the canvas. */
 export function canGroup(): boolean {
   return hasInnerPick() || !!groupableCanvasShapes(selectedFrames())
+}
+
+function frameableShapes(): Frame[] {
+  const frames = selectedFrames()
+  return frames.every((frame) => !frame.hidden && !frame.rotation && !isStackLocked(frame) && standaloneSelector(frame))
+    ? frames
+    : []
+}
+
+export function canFrameSelection(): boolean {
+  return hasInnerPick() || frameableShapes().length > 0
 }
 
 /** ⇧⌘G has something to ungroup: layers inside one frame, or a group of
@@ -279,7 +298,22 @@ function pickAfterRewrite(frame: Frame, selectors: string[]) {
 /** ⌘G (and ⌥⌘G, "Frame selection"): the picked layers wrapped in one box. */
 export function groupSelection(kind: 'group' | 'frame'): boolean {
   const p = pickedLayers()
-  /* shapes on the canvas group into the frontmost one; framing them is not a thing yet */
+  if (kind === 'frame' && (!p || p.standalone)) {
+    const frames = frameableShapes()
+    const [first] = frames
+    if (!first) return false
+    const x = Math.floor(Math.min(...frames.map((frame) => frame.x)))
+    const y = Math.floor(Math.min(...frames.map((frame) => frame.y)))
+    const width = Math.ceil(Math.max(...frames.map((frame) => frame.x + frame.width))) - x
+    const height = Math.ceil(Math.max(...frames.map((frame) => frame.y + frame.height))) - y
+    void saveDrawing(
+      { tool: 'frame', x, y, width, height },
+      { canvasId: first.canvasId, pageId: useStore.getState().activePageId },
+      { wrapIds: frames.map((frame) => frame.id), name: t('actions.frameName') },
+    )
+    return true
+  }
+  /* Shapes on the canvas group into the frontmost one. */
   const shapes = kind === 'group' && (!p || p.standalone) ? groupableCanvasShapes(selectedFrames()) : null
   if (shapes) return groupCanvasShapes(shapes, t('actions.groupName'))
   if (!p || p.standalone || p.frame.locked) return false
@@ -630,25 +664,34 @@ export async function addAutoLayout(): Promise<boolean> {
   const p = pickedLayers()
   if (!p || p.standalone || p.frame.locked) return false
   const { frame, selectors } = p
+  if (selectors.some((selector) => isLayerLocked(frame, selector))) return false
   if (selectors.length === 1) {
     const selector = selectors[0]!
     const children = childSelectors(frame, selector)
     const info = await inspectElement(frame.id, selector)
-    if (info && children.length && !/flex|grid/.test(info.display)) {
-      const { direction, gap } = flowOf(await rectsOf(frame.id, children.slice(0, 2)))
+    const measured =
+      info && children.length && !/flex|grid/.test(info.display)
+        ? await Promise.all(children.map((child) => inspectElement(frame.id, child)))
+        : []
+    /* A box already holding absolutely positioned layers remains intact when
+       the command wraps it. A normal-flow box can become flex in its own place. */
+    if (measured.length && measured.every((item) => item && !/^(absolute|fixed)$/.test(item.position))) {
+      const { direction, gap } = flowOf(measured.slice(0, 2).map((item) => item!.rect))
       const [lead, trail] = flowMargins(direction)
-      await styleElement(frame.id, selector, { display: 'flex', 'flex-direction': direction, gap: `${gap}px` })
       /* only the margins between children: the gap takes their place, and the
          first child's leading and the last one's trailing margin stay */
       const last = children.length - 1
-      await Promise.all(
-        children.map(async (child, i) => {
+      if (!unchangedFrame(frame)) return true
+      const targets = [
+        { selector, styles: { display: 'flex', 'flex-direction': direction, gap: `${gap}px` } },
+        ...children.flatMap((child, i) => {
           const patch: StylePatch = {}
           if (i > 0) patch[lead] = '0px'
           if (i < last) patch[trail] = '0px'
-          if (Object.keys(patch).length) await styleElement(frame.id, child, patch)
+          return Object.keys(patch).length ? [{ selector: child, styles: patch }] : []
         }),
-      )
+      ]
+      await editPickedLayers(frame.id, targets, 'apply')
       return true
     }
   }

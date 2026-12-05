@@ -27,6 +27,7 @@ import {
   type Viewport,
 } from './svgPath'
 import { DOOP_ATTR } from '../../shared/doopAttrs'
+import { newElementId } from '../../shared/elementId'
 
 export interface ImportedSvg {
   html: string
@@ -672,6 +673,12 @@ class Writer {
     return this.raw(node)
   }
 
+  private identifyLayer(element: Element) {
+    const id = newElementId()
+    element.setAttribute(DOOP_ATTR.id, id)
+    element.id = `${this.key}-layer-${id}`
+  }
+
   private group(node: Extract<Node, { kind: 'group' }>): HTMLElement {
     const div = this.doc.createElement('div')
     div.setAttribute(DOOP_ATTR.drawing, 'group')
@@ -689,6 +696,7 @@ class Writer {
     }
     if (node.filter) style += `filter:url(#${node.filter});`
     div.setAttribute('style', style)
+    this.identifyLayer(div)
     for (const child of node.children) div.append(this.node(child))
     return div
   }
@@ -717,6 +725,7 @@ class Writer {
       if (id) path.setAttribute('mask', `url(#${id})`)
     }
     if (node.paint.filter) path.setAttribute('filter', `url(#${node.paint.filter})`)
+    this.identifyLayer(svg)
     svg.append(path)
     return svg
   }
@@ -736,6 +745,7 @@ class Writer {
       'position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;box-sizing:border-box;margin:0;',
     )
     if (node.opacity !== 1) svg.setAttribute('opacity', String(node.opacity))
+    this.identifyLayer(svg)
     const g = this.doc.createElementNS(SVG_NS, 'g')
     g.setAttribute('transform', `matrix(${node.ctm.map(round).join(' ')})`)
     g.append(this.doc.importNode(node.element, true))

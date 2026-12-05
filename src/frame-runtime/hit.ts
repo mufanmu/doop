@@ -238,7 +238,7 @@ export function probeTarget(
   selected: Selected,
   deeper: boolean,
 ): Element | null {
-  let el = elementAt(x, y, selected)
+  let el = elementAt(x, y, selected, deeper)
   if (el) el = el.closest(`[${DOOP_ATTR.drawing}]:not([${DOOP_ATTR.drawing}="group"])`) || el
   return el && grouped ? groupLevel(el, selected, deeper) : el
 }

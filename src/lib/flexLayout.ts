@@ -16,7 +16,7 @@ export function flexAxes(info: FlexInfo) {
     // CSS gap follows logical rows/columns even in vertical writing.
     gap: column ? 'row-gap' : 'column-gap',
     crossGap: column ? 'column-gap' : 'row-gap',
-  }
+  } as const
 }
 
 export function flexAlignmentAt(info: FlexInfo, x: number, y: number) {

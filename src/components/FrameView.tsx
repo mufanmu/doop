@@ -104,6 +104,7 @@ import { isPersonalLocal } from '../lib/personalLocal'
 import { McpFrameActivity } from './McpFrameActivity'
 import { GradientCanvasHandles } from './GradientCanvasHandles'
 import { useCanvasGradientTarget } from '../lib/canvasGradientTarget'
+import { FlexCanvasHandles } from './FlexCanvasHandles'
 
 /** ?comment=<rootId> — the link in a comment email. The thread opens once
  *  Stage has selected the linked frame (deselection closes popovers, and on
@@ -2010,18 +2011,6 @@ export const FrameView = memo(function FrameView({
     return true
   }
 
-  const cropRequest = useStore((s) => (s.cropRequest?.frameId === frame.id ? s.cropRequest : null))
-  const openImageCropRef = useRef(openImageCrop)
-  useEffect(() => {
-    openImageCropRef.current = openImageCrop
-  })
-  useEffect(() => {
-    if (!cropRequest) return
-    useStore.getState().clearCropRequest()
-    if (useStore.getState().tool !== 'select') useStore.getState().setTool('select')
-    void openImageCropRef.current({ selector: cropRequest.selector })
-  }, [cropRequest])
-
   async function enterElementEdit(where: { x: number; y: number } | { selector: string }) {
     if (
       !frame.html ||
@@ -2057,6 +2046,7 @@ export const FrameView = memo(function FrameView({
       select(frame.id)
       closePopovers()
       clearHover()
+      state.pickElement({ frameId: frame.id, selector: path.selector }, true)
       setPathEdit(path)
       return
     }
@@ -2079,16 +2069,36 @@ export const FrameView = memo(function FrameView({
       closePopovers()
       clearHover()
       setCropEdit(crop)
-    } else if (canEdit) enterEdit('x' in where ? where : undefined)
+    } else if (canEdit) enterEdit(where)
   }
 
-  function enterEdit(at?: { x: number; y: number }) {
+  const layerEditRequest = useStore((s) => (s.layerEditRequest?.frameId === frame.id ? s.layerEditRequest : null))
+  const layerEditors = useRef({ openImageCrop, enterElementEdit })
+  useEffect(() => {
+    layerEditors.current = { openImageCrop, enterElementEdit }
+  })
+  useEffect(() => {
+    if (!layerEditRequest) return
+    const state = useStore.getState()
+    state.clearLayerEditRequest()
+    const { selector, cropOnly } = layerEditRequest
+    if (cropOnly) {
+      if (state.tool !== 'select') state.setTool('select')
+      void layerEditors.current.openImageCrop({ selector })
+    } else if (
+      state.selectedElement?.frameId === layerEditRequest.frameId &&
+      state.selectedElement.selector === selector
+    )
+      void layerEditors.current.enterElementEdit({ selector })
+  }, [layerEditRequest])
+
+  function enterEdit(at?: { x: number; y: number } | { selector: string }) {
     select(frame.id)
     closeElementPopovers()
     clearHover()
     /* A fast double-click can precede the delayed single-click probe.
        Resolve its element now so the properties panel opens in that case too. */
-    if (at) {
+    if (at && 'x' in at) {
       probeIntent.current = 'pick'
       askProbe({ x: at.x, y: at.y, grouped: true, selected: pickedHere() })
     }
@@ -2102,7 +2112,7 @@ export const FrameView = memo(function FrameView({
     iframeRef.current?.focus({ preventScroll: true })
     /* the point goes along so the runtime edits the text under it straight
        away, all of it selected, as a double-click does in Figma */
-    postToFrame(iframeRef.current?.contentWindow, { type: 'doop:edit', on: true, x: at?.x, y: at?.y })
+    postToFrame(iframeRef.current?.contentWindow, { type: 'doop:edit', on: true, ...at })
   }
   /* focus held by the frame's document (a text edit) comes back to the page,
      so the canvas's keyboard shortcuts hear the next key */
@@ -2889,6 +2899,9 @@ export const FrameView = memo(function FrameView({
                   frame={frame}
                   target={gradientTarget}
                 />
+              )}
+              {furnitureShown && !gradientShown && !resizing && !stream && probe && (
+                <FlexCanvasHandles key={probe.selector} frame={frame} selector={probe.selector} />
               )}
             </div>
             {/* someone else just changed this frame: their highlight, the remote

@@ -7,6 +7,7 @@ import { canEditOpenCanvas, useStore } from './store'
 import { bodyPlacementOrigin } from './frameBridge'
 import { frameCenterPosition, stageViewportSize } from './framePlacement'
 import { currentPaper } from './paper'
+import { t, type PlainMessageKey } from './i18n'
 import type { ResolvedTheme } from './theme'
 import type { DrawingTool } from './tools'
 import { paddedBounds, subpathsData } from './svgPath'
@@ -67,12 +68,12 @@ export const DRAWING_INK_ON_DARK = '#f2f2f2'
 export function drawingInk(target: DrawingTarget, tone: ResolvedTheme): string {
   return !target.frameId && tone === 'dark' ? DRAWING_INK_ON_DARK : DRAWING_INK
 }
-const names: Record<DrawingTool, string> = {
-  rectangle: 'Rectangle',
-  circle: 'Circle',
-  path: 'Vector path',
-  text: 'Text',
-  frame: 'Frame',
+const names: Record<DrawingTool, PlainMessageKey> = {
+  rectangle: 'canvas.toolRectangle',
+  circle: 'canvas.toolCircle',
+  path: 'canvas.toolPath',
+  text: 'canvas.toolText',
+  frame: 'canvas.toolFrame',
 }
 let pendingDrawing: Promise<void> = Promise.resolve()
 
@@ -157,7 +158,7 @@ function drawingElement(doc: Document, drawing: Drawing, standalone: boolean, in
       ? doc.createElementNS('http://www.w3.org/2000/svg', 'svg')
       : doc.createElement(drawing.tool === 'text' ? 'p' : 'div')
   el.setAttribute(DOOP_ATTR.drawing, drawing.tool)
-  el.setAttribute('data-name', names[drawing.tool])
+  el.setAttribute('data-name', t(names[drawing.tool]))
   // Placed the way a design tool places a layer: absolute, by left and top
   // from the frame's corner, so moves rewrite those and groups can lay the
   // layers out as flex. Standalone elements fill, and scale with, their frame.
@@ -218,7 +219,7 @@ export function placeFramePreset(name: string, width: number, height: number): P
 export function saveDrawing(
   drawing: Drawing,
   target: DrawingTarget,
-  options?: { wrap?: boolean; name?: string },
+  options?: { wrap?: boolean; wrapIds?: string[]; name?: string },
 ): Promise<void> {
   // Read now, not when the queue reaches this save: the ink matches the paper the person drew on.
   const ink = drawingInk(target, currentPaper(target.pageId).tone)
@@ -273,19 +274,25 @@ export function saveDrawing(
       let wrapped: { shapes: Frame[]; scopes: Map<string, string> } | null = null
       let skipped: { frame: Frame; reason: string }[] = []
       let html = drawingDocument(placed, ink)
-      if (drawing.tool === 'frame' && options?.wrap) {
+      if (drawing.tool === 'frame' && (options?.wrap || options?.wrapIds)) {
         const live = useStore.getState().canvas
         const canvas = live?.id === target.canvasId ? live : await api.getCanvas(target.canvasId)
-        const found = shapesInside(canvas.frames, bounds, target.pageId)
+        const { wrapIds } = options
+        const frames = wrapIds ? canvas.frames.filter(({ id }) => wrapIds.includes(id)) : canvas.frames
+        const found = shapesInside(frames, bounds, target.pageId)
         skipped = found.skipped
         const built = found.shapes.length ? framedShapesDocument(html, bounds, found.shapes) : null
+        if (wrapIds && (!built || found.shapes.length !== wrapIds.length)) {
+          s.pushNotice(skipped[0]?.reason ?? t('actions.frameChanged'))
+          return
+        }
         if (built) {
           html = built.html
           wrapped = { shapes: found.shapes, scopes: built.scopes }
         }
       }
       const frame: Frame = await api.createFrame(target.canvasId, {
-        name: options?.name ?? names[drawing.tool],
+        name: options?.name ?? t(names[drawing.tool]),
         pageId: target.pageId ?? undefined,
         ...bounds,
         html,

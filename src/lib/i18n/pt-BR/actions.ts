@@ -86,7 +86,7 @@ export const actions: Catalog['actions'] = {
   groupGridFailed: 'Ainda não é possível agrupar camadas de um grid: elas perderiam suas posições',
   frameChanged: 'O frame mudou nesse meio-tempo. Escolha as camadas de novo e tente outra vez.',
   ungroupFailed: 'Nada a desagrupar: escolha uma caixa que contenha camadas',
-  addAutoLayout: 'Adicionar layout flex',
+  addAutoLayout: 'Envolver em layout flex',
   removeAutoLayout: 'Remover layout flex',
   bringToFront: 'Trazer para a frente',
   bringForward: 'Avançar',

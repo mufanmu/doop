@@ -9,7 +9,7 @@ export const panels = {
   layersSearch: '搜索图层',
   layersRailAria: '图层工具栏',
   layersTabsAria: '图层面板标签页',
-  layersTabTokens: '设计令牌',
+  layersTabTokens: '设计变量',
   layersRailCount: {
     one: '图层 · {count} 个画板',
     other: '图层 · {count} 个画板',
@@ -328,7 +328,7 @@ export const panels = {
   frameExportSvg: '下载 SVG',
   frameExportSvgHint: '将画板的 HTML 嵌入 SVG。可以用浏览器打开，内部形状不可单独编辑。',
   frameExportHtml: '下载 HTML',
-  frameExportHtmlHint: '将画板导出为独立网页，包含画布令牌和组件样式',
+  frameExportHtmlHint: '将画板导出为独立网页，包含画布变量和组件样式',
   exportScale: '缩放比例',
   exportScaleCustom: '自定义…',
   exportScaleCustomLabel: '自定义缩放比例，0.1 到 4',
