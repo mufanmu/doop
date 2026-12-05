@@ -13,7 +13,17 @@ import {
 } from './channel'
 import { isLocked, styleTarget } from './dom'
 import { layerPlacement, moveTarget, placementOrigin } from './drop'
-import { activate, activeEl, candidate, deactivate, editing, editsSent, selectAllIn, setEdit } from './edit'
+import {
+  activate,
+  activeEl,
+  candidate,
+  deactivate,
+  editing,
+  editsSent,
+  endEditFromFrame,
+  selectAllIn,
+  setEdit,
+} from './edit'
 import { designRect, elementGeometry, ownRotation, renderedBox, sizable } from './geometry'
 import {
   contextHit,
@@ -30,6 +40,7 @@ import {
 } from './hit'
 import { imageCropTarget, replaceImage, setCropEditing } from './images'
 import { inspect, rootFill } from './inspect'
+import { flexSpacing } from './flexSpacing'
 import { render } from './morph'
 import { editGeometry } from './move'
 import { pathInfo, setMovingDrawing, setPathEditing } from './paths'
@@ -224,6 +235,7 @@ const handlers: { [T in CommandType]: (d: EditorMessageOf<T>, ev: MessageEvent) 
     if (!runtimePort && ev.ports && ev.ports[0]) adoptRuntimePort(ev.ports[0])
   },
   'doop:inspect': (d) => answer('doop:inspect-result', d.reqId, { info: inspect(d.selector) }),
+  'doop:flex-spacing': (d) => answer('doop:flex-spacing-result', d.reqId, { spacing: flexSpacing(d.selector) }),
   'doop:design-selection': (d) => {
     const selectors = d.targets.map((target) => target.selector)
     if (d.phase === 'begin' || d.phase === 'apply') beginPanelEdit(selectors)
@@ -320,7 +332,14 @@ const handlers: { [T in CommandType]: (d: EditorMessageOf<T>, ev: MessageEvent) 
   'doop:cursor': (d) => setCanvasCursor(d.cursor),
   'doop:edit': (d) => {
     setEdit(!!d.on)
-    if (d.on && typeof d.x === 'number' && typeof d.y === 'number') {
+    if (d.on && typeof d.selector === 'string') {
+      const el = styleTarget(d.selector)
+      const found = el && candidate(el)
+      if (found) {
+        activate(found, 0, 0, true)
+        selectAllIn(found)
+      } else endEditFromFrame()
+    } else if (d.on && typeof d.x === 'number' && typeof d.y === 'number') {
       const dblEl = candidate(document.elementFromPoint(viewX(d.x), viewX(d.y)))
       if (dblEl) {
         activate(dblEl, d.x, d.y, true)

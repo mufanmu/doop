@@ -1003,12 +1003,25 @@ export function Stage({
       if (e.code === 'KeyZ' || pressedKey(e) === 'z') release()
     }
     function onKey(e: KeyboardEvent) {
-      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.repeat) return
+      if (
+        e.defaultPrevented ||
+        e.isComposing ||
+        e.keyCode === 229 ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey ||
+        e.shiftKey ||
+        e.repeat
+      )
+        return
       /* an open menu's typeahead keeps its letters, and its Esc only closes it */
       if (isMenuTarget(e.target)) return
       if (e.key === 'Escape') {
         if (isTypingTarget(e.target) && !e.target.closest('[data-comment-ui], [data-drawing-input]')) return
-        if (useStore.getState().tool !== 'select') useStore.getState().setTool('select')
+        if (useStore.getState().tool !== 'select') {
+          e.preventDefault()
+          useStore.getState().setTool('select')
+        }
         return
       }
       if (isTypingTarget(e.target)) return

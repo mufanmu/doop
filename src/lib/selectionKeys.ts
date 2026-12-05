@@ -99,6 +99,19 @@ export function enterSelection(): boolean {
   return true
 }
 
+/** Return on a leaf opens the same editor as a double-click on it. */
+export function editSelectedLeaf(): boolean {
+  const selected = target()
+  if (!selected?.selector || selected.frame.locked || selected.frame.hidden) return false
+  const layer = findLayer(selected.tree, selected.selector)
+  const state = useStore.getState()
+  if (!layer || layer.hidden || layer.locked || state.tool !== 'select' || state.selectedElements.length > 1)
+    return false
+  if (layer.kind !== 'text' && layer.kind !== 'svg') return false
+  state.requestInlineLayerEdit(selected.frame.id, selected.selector)
+  return true
+}
+
 /** ⇧↩: out to the parent layer, or from a root layer to the frame. A
  *  standalone element is its own root and has no frame to go out to. */
 export function exitSelection(): boolean {

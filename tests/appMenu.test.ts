@@ -88,7 +88,7 @@ describe('nativeMenus', () => {
     expect(object.items[0]).toEqual({
       id: 'frame-selection',
       label: 'Frame selection',
-      accelerator: 'Alt+Cmd+KeyG',
+      accelerator: 'Shift+KeyF',
       checkable: false,
     })
   })
@@ -198,7 +198,7 @@ describe('the shell bridge', () => {
   it('sends the menus, then only the items whose state moved', () => {
     vi.stubGlobal('__DOOP_APP_MENU__', true)
     initAppMenu()
-    expect(invoke.mock.calls[0]).toEqual(['app_menu_set', { menus: nativeMenus() }])
+    expect(invoke.mock.calls[0]).toEqual(['app_menu_set', { menus: nativeMenus(), locale: 'en' }])
     expect(invoke.mock.calls[1]).toEqual(['app_menu_state', { items: nativeStates() }])
     syncAppMenu()
     expect(invoke).toHaveBeenCalledTimes(2)

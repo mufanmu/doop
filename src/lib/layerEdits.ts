@@ -299,7 +299,7 @@ export function nudgeSelection(dx: number, dy: number): boolean {
   const picked = s.selectedElement
   if (!picked) return false
   const frame = s.canvas?.frames.find((f) => f.id === picked.frameId)
-  if (!frame || isCanvasElement(frame.html)) return false
+  if (!frame || standaloneSelector(frame) === picked.selector) return false
   if (frame.locked) return true
   void nudgeElements(frame.id, pickedSelectors(s), dx, dy)
   return true

@@ -18,6 +18,7 @@ import type { Interaction, SideButtonStep } from '../../shared/prototype'
 import type {
   ElementInfo,
   ElementMeasure,
+  FlexSpacing,
   FrameFill,
   GeometryEdit,
   InspectedLayer,
@@ -48,6 +49,7 @@ export type ReqId = number | string
 export interface FrameRequests {
   /** the element summary the Design panel shows */
   'doop:inspect': { send: { selector: string }; reply: { info: ElementInfo | null } }
+  'doop:flex-spacing': { send: { selector: string }; reply: { spacing: FlexSpacing | null } }
   /** the frame's own fill: what its root paints */
   'doop:root-fill': { send: NoFields; reply: { fill: FrameFill | null } }
   /** computed values, a text run's own where asked (what ⌥⌘C copies) */
@@ -155,7 +157,7 @@ interface FrameCommands {
   /** the canvas tool's cursor, worn over the document */
   'doop:cursor': { cursor: string }
   /** text editing on or off; on at a point starts there with its text selected */
-  'doop:edit': { on: boolean; x?: number; y?: number }
+  'doop:edit': { on: boolean; x?: number; y?: number; selector?: string }
   /** a ⌘-clicked #link: scroll to the element it names */
   'doop:anchor': { id: string }
   /** the player's missed click: flash where the hotspots are */

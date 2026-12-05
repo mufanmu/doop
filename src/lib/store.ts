@@ -174,8 +174,8 @@ export interface State {
   /** a request for the frame holding this comment thread to open its pin —
    *  the Comments panel raises it; the FrameView that owns the root consumes it */
   threadRequest: { id: string; at: number } | null
-  /** a request for a frame to enter image crop mode on one of its layers (from the Image popover) */
-  cropRequest: { frameId: string; selector: string; at: number } | null
+  /** A requested edit in the frame that owns the selected layer. */
+  layerEditRequest: { frameId: string; selector: string; cropOnly?: boolean } | null
   /** when the "Design it" composer in the Agents tab was last asked to take
    *  focus (⌘/) — a timestamp, so a composer that mounts long after an old
    *  request does not grab the keyboard */
@@ -281,7 +281,8 @@ export interface State {
   clearThreadRequest(): void
   /** open crop mode on an image layer in its owning frame */
   requestImageCrop(frameId: string, selector: string): void
-  clearCropRequest(): void
+  requestInlineLayerEdit(frameId: string, selector: string): void
+  clearLayerEditRequest(): void
   /** put the keyboard in the Agents tab's composer (the page opens the panel
    *  on that tab first) */
   requestComposerFocus(): void
@@ -417,7 +418,7 @@ export const useStore = create<State>((set, get) => ({
   flyTo: null,
   followedAgent: null,
   threadRequest: null,
-  cropRequest: null,
+  layerEditRequest: null,
   composerFocusAt: 0,
   composerDrafts: {},
   composerSend: null,
@@ -804,8 +805,9 @@ export const useStore = create<State>((set, get) => ({
   requestFlyToPoint: (x, y) => set({ flyTo: { point: { x, y }, at: Date.now() } }),
   requestOpenThread: (id) => set({ threadRequest: { id, at: Date.now() } }),
   clearThreadRequest: () => set({ threadRequest: null }),
-  requestImageCrop: (frameId, selector) => set({ cropRequest: { frameId, selector, at: Date.now() } }),
-  clearCropRequest: () => set({ cropRequest: null }),
+  requestImageCrop: (frameId, selector) => set({ layerEditRequest: { frameId, selector, cropOnly: true } }),
+  requestInlineLayerEdit: (frameId, selector) => set({ layerEditRequest: { frameId, selector } }),
+  clearLayerEditRequest: () => set({ layerEditRequest: null }),
   requestComposerFocus: () => set({ composerFocusAt: Date.now() }),
   setComposerDraft: (canvasId, text) =>
     set((s) => ({

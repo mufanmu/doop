@@ -73,7 +73,7 @@ export const actions = {
   groupGridFailed: '暂不支持组合网格中的图层。组合会影响网格定位。',
   frameChanged: '画板已被修改，请重新选择图层后重试。',
   ungroupFailed: '请选择包含图层的容器以取消组合。',
-  addAutoLayout: '添加弹性布局',
+  addAutoLayout: '包裹为弹性布局',
   removeAutoLayout: '移除弹性布局',
   bringToFront: '置于顶层',
   bringForward: '上移一层',

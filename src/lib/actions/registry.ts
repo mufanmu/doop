@@ -35,6 +35,7 @@ import {
   align,
   arrangeCount,
   canEdit,
+  canFrameSelection,
   canGroup,
   canPickColor,
   canUngroup,
@@ -79,7 +80,7 @@ export interface ActionHost {
   hideUiActive: boolean
   agentsOpen: boolean
   openPalette(): void
-  openAgent(): void
+  openAgent(kind: 'external' | 'embedded'): void
   openShortcuts(): void
   /** leave the canvas for the list of canvases */
   goToFiles(): void
@@ -263,7 +264,7 @@ export const ACTIONS: readonly CanvasAction[] = [
     section: 0,
     keys: [mod('/', { global: true }), { key: '/' }],
     enabled: () => !h()?.guest && editing(),
-    run: () => h()?.openAgent(),
+    run: () => h()?.openAgent(isPersonalLocal() ? 'external' : 'embedded'),
   },
 
   /* ---- File ---- */
@@ -457,7 +458,7 @@ export const ACTIONS: readonly CanvasAction[] = [
     label: 'actions.selectNone',
     menu: 'edit',
     section: 5,
-    keys: [{ key: 'Escape' }],
+    keys: [{ key: 'Escape', shift: true }],
     hintOnly: true,
     enabled: hasSelection,
     run: () => {
@@ -681,9 +682,9 @@ export const ACTIONS: readonly CanvasAction[] = [
     label: 'actions.frameSelection',
     menu: 'object',
     section: 0,
-    keys: [mod('g', { alt: true, code: 'KeyG' })],
+    keys: [{ key: 'f', shift: true }, mod('g', { alt: true, code: 'KeyG' })],
     edit: true,
-    enabled: hasInnerPick,
+    enabled: canFrameSelection,
     run: () => groupSelection('frame'),
   },
   {
