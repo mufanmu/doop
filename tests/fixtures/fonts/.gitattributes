@@ -1,0 +1,3 @@
+# Preserve the published OFL text byte-for-byte, including its trailing space.
+doop-tide-title-OFL.txt -text -filter whitespace=-blank-at-eol
+doop-tide-title.woff2 -text -filter

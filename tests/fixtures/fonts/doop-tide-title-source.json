@@ -1,0 +1,20 @@
+{
+  "upstream": {
+    "family": "Noto Sans SC",
+    "file": "NotoSansSC[wght].ttf",
+    "url": "https://raw.githubusercontent.com/google/fonts/a85815a42757630ce188fdad368c2dfc444d4773/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf",
+    "sha256": "a3041811a78c361b1de50f953c805e0244951c21c5bd412f7232ef0d899af0da",
+    "licenseUrl": "https://github.com/google/fonts/blob/a85815a42757630ce188fdad368c2dfc444d4773/ofl/notosanssc/OFL.txt"
+  },
+  "subset": {
+    "family": "Doop Tide Title",
+    "postScriptName": "DoopTideTitle-Semibold",
+    "file": "doop-tide-title.woff2",
+    "weight": 650,
+    "codePoints": ["U+6F6E", "U+6C50", "U+8BB0", "U+5F55"],
+    "sha256": "8225957e9782fe06c458eda9dd518c486fd168d8696ec207c0294bece6bde5d8",
+    "license": "OFL-1.1",
+    "licenseFile": "doop-tide-title-OFL.txt",
+    "licenseSha256": "1c05c68c34f9708415aada51f17e1b0092d2cea709bf4a94cd38114f9e73d7d9"
+  }
+}

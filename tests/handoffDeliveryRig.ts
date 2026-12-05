@@ -24,7 +24,7 @@ export function hashes(root: string) {
   )
 }
 
-export async function gitReleases(root: string, output: string, editions: string[]) {
+export async function gitReleases(root: string, output: string, editions: string[], name = 'doop-html') {
   const git = async (...args: string[]) =>
     (
       await run('git', args, {
@@ -39,7 +39,7 @@ export async function gitReleases(root: string, output: string, editions: string
   const releases = []
   for (const [index, dir] of editions.entries()) {
     const version = `v${index + 1}`
-    const tag = `doop-html-${version}`
+    const tag = `${name}-${version}`
     if (index) await git('-C', author, 'rm', '-r', '--quiet', '--', '.')
     cpSync(dir, author, { recursive: true })
     await git('-C', author, 'add', '--all')
@@ -61,7 +61,7 @@ export async function gitReleases(root: string, output: string, editions: string
     await git('-C', bare, 'archive', '--format=zip', `--output=${zip}`, tag)
     releases.push({ version, tag, commit, zip })
   }
-  const portable = join(output, 'doop-html.bundle')
+  const portable = join(output, `${name}.bundle`)
   await git('-C', bare, 'bundle', 'create', portable, '--all')
   const clean = join(root, 'receiver-git')
   await git('clone', '--no-local', '--no-checkout', bare, clean)
