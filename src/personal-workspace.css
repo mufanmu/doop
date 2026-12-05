@@ -369,6 +369,10 @@ html.dark[data-doop-personal] {
   border-color: var(--personal-divider);
 }
 
+.personal-properties [data-property-section][data-aligned-rows] {
+  padding-block: 0 12px;
+}
+
 .personal-properties [data-property-section] h3 {
   color: var(--ink);
   font-size: 12px;

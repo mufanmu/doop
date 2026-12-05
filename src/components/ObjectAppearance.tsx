@@ -120,7 +120,7 @@ const BLENDS = [
   ['plus-lighter', 'inspector.blendPlus'],
 ] as const satisfies ReadonlyArray<readonly [string, PlainMessageKey]>
 
-export function BlendControls({ selection, apply }: Controls) {
+export function BlendControls({ selection, apply, alignRows }: Controls & { alignRows?: boolean }) {
   const t = useT()
   const visible = commonValue(selection, (el) => el.visibility !== 'hidden')
   const mode = commonValue(selection, (el) => el.properties['mix-blend-mode'] || 'normal')
@@ -129,6 +129,7 @@ export function BlendControls({ selection, apply }: Controls) {
   return (
     <PropertySection
       title={t('inspector.sectionBlend')}
+      alignRows={alignRows}
       action={
         <PropertyAction
           label={visible === false ? t('inspector.showElement') : t('inspector.hideElement')}
@@ -170,9 +171,10 @@ export function BlendControls({ selection, apply }: Controls) {
 export function RadiusControls({
   selection,
   apply,
+  alignRows,
   token,
   trailing,
-}: Controls & { token?: FieldToken; trailing?: ReactNode }) {
+}: Controls & { alignRows?: boolean; token?: FieldToken; trailing?: ReactNode }) {
   const t = useT()
   const [individual, setIndividual] = useState<boolean | null>(null)
   const corner = (el: ElementInfo, property: string) => el.properties[property] || '0px'
@@ -189,6 +191,7 @@ export function RadiusControls({
   return (
     <PropertySection
       title={t('inspector.sectionRadius')}
+      alignRows={alignRows}
       action={
         <PropertyAction
           label={t('inspector.individualRadius')}

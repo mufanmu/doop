@@ -1167,6 +1167,7 @@ export function FillSection({
   applyEach,
   showAddLabel = false,
   inlineColor = false,
+  alignRows = false,
 }: {
   frame: Frame
   selector: string
@@ -1176,6 +1177,7 @@ export function FillSection({
   apply: (styles: StylePatch) => void
   showAddLabel?: boolean
   inlineColor?: boolean
+  alignRows?: boolean
 }) {
   const selection = picked ?? [info]
   const t = useT()
@@ -1272,8 +1274,10 @@ export function FillSection({
     </>
   )
   return (
-    <PropertySection title={t('inspector.sectionFill')} action={showAddRow ? undefined : action}>
-      {showAddRow && <div className={cn('flex h-8 items-center', inlineColor ? 'mb-[9px]' : 'mb-2')}>{action}</div>}
+    <PropertySection title={t('inspector.sectionFill')} alignRows={alignRows} action={showAddRow ? undefined : action}>
+      {showAddRow && (
+        <div className={cn('flex h-8 items-center', !alignRows && (inlineColor ? 'mb-[9px]' : 'mb-2'))}>{action}</div>
+      )}
       {!picked && boxFill && info.image && (
         <ImageFill key={`${frame.id}:${selector}`} frame={frame} selector={selector} image={info.image} apply={apply} />
       )}
@@ -1764,7 +1768,7 @@ function DesignTab({
     info.image?.kind !== 'img' &&
     !shader
   const inlineColor = compactBox && ordinaryLayer
-  const positionRows = inlineColor && dockedPersonal
+  const alignRows = inlineColor && dockedPersonal
   const alignment = !editCanvasBox && selection.every((el) => el.geometry.canAlign) && (
     <div className={compactBox ? 'mt-2' : 'mt-1.5'}>
       <div className="flex gap-1" role="group" aria-label={t('inspector.layerAlignment')}>
@@ -1845,7 +1849,7 @@ function DesignTab({
         <>
           <PropertySection
             title={t('inspector.sectionLayout')}
-            headerClassName={positionRows ? 'mb-0.75' : undefined}
+            alignRows={alignRows}
             action={
               <div className="flex items-center gap-1">
                 {!editCanvasBox && (
@@ -1918,7 +1922,7 @@ function DesignTab({
                 onCommit={(value) => editGeometry({ kind: 'rotate', value })}
               />
             </div>
-            <div className={cn('grid grid-cols-3 gap-2', positionRows ? 'mt-2' : 'mt-1.5')}>
+            <div className={cn('grid grid-cols-3 gap-2', alignRows ? 'mt-2' : 'mt-1.5')}>
               {(['width', 'height'] as const).map((axis) => (
                 <div key={axis} className={cn('flex min-w-0 self-start flex-col', compactBox ? 'gap-2' : 'gap-1')}>
                   <NumberField
@@ -2071,11 +2075,12 @@ function DesignTab({
         <RadiusControls
           selection={selection}
           apply={apply}
+          alignRows={alignRows}
           token={chip('border-radius', radiusLiteral)}
           trailing={menu('border-radius', ['radius'], radiusLiteral)}
         />
       )}
-      {!vectorShapes && <BlendControls selection={selection} apply={apply} />}
+      {!vectorShapes && <BlendControls selection={selection} apply={apply} alignRows={alignRows} />}
       {!multiple && !!info.vector?.shapes.length && (
         <PropertySection title={t('inspector.vectorShapes')}>
           <SelectField
@@ -2101,6 +2106,7 @@ function DesignTab({
           applyEach={apply}
           showAddLabel={compactBox}
           inlineColor={inlineColor}
+          alignRows={alignRows}
         />
       )}
       {boxes && <OutlineControls selection={selection} apply={apply} />}
