@@ -1,4 +1,5 @@
 import { env } from '../env.ts'
+import { dataDir } from '../dataDir.ts'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -37,7 +38,7 @@ export async function initDb(): Promise<void> {
   } else {
     const { PGlite } = await import('@electric-sql/pglite')
     const { drizzle } = await import('drizzle-orm/pglite')
-    const dir = path.join(process.cwd(), 'data', 'pg')
+    const dir = path.join(dataDir, 'pg')
     /* a directory PGlite 0.5 wrote (PostgreSQL 18) is copied into a current one first, and kept */
     const { upgradePgliteDir } = await import('./pgliteUpgrade.ts')
     await upgradePgliteDir(dir)

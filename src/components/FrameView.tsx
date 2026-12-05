@@ -100,6 +100,8 @@ import { DOOP_ATTR } from '../../shared/doopAttrs'
 import { composeFrame, frameSource, useComposedFrame } from '@/lib/frameCompose'
 import { canvasFonts } from '../lib/customFonts'
 import { t as translate, useT } from '../lib/i18n'
+import { isPersonalLocal } from '../lib/personalLocal'
+import { McpFrameActivity } from './McpFrameActivity'
 
 /** ?comment=<rootId> — the link in a comment email. The thread opens once
  *  Stage has selected the linked frame (deselection closes popovers, and on
@@ -2425,7 +2427,7 @@ export const FrameView = memo(function FrameView({
                   </span>
                 )}
                 {editors
-                  .filter((p) => p.name !== stream?.name)
+                  .filter((p) => p.name !== stream?.name && !(isPersonalLocal() && p.kind === 'agent'))
                   .map((p) => (
                     <span key={p.clientId} className={EDITOR_CHIP} style={{ background: p.color }} title={p.name}>
                       {p.kind === 'agent' ? (
@@ -2665,6 +2667,7 @@ export const FrameView = memo(function FrameView({
             className="pointer-events-none absolute inset-0"
             style={{ zIndex: lifted ? SELECTION_CHROME_Z : undefined }}
           >
+            {isPersonalLocal() && <McpFrameActivity frameId={frame.id} />}
             {/* the frame's selection ring (not over an agent's stream, which has
               its own): two screen pixels straddling its edge, so on the pixel
               grid it runs down the middle of the edge's line */}

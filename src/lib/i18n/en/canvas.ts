@@ -13,6 +13,7 @@ export const canvas = {
 
   /* top bar */
   untitled: 'Untitled',
+  firstPageName: 'Page 1',
   allCanvases: 'All canvases',
   readOnlyBadgeTitle: 'Your share link lets you look around but not change the design',
   canComment: 'Can comment',
@@ -79,7 +80,7 @@ export const canvas = {
 
   /* panels */
   resizeLayers: 'Resize Layers panel',
-  resizeAgents: 'Resize Agents panel',
+  numberedFrame: 'Frame {count}',
   canvasActionsDescription: 'Layers, import, export, share, Prototype mode, or your account settings.',
   layers: 'Layers',
   importWebsite: 'Import website',

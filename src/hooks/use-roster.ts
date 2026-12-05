@@ -2,11 +2,14 @@ import { useEffect, useState } from 'react'
 import { AGENT_ROLES, type AgentRole, type Roster } from '../../shared/agents'
 import { useStore } from '../lib/store'
 import { api } from '../lib/api'
+import { isPersonalLocal } from '../lib/personalLocal'
+
+const NO_AGENTS: Roster = []
 
 /** The open canvas's team: the built-in agents it has on, then its custom
  *  ones, kept current by the room's `team` messages. */
 export function useRoster(): Roster {
-  return useStore((s) => s.canvas?.team) ?? AGENT_ROLES
+  return useStore((s) => (isPersonalLocal() ? NO_AGENTS : (s.canvas?.team ?? AGENT_ROLES)))
 }
 
 /** The team of a canvas that is not open (an automation step's), asked for

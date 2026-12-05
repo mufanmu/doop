@@ -65,7 +65,7 @@ export class Auth implements vscode.UriHandler {
     const pending = this.pending
     this.log.info('Sign-in link received.')
     if (!pending || query.get('state') !== pending.state) {
-      void vscode.window.showWarningMessage('Doop: ignored a sign-in link this editor did not ask for.')
+      void vscode.window.showWarningMessage(vscode.l10n.t('Doop: ignored a sign-in link this editor did not ask for.'))
       return
     }
     const code = query.get('code')
@@ -95,7 +95,7 @@ export class Auth implements vscode.UriHandler {
       const answer = await vscode.window.withProgress(
         {
           location: vscode.ProgressLocation.Notification,
-          title: `Doop: finish signing in in your browser (${new URL(serverUrl()).host})…`,
+          title: vscode.l10n.t('Doop: finish signing in in your browser ({0})…', new URL(serverUrl()).host),
           cancellable: true,
         },
         async (_progress, token) => {
@@ -108,7 +108,7 @@ export class Auth implements vscode.UriHandler {
         },
       )
       await this.store(answer.key, answer.user)
-      void vscode.window.showInformationMessage(`Doop: signed in as ${answer.user.email}.`)
+      void vscode.window.showInformationMessage(vscode.l10n.t('Doop: signed in as {0}.', answer.user.email))
       return true
     } catch (err) {
       const quiet = err instanceof DoopError && (err.message === CANCELLED || err.message === REPLACED)
@@ -122,18 +122,19 @@ export class Auth implements vscode.UriHandler {
 
   async useAgentKey(): Promise<boolean> {
     const key = await vscode.window.showInputBox({
-      title: 'Sign in to Doop with an agent key',
-      prompt: `Create one on ${new URL(serverUrl()).host} in Settings → Connect AI → Agent keys.`,
+      title: vscode.l10n.t('Sign in to Doop with an agent key'),
+      prompt: vscode.l10n.t('Create one on {0} in Settings → Connect AI → Agent keys.', new URL(serverUrl()).host),
       placeHolder: 'dpk_…',
       password: true,
       ignoreFocusOut: true,
-      validateInput: (value) => (/^dpk_[\w-]{20,}$/.test(value.trim()) ? null : 'An agent key starts with dpk_'),
+      validateInput: (value) =>
+        /^dpk_[\w-]{20,}$/.test(value.trim()) ? null : vscode.l10n.t('An agent key starts with dpk_'),
     })
     if (!key) return false
     try {
       const { user } = await postJson<{ user: DoopUser }>(EDITOR_WHOAMI_PATH, {}, key.trim())
       await this.store(key.trim(), user)
-      void vscode.window.showInformationMessage(`Doop: signed in as ${user.email}.`)
+      void vscode.window.showInformationMessage(vscode.l10n.t('Doop: signed in as {0}.', user.email))
       return true
     } catch (err) {
       void vscode.window.showErrorMessage(`Doop: ${(err as Error).message}`)
@@ -168,7 +169,7 @@ export class Auth implements vscode.UriHandler {
     } catch (err) {
       if (err instanceof DoopError && err.status === 401) {
         await this.forget()
-        void vscode.window.showWarningMessage('Doop: your sign-in was revoked. Sign in again.')
+        void vscode.window.showWarningMessage(vscode.l10n.t('Doop: your sign-in was revoked. Sign in again.'))
         return { signedOut: true }
       }
       return { error: (err as Error).message }

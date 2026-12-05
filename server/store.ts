@@ -1,4 +1,5 @@
 import { nanoid } from 'nanoid'
+import { env } from './env.ts'
 import { canvasPages, copyPageName, framePageId, pageFrames, samePages } from '../shared/pages.ts'
 import * as persist from './db/persist.ts'
 import type { LinkAccess } from '../shared/canvasRole.ts'
@@ -595,8 +596,8 @@ class Store {
       .filter(
         (c) =>
           c.ownerId === userId ||
-          c.memberIds?.includes(userId) ||
-          (c.workspaceId !== undefined && workspaceIds.includes(c.workspaceId)),
+          (!env.DOOP_LOCAL_PERSONAL &&
+            (c.memberIds?.includes(userId) || (c.workspaceId !== undefined && workspaceIds.includes(c.workspaceId)))),
       )
       .sort((a, b) => b.updatedAt - a.updatedAt)
       .map((c) => this.toMeta(c, userId))
@@ -636,13 +637,14 @@ class Store {
     }
   }
 
-  createCanvas(name: string, ownerId?: string, workspaceId?: string): Canvas {
+  createCanvas(name: string, ownerId?: string, workspaceId?: string, firstPageName?: string): Canvas {
     const now = Date.now()
     const canvas: Canvas = { id: nanoid(10), name, ownerId, createdAt: now, updatedAt: now, frames: [] }
     if (workspaceId) canvas.workspaceId = workspaceId
     requireBoundary('store.createCanvas')
     this.canvases.set(canvas.id, canvas)
     canvas.pages = canvasPages(canvas)
+    if (firstPageName && canvas.pages[0]) canvas.pages[0].name = firstPageName
     this.touchPages(
       canvas.id,
       canvas.pages.map((page) => page.id),

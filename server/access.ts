@@ -1,6 +1,7 @@
 import type { Canvas, ClientMessage } from '../shared/types.ts'
 import { roleAllows, type CanvasRole } from '../shared/canvasRole.ts'
 import { hasRole, isWorkspaceMember, linkSharingAllowed } from './workspaces.ts'
+import { personalCanvasVisible, personalLocal } from './localPersonal.ts'
 
 /**
  * Canvas access, Figma-style: private by default. The owner always has
@@ -31,6 +32,7 @@ export function isAdmin(user: { role?: string | null } | undefined): boolean {
  *  owner, invited members and workspace members edit; anyone else gets the
  *  share link's level. */
 export function canvasRole(userId: string | undefined, canvas: Canvas): CanvasRole | null {
+  if (personalLocal) return userId === canvas.ownerId && personalCanvasVisible(userId) ? 'edit' : null
   if (!canvas.ownerId) return 'edit'
   if (!userId) return null
   if (hasDurableCanvasAccess(userId, canvas)) return 'edit'
@@ -86,6 +88,7 @@ export function hasDurableCanvasAccess(userId: string | undefined, canvas: Canva
  *  and the owner/admins of the workspace it lives in — the org keeps
  *  control of the work done in its space. */
 export function canManageCanvas(userId: string | undefined, canvas: Canvas): boolean {
+  if (personalLocal) return canvasRole(userId, canvas) === 'edit'
   if (!userId) return false
   if (canvas.ownerId === userId) return true
   return !!canvas.workspaceId && hasRole(canvas.workspaceId, userId, 'admin')

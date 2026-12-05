@@ -10,6 +10,11 @@ import { Note } from './ui/note'
 import { CodeBlock } from './ui/code-block'
 import { CardDescription, CardHeader, CardRow, CardTitle, SettingsCard } from './ui/card'
 import { TrashIcon } from './ui/icons'
+import { isPersonalLocal } from '../lib/personalLocal'
+
+function codexConfig(): string {
+  return `[mcp_servers.doop]\nurl = "${location.origin}/mcp"\nbearer_token_env_var = "DOOP_MCP_TOKEN"`
+}
 
 /* same fixed-column-on-desktop rhythm as the other settings cards */
 
@@ -87,7 +92,7 @@ export function AgentKeys() {
     <SettingsCard>
       <CardHeader>
         <CardTitle>{t('agentKeys.title')}</CardTitle>
-        <CardDescription>{t('agentKeys.description')}</CardDescription>
+        <CardDescription>{t(isPersonalLocal() ? 'personal.keysDescription' : 'agentKeys.description')}</CardDescription>
       </CardHeader>
 
       <CardRow
@@ -118,6 +123,12 @@ export function AgentKeys() {
           <div className="min-w-0 flex-1">
             <Note tone="success">{t('agentKeys.copyNow')}</Note>
             <CodeBlock className="mt-2" text={minted.secret} />
+            {isPersonalLocal() && (
+              <>
+                <p className="mb-1.5 mt-3 text-caption text-ink-soft">{t('personal.codexConfig')}</p>
+                <CodeBlock text={codexConfig()} />
+              </>
+            )}
             <p className="mb-1.5 mt-3 text-caption font-medium text-ink-faint">{t('agentKeys.headlessConfigLabel')}</p>
             <CodeBlock text={headlessConfig(minted.secret)} />
           </div>

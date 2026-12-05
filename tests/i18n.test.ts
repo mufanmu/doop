@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { en } from '../src/lib/i18n/en'
 import { ptBR } from '../src/lib/i18n/pt-BR'
+import { zhCN } from '../src/lib/i18n/zh-CN'
 import type { Catalog, MessageKey } from '../src/lib/i18n'
 
 /* the test runtime has no localStorage; the module only needs get and set */
@@ -52,8 +53,11 @@ function placeholders(message: Message): string[] {
 
 describe('catalogs', () => {
   /* the type already demands every key; this catches what it cannot see */
-  it('gives pt-BR the same keys, the same plural shape and the same placeholders as English', () => {
-    const translated = new Map(entries(ptBR))
+  it.each([
+    ['pt-BR', ptBR],
+    ['zh-CN', zhCN],
+  ] as const)('gives %s the English keys, plurals and placeholders', (_locale, catalog) => {
+    const translated = new Map(entries(catalog))
     for (const [key, source] of entries(en)) {
       const message = translated.get(key)
       expect(message, key).toBeDefined()
@@ -77,9 +81,22 @@ describe('translateIn', () => {
     const missing = 'settings.notThere' as MessageKey
     expect(i18n.translateIn('pt-BR', missing)).toBe('settings.notThere')
   })
+
+  it('interpolates Simplified Chinese messages and leaves picker placeholders for Colorshot', () => {
+    expect(i18n.translateIn('zh-CN', 'panels.activityCommentsOpen', { count: 3 })).toContain('3 条待处理')
+    expect(i18n.translateIn('zh-CN', 'gradient.centerValue')).toBe('距左侧 {x}%，距顶部 {y}%')
+  })
 })
 
 describe('locale', () => {
+  it('loads a saved Simplified Chinese choice ahead of the server default', async () => {
+    serverSays({ defaultLocale: 'en' })
+    store.set('doop-locale', 'zh-CN')
+    await i18n.initLocale()
+    expect(document.documentElement.lang).toBe('zh-CN')
+    expect(i18n.t('settings.languageTitle')).toBe('语言')
+  })
+
   it("uses the server's default until this browser picks a language", async () => {
     serverSays({ defaultLocale: 'pt-BR' })
     await i18n.initLocale()
@@ -93,11 +110,12 @@ describe('locale', () => {
     expect(document.documentElement.lang).toBe('en')
   })
 
-  it('does not ask the server when the browser already picked', async () => {
+  it('loads the workspace mode while keeping the existing browser language', async () => {
     store.set('doop-locale', 'pt-BR')
-    serverSays({ defaultLocale: 'en' })
+    serverSays({ defaultLocale: 'en', personalLocal: true })
     await i18n.initLocale()
-    expect(fetch).not.toHaveBeenCalled()
+    expect(fetch).toHaveBeenCalledOnce()
+    expect((await import('../src/lib/personalLocal')).isPersonalLocal()).toBe(true)
     expect(i18n.getLocale()).toBe('pt-BR')
   })
 

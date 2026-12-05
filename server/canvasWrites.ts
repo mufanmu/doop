@@ -2,6 +2,7 @@ import type { Actor, Frame } from '../shared/types.ts'
 import type { TokenEdit } from '../shared/designTokens.ts'
 import type { StackWrite } from '../shared/frameStack.ts'
 import * as actions from './actions.ts'
+import { observeMcpFrameWrite } from './mcpWork.ts'
 import type { ComponentDef } from '../shared/components.ts'
 import {
   catalogEntry,
@@ -694,18 +695,38 @@ export function runCanvasWrite<const C extends CanvasWrite>(
   canvasId: string,
   command: C,
 ): Promise<CanvasWriteResult<C>> {
+  const work =
+    'actor' in command && (command.type === 'create-frame' || 'frameId' in command)
+      ? observeMcpFrameWrite(canvasId, 'frameId' in command ? command.frameId : undefined, command.actor)
+      : undefined
   try {
     checkCommand(canvasId, command)
     /* refused alike wherever it runs: it depends on the command alone */
     const unbalanced = command.type === 'edit-frame-html' && unbalancedEdit(command.find, command.replace)
-    if (unbalanced) return Promise.resolve({ ok: false, unbalanced } as CanvasWriteResult<C>)
+    if (unbalanced) {
+      work?.failure()
+      return Promise.resolve({ ok: false, unbalanced } as CanvasWriteResult<C>)
+    }
     /* the dispatch is the one place types are asserted: TypeScript cannot follow a command's
        type into the handler of that type (a correlated union). `satisfies` above checks each
        handler against its command, and `CanvasWriteResults` is read off the handlers, so what
        is asserted here is only that `local[command.type]` is the handler of `command.type` */
     const handler = local[command.type] as (canvasId: string, command: CanvasWrite) => unknown
-    return Promise.resolve(handler(canvasId, command)) as Promise<CanvasWriteResult<C>>
+    const result = Promise.resolve(handler(canvasId, command)) as Promise<CanvasWriteResult<C>>
+    if (!work) return result
+    return result.then(
+      (value) => {
+        if (!value || (typeof value === 'object' && 'ok' in value && value.ok === false)) work.failure()
+        else work.success(command.type === 'create-frame' ? (value as Frame) : undefined)
+        return value
+      },
+      (error) => {
+        work.failure()
+        throw error
+      },
+    )
   } catch (error) {
+    work?.failure()
     return Promise.reject(error instanceof Error ? error : new Error(String(error)))
   }
 }

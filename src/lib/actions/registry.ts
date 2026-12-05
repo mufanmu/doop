@@ -67,6 +67,7 @@ import {
 } from './edits'
 import { promptMakeComponent } from '../components'
 import { isDesktopShell } from '../shell'
+import { isPersonalLocal } from '../personalLocal'
 
 /** What the canvas page lends the registry: its own modals and panels. */
 export interface ActionHost {
@@ -255,7 +256,9 @@ export const ACTIONS: readonly CanvasAction[] = [
   },
   {
     id: 'ask-agent',
-    label: 'actions.askAgent',
+    get label() {
+      return isPersonalLocal() ? 'personal.agent' : 'actions.askAgent'
+    },
     menu: 'general',
     section: 0,
     keys: [mod('/', { global: true }), { key: '/' }],
@@ -297,7 +300,8 @@ export const ACTIONS: readonly CanvasAction[] = [
     menu: 'file',
     section: 1,
     edit: true,
-    enabled: () => !h()?.guest,
+    enabled: () => !isPersonalLocal() && !h()?.guest,
+    hideWhenDisabled: true,
     run: () => h()?.openImport(),
   },
   {
@@ -1159,6 +1163,8 @@ export const ACTIONS: readonly CanvasAction[] = [
     label: 'actions.customerSupport',
     menu: 'help',
     section: 1,
+    enabled: () => !isPersonalLocal(),
+    hideWhenDisabled: true,
     run: () => h()?.contactSupport(),
   },
   {

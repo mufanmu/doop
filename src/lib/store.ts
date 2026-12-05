@@ -5,6 +5,7 @@ import { sortByStack } from '../../shared/frameStack'
 import { sourceOf, type SharedComponent } from '../../shared/frameCompose'
 import type { DesignToken } from '../../shared/designTokens'
 import type { AgentRole } from '../../shared/agents'
+import type { McpWorkingTarget } from '../../shared/mcpWork'
 import type {
   ActivityItem,
   AgentTask,
@@ -156,6 +157,7 @@ export interface State {
   /** frameId -> actor currently streaming a design into it */
   /** frame id -> the agent streaming into it (agentKey: shared/agentIdentity.ts) */
   streams: Record<string, StreamActor>
+  mcpWorking: McpWorkingTarget[]
   /** a transient toast — in the store so long actions fired from surfaces
    *  that close at once (a context menu) can still report back. A `busy`
    *  notice (an export in flight) stays up until the next notice replaces it. */
@@ -230,6 +232,8 @@ export interface State {
   setViewportFollowing(v: Viewport): void
   setStatus(clientId: string, status: string | null): void
   setActivity(items: ActivityItem[]): void
+  setMcpWorking(targets: McpWorkingTarget[]): void
+  updateMcpWorking(id: string, target?: McpWorkingTarget): void
   pushActivity(item: ActivityItem): void
   setTasks(tasks: AgentTask[]): void
   upsertTask(task: AgentTask): void
@@ -450,6 +454,7 @@ export const useStore = create<State>((set, get) => ({
   notice: null,
   flashes: {},
   streams: {},
+  mcpWorking: [],
 
   setCanvas: (wire, loadedPageIds) =>
     set((s) => {
@@ -560,7 +565,7 @@ export const useStore = create<State>((set, get) => ({
           : {}),
       }
     }),
-  setConnected: (connected) => set({ connected }),
+  setConnected: (connected) => set(connected ? { connected } : { connected, mcpWorking: [] }),
   setCanvasNotFound: (canvasNotFound) => set({ canvasNotFound }),
   setSignInRequired: (signInRequired) => set({ signInRequired }),
   setUpdateReady: (updateReady) => set({ updateReady }),
@@ -623,6 +628,12 @@ export const useStore = create<State>((set, get) => ({
       return { presences: { ...s.presences, [clientId]: { ...p, status: status ?? undefined } } }
     }),
   setActivity: (activity) => set({ activity }),
+  setMcpWorking: (mcpWorking) => set({ mcpWorking }),
+  updateMcpWorking: (id, target) =>
+    set((state) => {
+      const others = state.mcpWorking.filter((item) => item.id !== id)
+      return { mcpWorking: target ? [...others, target] : others }
+    }),
   pushActivity: (item) =>
     set((s) => (s.activity.some((a) => a.id === item.id) ? {} : { activity: [item, ...s.activity].slice(0, 100) })),
   setTasks: (tasks) => set({ tasks }),

@@ -21,8 +21,8 @@ class AgentFollowService:Service() {
             getSharedPreferences("settings",0).edit().putBoolean("followAgents",false).apply();stopSelf();return START_NOT_STICKY
         }
         val manager=getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel("agents","Agent progress",NotificationManager.IMPORTANCE_LOW))
-        val first=notification("Following your agents","Checking task progress…",null)
+        manager.createNotificationChannel(NotificationChannel("agents",getString(R.string.agent_progress),NotificationManager.IMPORTANCE_LOW))
+        val first=notification(getString(R.string.following_agents),getString(R.string.checking_tasks),null)
         if(Build.VERSION.SDK_INT>=29) startForeground(410,first,ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else startForeground(410,first)
         if(polling==null) polling=scope.launch {
             val server=getSharedPreferences("settings",0).getString("server","https://doop.design")!!
@@ -31,13 +31,13 @@ class AgentFollowService:Service() {
                 try {
                     val active=api.list("/api/canvases").filter {it.objects("activeTasks").isNotEmpty()}
                     val count=active.sumOf {it.objects("activeTasks").size}
-                    val title=if(count==0) "Following your agents" else "$count ${if(count==1) "agent is" else "agents are"} working"
-                    val detail=if(active.isEmpty()) "Watching for task progress. Tap Stop to end." else active.joinToString(" · ") {it.optString("name")}
+                    val title=if(count==0) getString(R.string.following_agents) else resources.getQuantityString(R.plurals.agents_working,count,count)
+                    val detail=if(active.isEmpty()) getString(R.string.watch_progress) else active.joinToString(" · ") {it.optString("name")}
                     manager.notify(410,notification(title,detail,active.firstOrNull()?.optString("id")))
                 } catch(e:CancellationException) {throw e} catch(e:ApiException) {
                     if(e.status==401 || e.status==403) {stopSelf();break}
-                    manager.notify(410,notification("Agent updates paused","Waiting to reconnect…",null))
-                } catch(_:Exception) {manager.notify(410,notification("Agent updates paused","Waiting to reconnect…",null))}
+                    manager.notify(410,notification(getString(R.string.updates_paused),getString(R.string.reconnecting),null))
+                } catch(_:Exception) {manager.notify(410,notification(getString(R.string.updates_paused),getString(R.string.reconnecting),null))}
                 delay(15000)
             }
         }
@@ -49,7 +49,7 @@ class AgentFollowService:Service() {
         val stop=PendingIntent.getService(this,1,Intent(this,AgentFollowService::class.java).setAction("stop"),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this,"agents").setSmallIcon(android.R.drawable.ic_popup_sync)
             .setContentTitle(title).setContentText(detail).setStyle(NotificationCompat.BigTextStyle().bigText(detail))
-            .setContentIntent(pending).setOnlyAlertOnce(true).setOngoing(true).addAction(0,"Stop",stop).build()
+            .setContentIntent(pending).setOnlyAlertOnce(true).setOngoing(true).addAction(0,getString(R.string.stop),stop).build()
     }
     override fun onTimeout(startId:Int,fgsType:Int) {stopSelf()}
     override fun onDestroy() {

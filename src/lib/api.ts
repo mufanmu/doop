@@ -1,4 +1,5 @@
 import { useStore } from './store'
+import { t } from './i18n'
 import { frameHtmlReady } from './pages'
 import type { InstanceSettings, InstanceSettingsPatch } from '../../shared/instanceSettings'
 import { beginFrameSave } from './frameSaves'
@@ -491,12 +492,12 @@ export function paywalledWorkspace(err: unknown): string | null {
  *  shared from a team they are not in), as a duplicate lands. A workspace
  *  without a plan still answers with its paywall. */
 export async function createCanvasBeside(workspaceId: string | undefined): Promise<ClientCanvas> {
-  if (!workspaceId) return api.createCanvas('Untitled canvas')
+  if (!workspaceId) return api.createCanvas(t('home.untitledCanvas'))
   try {
-    return await api.createCanvas('Untitled canvas', workspaceId)
+    return await api.createCanvas(t('home.untitledCanvas'), workspaceId)
   } catch (err) {
     if (!(err instanceof ApiError) || err.status !== 404) throw err
-    return api.createCanvas('Untitled canvas')
+    return api.createCanvas(t('home.untitledCanvas'))
   }
 }
 
@@ -612,7 +613,10 @@ export const api = {
   deleteCanvas: (id: string) => req(`/api/canvases/${id}`, { method: 'DELETE' }),
   homeActivity: () => req<HomeActivity[]>('/api/home/activity'),
   createCanvas: (name: string, workspaceId?: string) =>
-    req<ClientCanvas>('/api/canvases', { method: 'POST', body: JSON.stringify({ name, workspaceId }) }),
+    req<ClientCanvas>('/api/canvases', {
+      method: 'POST',
+      body: JSON.stringify({ name, workspaceId, firstPageName: t('canvas.firstPageName') }),
+    }),
   /* file a canvas in a workspace, or back in its owner's personal space (null) */
   moveCanvas: (id: string, workspaceId: string | null) =>
     req(`/api/canvases/${id}/workspace`, { method: 'PUT', body: JSON.stringify({ workspaceId }) }),

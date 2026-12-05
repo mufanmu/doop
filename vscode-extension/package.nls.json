@@ -1,0 +1,21 @@
+{
+  "extension.description": "Your Doop canvases inside your editor: design live with your coding agents next to the code.",
+  "views.canvases": "Canvases",
+  "welcome.signedOut": "Design on your Doop canvases right here, next to your code, while your coding agents work on them live.\n[Sign in to Doop](command:doop.signIn)\nOr [use an agent key](command:doop.useAgentKey) from Settings → Connect AI.\nWorking on a self-hosted server? Set it in [settings](command:workbench.action.openSettings?%5B%22doop.serverUrl%22%5D).",
+  "welcome.empty": "No canvases yet.\n[New canvas](command:doop.newCanvas)",
+  "command.signIn": "Sign In",
+  "command.useAgentKey": "Sign In with an Agent Key",
+  "command.signOut": "Sign Out",
+  "command.refresh": "Refresh",
+  "command.newCanvas": "New Canvas",
+  "command.openCanvas": "Open Canvas…",
+  "command.openCanvasUrl": "Open Canvas from Link…",
+  "command.openInBrowser": "Open in Browser",
+  "command.copyLink": "Copy Link",
+  "command.copyAgentPrompt": "Copy Prompt for Your Agent",
+  "command.reloadCanvas": "Reload Canvas",
+  "command.connectAgents": "Connect Coding Agents…",
+  "command.openDoop": "Open Doop in Browser",
+  "setting.serverUrl": "The Doop server your canvases live on. Change it for a self-hosted Doop; you sign in again afterwards.",
+  "setting.registerMcpServer": "Offer Doop's MCP server to this editor's own agent mode (GitHub Copilot and other agents that read VS Code's MCP servers), signed in as you."
+}

@@ -125,7 +125,7 @@ fn submenu(
         }
         "view" => {
             rows.push(Box::new(PredefinedMenuItem::separator(app)?));
-            rows.push(Box::new(PredefinedMenuItem::fullscreen(app, None)?));
+            rows.push(Box::new(PredefinedMenuItem::fullscreen(app, Some(crate::ui_text("Toggle Full Screen", "切换全屏")))?));
         }
         _ => {}
     }
@@ -160,7 +160,10 @@ fn build(
 
 /// The page's menus become the bar.
 #[tauri::command]
-pub fn app_menu_set(app: AppHandle, menus: Vec<MenuSpec>) -> Result<(), String> {
+pub fn app_menu_set(app: AppHandle, menus: Vec<MenuSpec>, locale: Option<String>) -> Result<(), String> {
+    if let Some(locale) = locale {
+        crate::set_ui_locale(&locale);
+    }
     #[cfg(target_os = "macos")]
     {
         let (menu, items) = build(&app, &menus).map_err(|e| e.to_string())?;

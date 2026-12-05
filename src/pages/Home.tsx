@@ -20,6 +20,7 @@ import { IosAppPrompt } from '../components/NativeAppPromo'
 import { StarCard } from '../components/StarCard'
 import { SourcePicker } from '../components/ImportSources'
 import { importSources } from '../components/importSourceList'
+import { isPersonalLocal, needsLocalRecovery } from '../lib/personalLocal'
 import { Modal, ModalActions, ModalTitle } from '../components/ui/modal'
 import { Input } from '../components/ui/input'
 import { ShareModal } from '../components/ShareModal'
@@ -81,11 +82,13 @@ function workspaceOf(scope: Scope): string | undefined {
 }
 
 export function Home() {
+  const personal = isPersonalLocal()
   const [canvases, setCanvases] = useState<CanvasMeta[] | null>(null)
   const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([])
   /* an empty list is an answer too: someone removed from their last workspace */
   const [workspacesLoaded, setWorkspacesLoaded] = useState(false)
   const [scope, setScope] = useState<Scope>(() => {
+    if (personal) return 'all'
     const wanted = new URLSearchParams(location.search).get('scope')
     return wanted === 'mine' || wanted === 'shared' || wanted?.startsWith('ws:') ? (wanted as Scope) : 'all'
   })
@@ -96,7 +99,7 @@ export function Home() {
   const [moveCanvas, setMoveCanvas] = useState<CanvasMeta | null>(null)
   const [renameCanvas, setRenameCanvas] = useState<CanvasMeta | null>(null)
   const [creatingWorkspace, setCreatingWorkspace] = useState(
-    () => new URLSearchParams(location.search).get('workspace') === 'new',
+    () => !personal && new URLSearchParams(location.search).get('workspace') === 'new',
   )
   const [showConnect, setShowConnect] = useState(false)
   const [importing, setImporting] = useState(false)
@@ -134,19 +137,20 @@ export function Home() {
     function onKey(e: KeyboardEvent) {
       if (e.key === '/' && (e.metaKey || e.ctrlKey)) {
         e.preventDefault()
-        setComposerFocusAt(Date.now())
+        if (personal) navigate('/settings?pane=agent')
+        else setComposerFocusAt(Date.now())
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  }, [personal])
 
   /* inside a workspace view the new canvas is filed there — and a workspace
      without a plan answers with the wall instead */
   async function createCanvas() {
     const workspaceId = workspaceOf(scope)
     try {
-      const canvas = await api.createCanvas('Untitled canvas', workspaceId)
+      const canvas = await api.createCanvas(t('home.untitledCanvas'), workspaceId)
       posthog.capture('canvas_created', { workspace: !!workspaceId })
       open(canvas.id, canvas.name)
     } catch (error) {
@@ -288,6 +292,10 @@ export function Home() {
         pruneTabs(new Set(list.map((c) => c.id)))
       })
       .catch(console.error)
+    if (isPersonalLocal()) {
+      setWorkspacesLoaded(true)
+      return
+    }
     api
       .listWorkspaces()
       .then((res) => {
@@ -346,9 +354,11 @@ export function Home() {
       <DashMain className="[background:var(--paper)]">
         <DashHeader variant="bare">
           <span className="flex-1" />
-          <Button variant="default" size="bar" disabled={starting} onClick={() => setImporting(true)}>
-            <UploadIcon width={15} height={15} className="text-ink-soft" /> {t('home.import')}
-          </Button>
+          {!personal && (
+            <Button variant="default" size="bar" disabled={starting} onClick={() => setImporting(true)}>
+              <UploadIcon width={15} height={15} className="text-ink-soft" /> {t('home.import')}
+            </Button>
+          )}
           <Button variant="primary" size="bar" onClick={createCanvas}>
             <PlusIcon width={15} height={15} strokeWidth={1.75} />
             <span className="max-md:hidden">{t('home.newCanvas')}</span>
@@ -357,22 +367,32 @@ export function Home() {
         </DashHeader>
 
         <DashContent className="px-0 pt-0 md:px-0 md:pt-0">
-          <HomeHero
-            firstName={first}
-            busy={starting}
-            focusAt={composerFocusAt}
-            skillScope={scopedWorkspace ? { workspaceId: scopedWorkspace } : { personal: true }}
-            actions={{
-              onPrompt: promptCanvas,
-              onImport: () => setImporting(true),
-              onConnectAgents: () => setShowConnect(true),
-              onAutomations: () => navigate('/automations'),
-              onIntegrations: () => navigate('/integrations'),
-              onCommunity: () => navigate('/community'),
-            }}
-          />
+          {!personal && (
+            <HomeHero
+              firstName={first}
+              busy={starting}
+              focusAt={composerFocusAt}
+              skillScope={scopedWorkspace ? { workspaceId: scopedWorkspace } : { personal: true }}
+              actions={{
+                onPrompt: promptCanvas,
+                onImport: () => setImporting(true),
+                onConnectAgents: () => setShowConnect(true),
+                onAutomations: () => navigate('/automations'),
+                onIntegrations: () => navigate('/integrations'),
+                onCommunity: () => navigate('/community'),
+              }}
+            />
+          )}
 
           <div className="px-4 pt-8 md:px-8 md:pt-10">
+            {personal && needsLocalRecovery() && (
+              <Callout className="mb-5 flex items-center justify-between gap-3">
+                {t('personal.recoveryNotice')}
+                <Button size="sm" onClick={() => navigate('/docs')}>
+                  {t('shell.helpDocs')}
+                </Button>
+              </Callout>
+            )}
             {currentWorkspace && !currentWorkspace.active && (
               <Callout className="mb-5 flex max-w-[760px] flex-col gap-2 sm:flex-row sm:items-center">
                 <span className="flex-1">
@@ -390,7 +410,7 @@ export function Home() {
             {/* the list's own header: what is listed, and the controls that narrow it */}
             <div className="flex flex-wrap items-center gap-2 md:flex-nowrap">
               <h2 className="min-w-0 flex-1 truncate text-body font-medium text-ink">
-                {currentWorkspace && listTitle}
+                {personal ? t('personal.workspace') : currentWorkspace && listTitle}
                 {currentWorkspace && (
                   <span className="ml-2 font-normal text-ink-faint">
                     {t('home.people', { count: currentWorkspace.memberCount })} ·{' '}
@@ -437,7 +457,7 @@ export function Home() {
               <EmptyState
                 className="mt-5"
                 title={t('home.emptyTitle')}
-                description={t('home.emptyDescription')}
+                description={t(personal ? 'personal.emptyCanvas' : 'home.emptyDescription')}
                 action={
                   <Button variant="primary" onClick={createCanvas}>
                     {t('home.createCanvas')}
@@ -454,7 +474,7 @@ export function Home() {
                     <Pressable onClick={() => open(c.id, c.name)}>
                       <TileCover aspect="5/3">
                         <FramePreview frameId={c.previewFrameId} />
-                        <AgentStack canvas={c} />
+                        {!personal && <AgentStack canvas={c} />}
                       </TileCover>
                       <TileBody className="flex items-center gap-2.5">
                         <div className="min-w-0 flex-1">
@@ -471,7 +491,7 @@ export function Home() {
                     <CanvasActions
                       canvas={c}
                       duplicating={duplicatingId === c.id}
-                      onShare={() => share(c)}
+                      onShare={personal ? undefined : () => share(c)}
                       onDuplicate={() => duplicate(c)}
                       onRename={() => setRenameCanvas(c)}
                       onMove={workspaces.length && canManage(c) ? () => setMoveCanvas(c) : undefined}
@@ -525,7 +545,7 @@ export function Home() {
                         canvas={c}
                         compact
                         duplicating={duplicatingId === c.id}
-                        onShare={() => share(c)}
+                        onShare={personal ? undefined : () => share(c)}
                         onDuplicate={() => duplicate(c)}
                         onRename={() => setRenameCanvas(c)}
                         onMove={workspaces.length && canManage(c) ? () => setMoveCanvas(c) : undefined}
@@ -725,7 +745,7 @@ function CanvasActions({
   canvas: CanvasMeta
   compact?: boolean
   duplicating: boolean
-  onShare: () => void
+  onShare?: () => void
   onDuplicate: () => void
   onRename: () => void
   onMove?: () => void
@@ -750,9 +770,11 @@ function CanvasActions({
         </IconButton>
       </DropdownMenuTrigger>
       <DropdownMenuContent width="md">
-        <DropdownMenuItem onSelect={onShare}>
-          <ShareIcon className="size-4" /> {t('home.share')}
-        </DropdownMenuItem>
+        {onShare && (
+          <DropdownMenuItem onSelect={onShare}>
+            <ShareIcon className="size-4" /> {t('home.share')}
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem disabled={duplicating} onSelect={onDuplicate}>
           <CopyIcon className="size-4" /> {duplicating ? t('home.duplicating') : t('home.duplicate')}
         </DropdownMenuItem>

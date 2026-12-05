@@ -77,9 +77,9 @@ export function iosPromptSnoozed(now = Date.now()): boolean {
 
 /** Direct canvas links carry the tag in the initial HTML. Keep it in sync
  * when the SPA opens another canvas or leaves the editor. */
-export function useCanvasAppBanner(canvasId: string) {
+export function useCanvasAppBanner(canvasId?: string) {
   useEffect(() => {
-    if (nativeAppPlatform() !== 'ios') return
+    if (!canvasId || nativeAppPlatform() !== 'ios') return
     const existing = document.head.querySelector<HTMLMetaElement>('meta[name="apple-itunes-app"]')
     const meta = existing ?? document.createElement('meta')
     meta.name = 'apple-itunes-app'

@@ -3,7 +3,7 @@ import { resolveAgentBrand } from '../shared/agentBrand.ts'
 import { agentKeyOf, isAgentsTask } from '../shared/agentIdentity.ts'
 import { MAX_DECISION_CHARS } from '../shared/designDecisions.ts'
 import packageJson from '../package.json' with { type: 'json' }
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { eq } from 'drizzle-orm'
 import { db } from './db/index.ts'
 import * as authSchema from './db/auth-schema.ts'
@@ -30,6 +30,8 @@ import { touchMcpToken } from './mcpConnections.ts'
 import { MCP_SCOPES, mcpGrant } from './mcpOAuth.ts'
 import * as workspaces from './workspaces.ts'
 import { getUserName, isBanned } from './auth.ts'
+import { personalLocal, personalOwner } from './localPersonal.ts'
+import { McpWorkSession } from './mcpWork.ts'
 import { capture, captureThrottled } from './analytics.ts'
 import { captureFeature } from './featureEvents.ts'
 import { inspectFrame, renderFrame } from './screenshot.ts'
@@ -146,7 +148,7 @@ function textWithNudge(data: unknown, nudge: string) {
 const REVIEW_NUDGE =
   'You have not seen this design yet. Call get_frame_screenshot on it now, judge it against the review checkpoints (fit, spacing, hierarchy, contrast, alignment, realism), and fix any issues before moving on.'
 
-import type { Actor, Frame } from '../shared/types.ts'
+import { colorFor, type Actor, type Frame } from '../shared/types.ts'
 import { loadToolTargets } from './toolLoads.ts'
 import { registerWebhookTools } from './mcpWebhooks.ts'
 import { rateLimiter } from './rateLimit.ts'
@@ -318,21 +320,31 @@ const agentName = z
     'Your display name, shown live to everyone on the canvas (e.g. "Claude", "Codex"). Reuse the SAME name on every call so your work is attributed consistently.',
   )
 
+const PERSONAL_INSTRUCTIONS =
+  'Doop is a personal local design canvas. Use the canvas ID or list_canvases to find the work. Render changes as small, observable visual groups with separate frame writes. Inspect or read the frame before editing it. Its designer sees successful writes as they land. Call finish_working_on_frames for those artboards as soon as your edits are complete or you decide to stop. Model accounts belong to your client. No Doop account or online feature is required.'
+
 /** owner is the connecting user's display name (for attribution); ownerId is
  *  their user id — canvases the agent creates or lists are scoped to it, the
  *  same isolation the web UI gets. clientName names the connecting client
  *  (handleMcpRequest builds one server per stateless request, so it is the
  *  name remembered from initialize, else the OAuth application's): feedback
  *  records it and agent presence reads its brand from it. */
-export function buildMcpServer(owner?: string, ownerId?: string, clientName?: string): McpServer {
+export function buildMcpServer(
+  owner?: string,
+  ownerId?: string,
+  clientName?: string,
+  work?: McpWorkSession,
+): McpServer {
   const actorFrom = (agent_name?: string) => {
     const actor = actions.resolveActor({
-      name: agent_name,
+      name: work ? agent_name?.trim().slice(0, 60) || work.label : agent_name,
       kind: 'agent',
       owner,
       brand: resolveAgentBrand(clientName, agent_name),
     })
-    return { ...actor, agentKey: mcpAgentKey(ownerId, actor.name) }
+    return work
+      ? { ...actor, color: colorFor(work.id), agentKey: `mcp-local:${work.id}` }
+      : { ...actor, agentKey: mcpAgentKey(ownerId, actor.name) }
   }
   /* Canvas access for agents mirrors the web UI: the OAuth user's id runs
      through the same canvasRole gate as browser sessions, so an agent
@@ -380,7 +392,7 @@ export function buildMcpServer(owner?: string, ownerId?: string, clientName?: st
     return result
   }
   const withStatusNudge = <T extends ToolContent>(result: T, canvasId: string, actor?: Actor): T =>
-    roleAllows(roleOn(canvasId), 'edit') ? appendStatusNudge(result, canvasId, actor) : result
+    !work && roleAllows(roleOn(canvasId), 'edit') ? appendStatusNudge(result, canvasId, actor) : result
   const noComment = (id: string) => err(`no comment with id ${id} on this canvas`)
   /* export_frame's PDF: the file travels inside the tool result, not as a
      public URL, so it stays behind the same canvas gate as the frames */
@@ -445,11 +457,37 @@ export function buildMcpServer(owner?: string, ownerId?: string, clientName?: st
     }
   }
 
-  const server = new McpServer({ name: 'doop-canvas', version: packageJson.version }, { instructions: INSTRUCTIONS })
+  const server = new McpServer(
+    { name: 'doop-canvas', version: packageJson.version },
+    {
+      instructions: work ? PERSONAL_INSTRUCTIONS : INSTRUCTIONS,
+    },
+  )
+  if (work)
+    server.registerTool(
+      'finish_working_on_frames',
+      {
+        title: 'Finish editing artboards',
+        description:
+          'Clear your own working indicators on the specified frames after editing them. Omit frame_ids to release all your targets on the canvas. Edits which have landed remain saved.',
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+        inputSchema: { canvas_id: z.string(), frame_ids: z.array(z.string()).min(1).max(100).optional() },
+      },
+      async ({ canvas_id, frame_ids }) => {
+        if (!canvasFor(canvas_id, 'edit')) return noCanvas(canvas_id)
+        work.finish(canvas_id, frame_ids)
+        return text({ ok: true })
+      },
+    )
   loadToolTargets(server)
+  const registerHostedTool: McpServer['registerTool'] = (name, config, callback) => {
+    const tool = server.registerTool(name, config, callback)
+    if (work) tool.remove()
+    return tool
+  }
   registerFramePreview(server)
   /* only for a client that shows the card inside the conversation (embedsPreview) */
-  const embedsCard = embedsPreview(clientName)
+  const embedsCard = !work && embedsPreview(clientName)
   const previewMeta = (invoking: string, invoked: string) =>
     embedsCard ? previewToolMeta(invoking, invoked) : undefined
   const withPreview = <T extends { content: unknown[] }>(result: T, canvasId: string, frames: Frame[]) =>
@@ -469,10 +507,11 @@ export function buildMcpServer(owner?: string, ownerId?: string, clientName?: st
         topic: z.enum(GUIDE_TOPICS).describe('Guide topic to load'),
       },
     },
-    async ({ topic }) => text(guideFor(topic, extensionGuideLines())),
+    async ({ topic }) =>
+      text(work && topic === 'doop-instructions' ? PERSONAL_INSTRUCTIONS : guideFor(topic, extensionGuideLines())),
   )
 
-  server.registerTool(
+  registerHostedTool(
     'search_inspiration',
     {
       title: 'Search design inspiration',
@@ -491,7 +530,11 @@ export function buildMcpServer(owner?: string, ownerId?: string, clientName?: st
       try {
         const results = await searchInspiration(query, count ?? 4)
         if (results.length === 0)
-          return text({ ok: true, results: [], note: `No inspiration for "${query}" — ${INSPIRATION_NO_MATCH_NOTE}.` })
+          return text({
+            ok: true,
+            results: [],
+            note: `No inspiration for "${query}" — ${INSPIRATION_NO_MATCH_NOTE}.`,
+          })
         const thumbs = await Promise.all(results.map((r) => imageSearch.fetchThumb(r.thumb_url)))
         type ResultBlock = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }
         const content: ResultBlock[] = [
@@ -540,7 +583,7 @@ export function buildMcpServer(owner?: string, ownerId?: string, clientName?: st
 
   /* ChatGPT shows this when several Doop accounts are connected — the
      `openai/profile` flag marks it as the one that tells them apart. */
-  server.registerTool(
+  registerHostedTool(
     'get_profile',
     {
       title: 'Get the connected account',
@@ -573,6 +616,7 @@ export function buildMcpServer(owner?: string, ownerId?: string, clientName?: st
     },
     async ({ name, workspace_id }) => {
       if (workspace_id) {
+        if (work) return err('Create canvases in the personal workspace by omitting workspace_id.')
         const ws = workspaces.getWorkspace(workspace_id)
         if (!ws || !workspaces.isWorkspaceMember(ws.id, ownerId)) return err(`no workspace with id ${workspace_id}`)
         if (!workspaces.isActive(ws))
@@ -827,7 +871,7 @@ export function buildMcpServer(owner?: string, ownerId?: string, clientName?: st
     sharedHandler('save_decision'),
   )
 
-  server.registerTool(
+  registerHostedTool(
     'set_status',
     {
       title: 'Set your live status',
@@ -973,7 +1017,7 @@ export function buildMcpServer(owner?: string, ownerId?: string, clientName?: st
 
   /* GitHub import cards queued for this account's own agent: the person has
      no Doop Agent plan, so the server reads the repo and the agent designs */
-  server.registerTool(
+  registerHostedTool(
     'take_repo_cards',
     {
       title: 'Take queued GitHub import cards',
@@ -1034,7 +1078,7 @@ export function buildMcpServer(owner?: string, ownerId?: string, clientName?: st
     },
   )
 
-  server.registerTool(
+  registerHostedTool(
     'read_repo_files',
     {
       title: 'Read files from an imported GitHub repo',
@@ -1060,7 +1104,7 @@ export function buildMcpServer(owner?: string, ownerId?: string, clientName?: st
     },
   )
 
-  server.registerTool(
+  registerHostedTool(
     'finish_repo_card',
     {
       title: 'Deliver a GitHub import card',
@@ -1136,7 +1180,7 @@ export function buildMcpServer(owner?: string, ownerId?: string, clientName?: st
     agent_name: agentName.optional(),
   }
 
-  server.registerTool(
+  registerHostedTool(
     'report_issue',
     {
       title: 'Report a problem with Doop',
@@ -1151,7 +1195,7 @@ export function buildMcpServer(owner?: string, ownerId?: string, clientName?: st
     (input) => tellDoopTeam('issue', input),
   )
 
-  server.registerTool(
+  registerHostedTool(
     'share_feedback',
     {
       title: 'Share an idea or feedback about Doop',
@@ -1502,6 +1546,7 @@ export function buildMcpServer(owner?: string, ownerId?: string, clientName?: st
       },
     },
     async ({ data, source_url, local_file, canvas_id, agent_name }) => {
+      if (work && source_url) return err('Upload a file from this computer with local_file=true or provide data.')
       const provided = [data, source_url, local_file].filter(Boolean).length
       if (provided !== 1)
         return err(
@@ -1572,6 +1617,7 @@ export function buildMcpServer(owner?: string, ownerId?: string, clientName?: st
       },
     },
     async ({ canvas_id, source_url, local_file, data, file_name, agent_name }) => {
+      if (work && source_url) return err('Upload a font from this computer with local_file=true or provide data.')
       if ([data, source_url, local_file].filter(Boolean).length !== 1)
         return err(
           'provide exactly one of: source_url (a public font file), local_file=true (a file on your machine — returns a curl command), or data (small base64)',
@@ -1611,7 +1657,7 @@ export function buildMcpServer(owner?: string, ownerId?: string, clientName?: st
     },
   )
 
-  server.registerTool(
+  registerHostedTool(
     'generate_image',
     {
       title: 'Generate an image with AI',
@@ -1669,7 +1715,7 @@ export function buildMcpServer(owner?: string, ownerId?: string, clientName?: st
     },
   )
 
-  server.registerTool(
+  registerHostedTool(
     'search_images',
     {
       title: 'Search stock photos',
@@ -1691,7 +1737,11 @@ export function buildMcpServer(owner?: string, ownerId?: string, clientName?: st
       try {
         const photos = await imageSearch.searchPhotos(query, { orientation, count })
         if (photos.length === 0)
-          return text({ ok: true, photos: [], note: `No results for "${query}" — try a broader or more visual query.` })
+          return text({
+            ok: true,
+            photos: [],
+            note: `No results for "${query}" — try a broader or more visual query.`,
+          })
         const thumbs = await Promise.all(photos.map((p) => imageSearch.fetchThumb(p.thumb_url)))
         type ResultBlock = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }
         const content: ResultBlock[] = [
@@ -1720,7 +1770,7 @@ export function buildMcpServer(owner?: string, ownerId?: string, clientName?: st
     },
   )
 
-  server.registerTool(
+  registerHostedTool(
     'list_backgrounds',
     {
       title: 'List backgrounds',
@@ -1764,7 +1814,7 @@ export function buildMcpServer(owner?: string, ownerId?: string, clientName?: st
     },
   )
 
-  server.registerTool(
+  registerHostedTool(
     'search_icons',
     {
       title: 'Search icons',
@@ -1793,7 +1843,7 @@ export function buildMcpServer(owner?: string, ownerId?: string, clientName?: st
     },
   )
 
-  server.registerTool(
+  registerHostedTool(
     'search_logos',
     {
       title: 'Search company logos',
@@ -1852,7 +1902,7 @@ export function buildMcpServer(owner?: string, ownerId?: string, clientName?: st
     },
   )
 
-  server.registerTool(
+  registerHostedTool(
     'view_website',
     {
       title: 'View a website',
@@ -1892,7 +1942,7 @@ export function buildMcpServer(owner?: string, ownerId?: string, clientName?: st
     },
   )
 
-  server.registerTool(
+  registerHostedTool(
     'import_webpage',
     {
       title: 'Import an editable webpage',
@@ -1980,7 +2030,7 @@ export function buildMcpServer(owner?: string, ownerId?: string, clientName?: st
     frameSummary,
     takeImportSlot: (key) => imports.take(key),
   }
-  for (const extension of extensions) extension.registerMcpTools?.(server, extensionHelpers)
+  if (!work) for (const extension of extensions) extension.registerMcpTools?.(server, extensionHelpers)
 
   for (const tool of COMPONENT_TOOLS) {
     server.registerTool(
@@ -2446,6 +2496,7 @@ async function oauthClientName(clientId: string): Promise<string | undefined> {
 }
 
 export async function handleMcpRequest(req: Request, res: Response) {
+  if (personalLocal) return handlePersonalMcp(req, res)
   if (req.method !== 'POST') {
     res.status(405).json({
       jsonrpc: '2.0',
@@ -2564,4 +2615,98 @@ export async function handleMcpRequest(req: Request, res: Response) {
       res.status(500).json({ jsonrpc: '2.0', error: { code: -32603, message: 'Internal server error' }, id: null })
     }
   }
+}
+
+type LocalMcpConnection = {
+  keyId: string
+  server: McpServer
+  transport: StreamableHTTPServerTransport
+  work: McpWorkSession
+  timeout: ReturnType<typeof setTimeout>
+}
+
+const localConnections = new Map<string, LocalMcpConnection>()
+const LOCAL_SESSION_TIMEOUT_MS = 30 * 60_000
+const MAX_LOCAL_CLIENTS = 100
+
+function localMcpError(res: Response, status: number, message: string) {
+  res.status(status).json({ jsonrpc: '2.0', error: { code: -32000, message }, id: null })
+}
+
+function closeLocalConnection(id: string) {
+  const conn = localConnections.get(id)
+  if (!conn) return
+  localConnections.delete(id)
+  clearTimeout(conn.timeout)
+  conn.work.close('disconnected')
+  void conn.server.close().catch((error: unknown) => console.error('[mcp] close failed', error))
+}
+
+export function closePersonalMcpSessions(keyId?: string) {
+  for (const [id, conn] of localConnections) {
+    if (!keyId || conn.keyId === keyId) closeLocalConnection(id)
+  }
+}
+
+async function handlePersonalMcp(req: Request, res: Response) {
+  const bearer = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '')?.[1]
+  const key = bearer && isAgentKeySecret(bearer) ? await verifyAgentKey(bearer) : null
+  const owner = personalOwner()
+  if (!key || key.userId !== owner.id) return localMcpError(res, 401, 'Provide a valid personal workspace agent key.')
+  if (Array.isArray(req.body)) return localMcpError(res, 400, 'Send one JSON-RPC message per request.')
+  const message = req.body as
+    | { method?: string; params?: { name?: string; requestId?: unknown; clientInfo?: { name?: string } }; id?: unknown }
+    | undefined
+  const existing = req.get('mcp-session-id')
+  let id: string
+  let conn: LocalMcpConnection
+  if (!existing && req.method === 'POST' && message?.method === 'initialize') {
+    if (localConnections.size >= MAX_LOCAL_CLIENTS) return localMcpError(res, 503, 'Too many local MCP sessions.')
+    id = randomUUID()
+    const work = new McpWorkSession(id, key.name)
+    const client =
+      typeof message.params?.clientInfo?.name === 'string' ? message.params.clientInfo.name.slice(0, 80) : undefined
+    const server = buildMcpServer(owner.name, owner.id, client, work)
+    const transport = new StreamableHTTPServerTransport({
+      sessionIdGenerator: () => id,
+      enableJsonResponse: true,
+      onsessionclosed: () => closeLocalConnection(id),
+    })
+    conn = { keyId: key.keyId, server, transport, work, timeout: localSessionTimer(id) }
+    localConnections.set(id, conn)
+    try {
+      await server.connect(transport)
+    } catch (error) {
+      closeLocalConnection(id)
+      throw error
+    }
+  } else {
+    id = existing ?? ''
+    const found = localConnections.get(id)
+    if (!found || found.keyId !== key.keyId) return localMcpError(res, 404, 'Initialize a personal MCP session first.')
+    conn = found
+    clearTimeout(conn.timeout)
+    conn.timeout = localSessionTimer(id)
+  }
+  const { transport, work } = conn
+  if (req.method === 'POST') req.headers.accept = 'application/json, text/event-stream'
+  if (message?.method === 'notifications/cancelled') work.cancel(message.params?.requestId)
+  res.on('close', () => {
+    if (req.method === 'GET' && res.statusCode === 200 && !res.writableFinished) work.interrupt('disconnected')
+    if (message?.method === 'tools/call' && !res.writableFinished) work.cancel(message.id)
+  })
+  const run = () => transport.handleRequest(req, res, req.body)
+  try {
+    if (message?.method === 'tools/call' && typeof message.params?.name === 'string') {
+      await work.run(message.id, message.params.name, run)
+    } else {
+      await run()
+    }
+  } finally {
+    if (!transport.sessionId && !existing) closeLocalConnection(id)
+  }
+}
+
+function localSessionTimer(id: string) {
+  return setTimeout(() => closeLocalConnection(id), LOCAL_SESSION_TIMEOUT_MS).unref()
 }

@@ -1,0 +1,26 @@
+export const personal = {
+  workspace: '个人工作区',
+  emptyCanvas: '创建一张画布，开始设计。作品会保存在这台电脑上。',
+  localDescription: '画布和偏好设置保存在这台电脑上。',
+  reopenWorkspace: '重新打开个人工作区',
+  agent: '外部 Agent',
+  connectionSettings: '连接设置',
+  connectTitle: '连接外部 Agent',
+  connectDescription:
+    '在设置中创建密钥，将此 MCP 服务添加到 Codex 或其他兼容客户端。在 Doop 中打开画布后，把画布地址交给 Agent。',
+  keysDescription: '为每个 MCP 客户端创建独立密钥。模型账户由相应客户端管理。',
+  codexConfig: '将这段配置添加到 Codex，启动时把密钥设为环境变量 DOOP_MCP_TOKEN 的值。',
+  recentWork: 'Agent 活动',
+  noWork: '通过 MCP 提交的编辑会显示在这里。',
+  working: '{name} 正在编辑',
+  workingOn: '{name} 正在编辑「{frame}」',
+  saved: '已保存编辑',
+  finished: '已完成编辑',
+  failed: '编辑失败',
+  stopped: '编辑已停止',
+  disconnected: '客户端已断开',
+  recoveryNotice: '归属待确认的旧记录已保留在原数据目录中。',
+  helpCanvas: '新建画布后，可以拖入本地文件。左下角的浮窗提供 Agent 活动、评论、修改历史和记忆。',
+  helpRecovery:
+    '恢复旧工作区前请保留原数据目录的备份。旧目录包含多个账户时，可参照桌面启动说明，在新的副本中指定一位已知所有者。',
+}

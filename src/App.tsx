@@ -45,6 +45,8 @@ import { setTabsUser } from './lib/desktop'
 import { isDesktopShell } from './lib/shell'
 import { SIGNUP_PARAM, parseSignupMethod } from '../shared/firstCanvas'
 import { useT } from './lib/i18n'
+import { isPersonalLocal } from './lib/personalLocal'
+import { PersonalSettings } from './pages/PersonalSettings'
 
 export { navigate }
 
@@ -62,6 +64,8 @@ function reportProviderSignup() {
 }
 
 export function App() {
+  const personal = isPersonalLocal()
+  const t = useT()
   const [route, setRoute] = useState(location.pathname + location.search)
   const path = route.split('?')[0]!
   const { data: session, isPending } = authClient.useSession()
@@ -89,7 +93,9 @@ export function App() {
   const canvasId = path.match(/^\/c\/([^/]+)/)?.[1]
   /* the support chat bubble stays off the editor, where it would cover the
      zoom bar; every other page keeps it */
-  useEffect(() => setSupportWidgetVisible(!canvasId), [canvasId])
+  useEffect(() => {
+    if (!personal) setSupportWidgetVisible(!canvasId)
+  }, [canvasId, personal])
 
   const returningToAdmin = !!me?.impersonating && path.startsWith('/admin')
   useEffect(() => {
@@ -103,6 +109,7 @@ export function App() {
   /* The session is the auth boundary: this covers both successful login and
      restoring an existing session after a page refresh. */
   useEffect(() => {
+    if (personal) return
     const user = session?.user
     if (!user) {
       if (identifiedUserId.current) {
@@ -128,7 +135,7 @@ export function App() {
     syncReplayForUser(user.email)
     identifiedUserId.current = user.id
     reportProviderSignup()
-  }, [session?.user, me])
+  }, [session?.user, me, personal])
 
   /* the account name is the identity shown on cursors and in the feed */
   useEffect(() => {
@@ -141,7 +148,7 @@ export function App() {
     if (!isPending) setTabsUser(session?.user?.id ?? null)
   }, [isPending, session?.user?.id])
 
-  const localAgentUser = !isPending && me && !me.impersonating ? session?.user.id : undefined
+  const localAgentUser = !personal && !isPending && me && !me.impersonating ? session?.user.id : undefined
   useEffect(() => {
     if (localAgentUser) return startLocalAgent(localAgentUser)
   }, [localAgentUser])
@@ -153,6 +160,23 @@ export function App() {
         <AuthScreen />
       </>
     )
+  if (personal) {
+    const prototypeOf = path.match(/^\/c\/([^/]+)\/proto\/?$/)?.[1]
+    const screen = !session ? (
+      <AuthScreen>
+        <Button onClick={() => location.reload()}>{t('personal.reopenWorkspace')}</Button>
+      </AuthScreen>
+    ) : prototypeOf ? (
+      <PrototypePage key={prototypeOf} canvasId={prototypeOf} />
+    ) : canvasId ? (
+      <CanvasPage key={canvasId} canvasId={canvasId} />
+    ) : path.startsWith('/settings') || path === '/docs' ? (
+      <PersonalSettings key={route} help={path === '/docs'} />
+    ) : (
+      <Home />
+    )
+    return <AppWindow path={path}>{screen}</AppWindow>
+  }
   /* the desktop app sent this browser here to begin a provider sign-in on
      its behalf (src/lib/desktopAuth.ts) — signed in or not, the page itself
      decides where to go next */
@@ -266,15 +290,18 @@ export function App() {
           itself by the same variable instead of hardcoding the banner height */}
       <div className="h-dvh overflow-auto pt-14 [--app-inset:56px] sm:pt-10 sm:[--app-inset:40px]">{page}</div>
     </>
-  ) : isDesktopShell() ? (
-    /* the desktop shell's tab strip uses the same --app-inset contract as
-       the banner: fixed screens (the canvas workspace) offset themselves */
+  ) : (
+    <AppWindow path={path}>{page}</AppWindow>
+  )
+}
+
+function AppWindow({ path, children }: { path: string; children: React.ReactNode }) {
+  if (!isDesktopShell()) return children
+  return (
     <>
       <DesktopTabs path={path} />
-      <div className="h-dvh overflow-auto pt-10 [--app-inset:40px]">{page}</div>
+      <div className="h-dvh overflow-auto pt-10 [--app-inset:40px]">{children}</div>
     </>
-  ) : (
-    page
   )
 }
 

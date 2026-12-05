@@ -173,20 +173,20 @@ function targets(): AgentTarget[] {
 export async function connectAgents(auth: Auth): Promise<void> {
   const key = await auth.key()
   if (!key) {
-    void vscode.window.showWarningMessage('Doop: sign in first.')
+    void vscode.window.showWarningMessage(vscode.l10n.t('Doop: sign in first.'))
     return
   }
   const url = `${serverUrl()}/mcp`
   const items = targets().map((target) => ({
     label: target.label,
-    description: target.present() ? 'installed' : 'not found',
+    description: target.present() ? vscode.l10n.t('installed') : vscode.l10n.t('not found'),
     detail: target.file.replace(homedir(), '~'),
     picked: target.present(),
     target,
   }))
   const picked = await vscode.window.showQuickPick(items, {
-    title: 'Connect coding agents to Doop',
-    placeHolder: 'Adds a "doop" MCP server, signed in as you, to each agent you pick',
+    title: vscode.l10n.t('Connect coding agents to Doop'),
+    placeHolder: vscode.l10n.t('Adds a "doop" MCP server, signed in as you, to each agent you pick'),
     canPickMany: true,
     ignoreFocusOut: true,
   })
@@ -197,12 +197,14 @@ export async function connectAgents(auth: Auth): Promise<void> {
       await target.write(url, key)
       done.push(target.label)
     } catch (err) {
-      void vscode.window.showErrorMessage(`Doop: could not update ${target.file}: ${(err as Error).message}`)
+      void vscode.window.showErrorMessage(
+        vscode.l10n.t('Doop: could not update {0}: {1}', target.file, (err as Error).message),
+      )
     }
   }
   if (done.length)
     void vscode.window.showInformationMessage(
-      `Doop: connected ${done.join(', ')}. Restart a running agent session to pick it up.`,
+      vscode.l10n.t('Doop: connected {0}. Restart a running agent session to pick it up.', done.join(', ')),
     )
 }
 

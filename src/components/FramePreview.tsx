@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
+import { useT } from '../lib/i18n'
 
 /**
  * A frame's rendered preview (`/i/<id>.jpg?preview`) filling whatever box it
@@ -11,7 +12,7 @@ import { cn } from '@/lib/utils'
  */
 export function FramePreview({
   frameId,
-  empty = 'empty canvas',
+  empty,
   className,
 }: {
   frameId?: string | null
@@ -20,13 +21,14 @@ export function FramePreview({
   /** the fallback text's size and colour; the image itself always fills the box */
   className?: string
 }) {
+  const t = useT()
   const [failedId, setFailedId] = useState<string | null>(null)
   const fallback = (text: ReactNode) =>
     text === null ? null : (
       <span className={cn('grid h-full w-full place-items-center text-label text-ink-faint', className)}>{text}</span>
     )
-  if (!frameId) return fallback(empty)
-  if (failedId === frameId) return fallback('preview unavailable')
+  if (!frameId) return fallback(empty === undefined ? t('home.emptyCanvasPreview') : empty)
+  if (failedId === frameId) return fallback(t('home.previewUnavailable'))
   return (
     <img
       src={`/i/${frameId}.jpg?preview`}
@@ -48,13 +50,6 @@ const THUMB_SIZE = {
 
 type FrameThumbSize = keyof typeof THUMB_SIZE
 
-/** What each size says when there is nothing to preview; xs is too small for words. */
-const THUMB_EMPTY: Record<FrameThumbSize, ReactNode> = {
-  xs: null,
-  sm: 'empty',
-  md: 'empty canvas',
-}
-
 /**
  * A `FramePreview` in a boxed well: the one thumbnail a list row, menu item
  * or frame strip shows, so every list draws the same corner, ring and fill.
@@ -62,7 +57,7 @@ const THUMB_EMPTY: Record<FrameThumbSize, ReactNode> = {
 export function FrameThumb({
   frameId,
   size = 'sm',
-  empty = THUMB_EMPTY[size],
+  empty,
   className,
 }: {
   frameId?: string | null
@@ -72,6 +67,13 @@ export function FrameThumb({
   /** placement only (margins, flex); the box comes from `size` */
   className?: string
 }) {
+  const t = useT()
+  const emptyLabel =
+    empty === undefined
+      ? size === 'xs'
+        ? null
+        : t(size === 'sm' ? 'home.emptyPreview' : 'home.emptyCanvasPreview')
+      : empty
   return (
     <span
       className={cn(
@@ -81,7 +83,7 @@ export function FrameThumb({
       )}
       aria-hidden
     >
-      <FramePreview frameId={frameId} empty={empty} className="text-micro" />
+      <FramePreview frameId={frameId} empty={emptyLabel} className="text-micro" />
     </span>
   )
 }

@@ -1,0 +1,21 @@
+{
+  "extension.description": "直接在编辑器中打开 Doop 画布，边写代码边与编程智能体协同设计。",
+  "views.canvases": "画布",
+  "welcome.signedOut": "在代码旁打开 Doop 画布，与编程智能体实时协同设计。\n[登录 Doop](command:doop.signIn)\n也可以[使用智能体密钥](command:doop.useAgentKey)，在 Doop 设置 → 连接 AI 中找到它。\n使用自托管服务时，请在[设置](command:workbench.action.openSettings?%5B%22doop.serverUrl%22%5D)中填写服务器地址。",
+  "welcome.empty": "暂无画布。\n[新建画布](command:doop.newCanvas)",
+  "command.signIn": "登录",
+  "command.useAgentKey": "使用智能体密钥登录",
+  "command.signOut": "退出登录",
+  "command.refresh": "刷新",
+  "command.newCanvas": "新建画布",
+  "command.openCanvas": "打开画布…",
+  "command.openCanvasUrl": "从链接打开画布…",
+  "command.openInBrowser": "在浏览器中打开",
+  "command.copyLink": "复制链接",
+  "command.copyAgentPrompt": "复制智能体提示词",
+  "command.reloadCanvas": "重新加载画布",
+  "command.connectAgents": "连接编程智能体…",
+  "command.openDoop": "在浏览器中打开 Doop",
+  "setting.serverUrl": "保存画布的 Doop 服务器。使用自托管服务时可更改地址，更改后请重新登录。",
+  "setting.registerMcpServer": "以你的身份将 Doop MCP 服务提供给此编辑器中的智能体，如 GitHub Copilot 和其他使用 VS Code MCP 服务的智能体。"
+}

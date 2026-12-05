@@ -4,6 +4,7 @@ import { LanguagePicker } from './LanguagePicker'
 import { Note } from './ui/note'
 import { CardDescription, CardHeader, CardRow, CardTitle, SettingsCard } from './ui/card'
 import { Switch } from './ui/switch'
+import { isPersonalLocal } from '../lib/personalLocal'
 
 export function GeneralSettings() {
   const t = useT()
@@ -21,24 +22,26 @@ export function GeneralSettings() {
           <Note>{picked ? t('settings.languagePicked') : t('settings.languageServerDefault')}</Note>
         </CardRow>
       </SettingsCard>
-      <SettingsCard>
-        <CardHeader>
-          <CardTitle>{t('settings.homeDashboardTitle')}</CardTitle>
-          <CardDescription>{t('settings.homeDashboardDescription')}</CardDescription>
-        </CardHeader>
-        <CardRow
-          label={<label htmlFor="show-prompt-box">{t('settings.showPromptBox')}</label>}
-          action={
-            <Switch
-              id="show-prompt-box"
-              checked={!hidden}
-              onCheckedChange={(checked) => setPromptBoxHidden(!checked)}
-            />
-          }
-        >
-          <span className="text-body text-ink-soft">{t('settings.showPromptBoxHint')}</span>
-        </CardRow>
-      </SettingsCard>
+      {!isPersonalLocal() && (
+        <SettingsCard>
+          <CardHeader>
+            <CardTitle>{t('settings.homeDashboardTitle')}</CardTitle>
+            <CardDescription>{t('settings.homeDashboardDescription')}</CardDescription>
+          </CardHeader>
+          <CardRow
+            label={<label htmlFor="show-prompt-box">{t('settings.showPromptBox')}</label>}
+            action={
+              <Switch
+                id="show-prompt-box"
+                checked={!hidden}
+                onCheckedChange={(checked) => setPromptBoxHidden(!checked)}
+              />
+            }
+          >
+            <span className="text-body text-ink-soft">{t('settings.showPromptBoxHint')}</span>
+          </CardRow>
+        </SettingsCard>
+      )}
     </>
   )
 }

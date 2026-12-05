@@ -83,7 +83,7 @@ export const settings: Catalog['settings'] = {
 
   panelsTitle: 'Painéis do canvas',
   panelsDescription:
-    'Como o editor do canvas organiza Camadas, o inspetor e Agentes neste navegador. Painéis flutuantes ficam sobre o canvas; painéis fixos encostam nas bordas da janela, com o canvas entre eles.',
+    'Deixe Camadas e o inspetor flutuando sobre o canvas ou fixe-os nas bordas. Chat com agentes, comentários, histórico e memória ficam juntos no canto inferior esquerdo.',
   panelsRow: 'Layout',
   panelsAria: 'Painéis do canvas',
   panelsFloating: 'Flutuantes',

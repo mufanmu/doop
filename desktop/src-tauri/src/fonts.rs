@@ -109,7 +109,7 @@ fn describe(path: &Path) -> Result<(String, u64), (String, Skip)> {
 pub async fn fonts_choose_local(app: AppHandle) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let mut picker = rfd::FileDialog::new()
-            .set_title("Add fonts from this computer")
+            .set_title(crate::ui_text("Add fonts from this computer", "从此电脑添加字体"))
             .add_filter("Fonts", &EXTENSIONS);
         let home = home_dir();
         let local_app_data = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);

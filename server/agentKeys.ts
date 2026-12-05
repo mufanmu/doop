@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto'
-import { and, desc, eq, sql } from 'drizzle-orm'
+import { and, desc, eq, like, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { db } from './db/index.ts'
 import { agentKeys } from './db/schema.ts'
 import { session as authSession } from './db/auth-schema.ts'
+import { env } from './env.ts'
 
 /**
  * Agent keys: account-scoped bearer credentials for the /mcp endpoint.
@@ -20,6 +21,8 @@ import { session as authSession } from './db/auth-schema.ts'
  */
 
 const PREFIX = 'dpk_'
+const LOCAL_ID_PREFIX = 'local-'
+const personalKeysOnly = env.DOOP_LOCAL_PERSONAL ? like(agentKeys.id, `${LOCAL_ID_PREFIX}%`) : undefined
 
 /** Keys per account. A ceiling against unbounded growth, not a plan limit. */
 const MAX_KEYS = 25
@@ -62,7 +65,7 @@ export async function createAgentKey(
 ): Promise<(AgentKeyInfo & { secret: string }) | null> {
   const secret = PREFIX + nanoid(32)
   const info: AgentKeyInfo = {
-    id: nanoid(8),
+    id: (env.DOOP_LOCAL_PERSONAL ? LOCAL_ID_PREFIX : '') + nanoid(8),
     name: name.trim().slice(0, 60) || 'Agent key',
     start: secret.slice(0, PREFIX.length + 4),
     createdAt: Date.now(),
@@ -73,7 +76,8 @@ export async function createAgentKey(
     .select(
       sql`select ${info.id}::text, ${hash(secret)}::text, ${userId}::text, ${info.name}::text, ${info.start}::text,
           ${info.createdAt}::bigint, null::bigint
-          where (select count(*) from ${agentKeys} where ${agentKeys.userId} = ${userId}) < ${MAX_KEYS}`,
+          where (select count(*) from ${agentKeys} where ${agentKeys.userId} = ${userId}
+            ${personalKeysOnly ? sql`and ${personalKeysOnly}` : sql.empty()}) < ${MAX_KEYS}`,
     )
     .returning({ id: agentKeys.id })
   if (!inserted.length) return null
@@ -81,7 +85,11 @@ export async function createAgentKey(
 }
 
 export function listAgentKeys(userId: string): Promise<AgentKeyInfo[]> {
-  return db.select(publicColumns).from(agentKeys).where(eq(agentKeys.userId, userId)).orderBy(desc(agentKeys.createdAt))
+  return db
+    .select(publicColumns)
+    .from(agentKeys)
+    .where(and(eq(agentKeys.userId, userId), personalKeysOnly))
+    .orderBy(desc(agentKeys.createdAt))
 }
 
 /** The `userAgent` of the browser sessions a key's editor extension opened for its
@@ -95,7 +103,7 @@ export function embedSessionAgent(keyId: string): string {
 export async function deleteAgentKey(userId: string, id: string): Promise<boolean> {
   const gone = await db
     .delete(agentKeys)
-    .where(and(eq(agentKeys.id, id), eq(agentKeys.userId, userId)))
+    .where(and(eq(agentKeys.id, id), eq(agentKeys.userId, userId), personalKeysOnly))
     .returning({ id: agentKeys.id })
   if (gone.length)
     await db
@@ -111,12 +119,12 @@ const touched = new Map<string, number>()
 const TOUCH_INTERVAL_MS = 60_000
 
 /** The MCP gate: a valid secret resolves to the account it acts as. */
-export async function verifyAgentKey(secret: string): Promise<{ userId: string; keyId: string } | null> {
+export async function verifyAgentKey(secret: string): Promise<{ userId: string; keyId: string; name: string } | null> {
   if (!/^dpk_[\w-]{20,}$/.test(secret)) return null
   const [key] = await db
-    .select({ id: agentKeys.id, userId: agentKeys.userId })
+    .select({ id: agentKeys.id, userId: agentKeys.userId, name: agentKeys.name })
     .from(agentKeys)
-    .where(eq(agentKeys.secretHash, hash(secret)))
+    .where(and(eq(agentKeys.secretHash, hash(secret)), personalKeysOnly))
   if (!key) return null
   const now = Date.now()
   if (now - (touched.get(key.id) ?? 0) > TOUCH_INTERVAL_MS) {
@@ -126,5 +134,5 @@ export async function verifyAgentKey(secret: string): Promise<{ userId: string; 
       .where(eq(agentKeys.id, key.id))
       .catch((err: unknown) => console.error('[agent-keys] lastUsedAt write failed', err))
   }
-  return { userId: key.userId, keyId: key.id }
+  return { userId: key.userId, keyId: key.id, name: key.name }
 }

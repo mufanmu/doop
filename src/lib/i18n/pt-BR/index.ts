@@ -16,6 +16,7 @@ import { models } from './models'
 import { canvas } from './canvas'
 import { stage } from './stage'
 import { inspector } from './inspector'
+import { gradient } from './gradient'
 import { panels } from './panels'
 import { automations } from './automations'
 import { workspace } from './workspace'
@@ -25,6 +26,7 @@ import { ui } from './ui'
 import { components } from './components'
 import { actions } from './actions'
 import { plans } from './plans'
+import { personal } from './personal'
 
 export const ptBR: Catalog = {
   common,
@@ -44,6 +46,7 @@ export const ptBR: Catalog = {
   canvas,
   stage,
   inspector,
+  gradient,
   panels,
   automations,
   workspace,
@@ -53,4 +56,5 @@ export const ptBR: Catalog = {
   components,
   actions,
   plans,
+  personal,
 }

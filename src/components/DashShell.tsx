@@ -41,6 +41,7 @@ import { openUpgrade } from '../lib/upgrade'
 import { offersFeedback, openFeedback } from '../lib/feedback'
 import { PRIORITY_SUPPORT } from '../../shared/billing'
 import { DOWNLOAD_URL, WEBSITE_URL } from '../lib/siteLinks'
+import { isPersonalLocal } from '../lib/personalLocal'
 
 /** The account menu the signed-in shell repeats on every page: in the rail
  *  and in the settings header. It lives here so they cannot drift apart. */
@@ -63,7 +64,8 @@ export function AccountMenu({
   const me = useMe(session?.user.id)
   const { theme, setTheme } = useTheme()
   const t = useT()
-  const name = session?.user.name ?? ''
+  const personal = isPersonalLocal()
+  const name = personal ? t('personal.workspace') : (session?.user.name ?? '')
   const image = avatarUrl(session?.user.image)
 
   return (
@@ -129,22 +131,24 @@ export function AccountMenu({
               />
             }
             name={name}
-            detail={me?.email ?? session?.user.email}
+            detail={personal ? undefined : (me?.email ?? session?.user.email)}
           />
         </DropdownMenuLabel>
         {/* the plan is a workspace thing; this line says which side of it the
             account is on — a member of a live paid workspace is on Pro */}
-        <div className="mx-2.5 mb-2 flex items-center gap-[7px] text-caption text-ink-soft">
-          {me?.plan === 'team' ? (
-            <>
-              <Badge tone="accent">pro</Badge> {t('plans.proPlan')}
-            </>
-          ) : (
-            <>
-              <Badge>free</Badge> {t('plans.freePlan')}
-            </>
-          )}
-        </div>
+        {!personal && (
+          <div className="mx-2.5 mb-2 flex items-center gap-[7px] text-caption text-ink-soft">
+            {me?.plan === 'team' ? (
+              <>
+                <Badge tone="accent">pro</Badge> {t('plans.proPlan')}
+              </>
+            ) : (
+              <>
+                <Badge>free</Badge> {t('plans.freePlan')}
+              </>
+            )}
+          </div>
+        )}
         {offersUpgrade(me) && (
           <DropdownMenuItem onSelect={() => openUpgrade({ source: 'account-menu' })}>
             <RocketIcon size="rail" /> {t('plans.upgradeToPro')}
@@ -166,11 +170,17 @@ export function AccountMenu({
             </a>
           </DropdownMenuItem>
         )}
-        <DropdownMenuItem asChild>
-          <a href="/docs" target="_blank" rel="noopener noreferrer">
+        {personal ? (
+          <DropdownMenuItem onSelect={() => navigate('/docs')}>
             <HelpIcon size="rail" /> {t('shell.helpDocs')}
-          </a>
-        </DropdownMenuItem>
+          </DropdownMenuItem>
+        ) : (
+          <DropdownMenuItem asChild>
+            <a href="/docs" target="_blank" rel="noopener noreferrer">
+              <HelpIcon size="rail" /> {t('shell.helpDocs')}
+            </a>
+          </DropdownMenuItem>
+        )}
         {offersFeedback(me) && (
           <DropdownMenuItem onSelect={openFeedback}>
             <MegaphoneIcon size="rail" /> {t('shell.sendFeedback')}
@@ -178,18 +188,20 @@ export function AccountMenu({
         )}
         {/* new tabs, which the desktop shell hands to the system browser
             (initDesktopShell); the desktop app has nothing to download */}
-        {!isDesktopShell() && (
+        {!personal && !isDesktopShell() && (
           <DropdownMenuItem asChild>
             <a href={DOWNLOAD_URL} target="_blank" rel="noopener noreferrer">
               <DesktopIcon size="rail" /> {t('shell.desktopApp')}
             </a>
           </DropdownMenuItem>
         )}
-        <DropdownMenuItem asChild>
-          <a href={WEBSITE_URL} target="_blank" rel="noopener noreferrer">
-            <ExportIcon size="rail" /> {t('shell.website')}
-          </a>
-        </DropdownMenuItem>
+        {!personal && (
+          <DropdownMenuItem asChild>
+            <a href={WEBSITE_URL} target="_blank" rel="noopener noreferrer">
+              <ExportIcon size="rail" /> {t('shell.website')}
+            </a>
+          </DropdownMenuItem>
+        )}
         <DropdownMenuSeparator />
         {/* the theme is one click from every page; picking one keeps the menu
             open so the change can be seen, and judged, before it closes */}
@@ -201,22 +213,26 @@ export function AccountMenu({
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          tone="danger"
-          onSelect={() =>
-            authClient.signOut().then(() => {
-              posthog.reset()
-              /* the shell has no marketing site: a signed-out reload of /
+        {!personal && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              tone="danger"
+              onSelect={() =>
+                authClient.signOut().then(() => {
+                  posthog.reset()
+                  /* the shell has no marketing site: a signed-out reload of /
                  would show the landing page, so it goes to the sign-in form
                  the shell opens on (main.rs) */
-              if (isDesktopShell()) location.assign('/auth')
-              else location.reload()
-            })
-          }
-        >
-          <LogOutIcon size="rail" /> {t('shell.logOut')}
-        </DropdownMenuItem>
+                  if (isDesktopShell()) location.assign('/auth')
+                  else location.reload()
+                })
+              }
+            >
+              <LogOutIcon size="rail" /> {t('shell.logOut')}
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   )

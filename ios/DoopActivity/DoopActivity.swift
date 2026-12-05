@@ -69,17 +69,17 @@ private struct AgentStatusBody: View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(state.canvasName).font(.subheadline).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
-                Text(stale ? "Status needs updating" : title(state)).font(.title2.weight(.semibold)).lineLimit(1)
+                Text(stale ? String(localized: "Status needs updating") : title(state)).font(.title2.weight(.semibold)).lineLimit(1)
             }
             if stale {
-                Caption(text: "Open Doop for the latest agent status.")
+                Caption(text: String(localized: "Open Doop for the latest agent status."))
             } else if state.phase == "working" {
                 StepLog(steps: (state.steps ?? []).suffix(recentSteps), current: state.status)
             } else if state.isActive {
                 Caption(text: state.status)
             } else {
                 if state.phase == "failed" { Caption(text: state.status) }
-                Text(state.phase == "failed" ? "Open Canvas" : "View Canvas")
+                Text(state.phase == "failed" ? String(localized: "Open Canvas") : String(localized: "View Canvas"))
                     .font(.subheadline.weight(.medium))
                     .frame(maxWidth: .infinity).padding(.vertical, 9)
                     .background(brand, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -172,10 +172,10 @@ private struct MarkShape: Shape {
 
 private func title(_ state: AgentActivityState) -> String {
     switch state.phase {
-    case "working": "Working"
-    case "queued": "Waiting for an agent"
-    case "failed": "Needs attention"
-    default: "Design ready"
+    case "working": String(localized: "Working")
+    case "queued": String(localized: "Waiting for an agent")
+    case "failed": String(localized: "Needs attention")
+    default: String(localized: "Design ready")
     }
 }
 

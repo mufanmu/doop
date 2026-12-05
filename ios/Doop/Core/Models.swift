@@ -141,8 +141,8 @@ public struct PromptContextReference: Identifiable, Equatable {
         case person, frame
         public var sectionTitle: String {
             switch self {
-            case .person: return "People"
-            case .frame: return "Frames"
+            case .person: return String(localized: "People")
+            case .frame: return String(localized: "Frames")
             }
         }
     }
@@ -222,11 +222,11 @@ public enum SpecialistAgent: String, CaseIterable, Identifiable, Hashable {
 
     public var name: String {
         switch self {
-        case .ux: return "UX Lead"
-        case .copy: return "Copywriter"
-        case .brand: return "Brand Compliance"
-        case .a11y: return "Accessibility"
-        case .polish: return "Visual Polish"
+        case .ux: return String(localized: "UX Lead")
+        case .copy: return String(localized: "Copywriter")
+        case .brand: return String(localized: "Brand Compliance")
+        case .a11y: return String(localized: "Accessibility")
+        case .polish: return String(localized: "Visual Polish")
         }
     }
 
@@ -249,7 +249,7 @@ public enum AgentAssignment: Hashable {
 
     public var label: String {
         switch self {
-        case .automatic: return "Auto"
+        case .automatic: return String(localized: "Auto")
         case .specialist(let agent): return agent.name
         }
     }

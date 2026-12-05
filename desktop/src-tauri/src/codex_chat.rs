@@ -482,14 +482,17 @@ async fn confirm(app: &AppHandle, user_id: &str) -> Result<bool, String> {
     let window = app
         .get_webview_window("main")
         .ok_or("The Doop window is closed.")?;
+    let use_codex = crate::ui_text("Use Codex", "使用 Codex");
+    let english = format!("Allow {origin} to run your local Codex login for this Doop account while the app is open. Codex can read and edit the frames you select in canvas chat.");
+    let chinese = format!("Doop 打开期间，允许 {origin} 为此 Doop 账户运行本机已登录的 Codex。Codex 可以读取和修改你在画布聊天中选择的画板。");
     let answer = rfd::AsyncMessageDialog::new()
         .set_parent(&window)
-        .set_title("Use Codex for Doop?")
-        .set_description(format!("Allow {origin} to run your local Codex login for this Doop account while the app is open. Codex can read and edit the frames you select in canvas chat."))
-        .set_buttons(rfd::MessageButtons::OkCancelCustom("Use Codex".into(), "Cancel".into()))
+        .set_title(crate::ui_text("Use Codex for Doop?", "允许 Doop 使用 Codex？"))
+        .set_description(crate::ui_text(&english, &chinese))
+        .set_buttons(rfd::MessageButtons::OkCancelCustom(use_codex.into(), crate::ui_text("Cancel", "取消").into()))
         .show()
         .await;
-    if matches!(&answer, rfd::MessageDialogResult::Custom(label) if label == "Use Codex")
+    if matches!(&answer, rfd::MessageDialogResult::Custom(label) if label == use_codex)
         || answer == rfd::MessageDialogResult::Ok
     {
         state.consent.lock().map_err(|e| e.to_string())?.insert(key);

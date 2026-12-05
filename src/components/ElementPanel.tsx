@@ -49,6 +49,7 @@ import { Input } from './ui/input'
 import { Pressable } from './ui/pressable'
 import { Textarea } from './ui/textarea'
 import { ImageFill } from './ImageFill'
+import { GradientFill } from './GradientFill'
 import { InteractionsPanel } from './InteractionsPanel'
 import { ComponentSection } from './ComponentSection'
 import { Tooltip } from './ui/tooltip'
@@ -156,7 +157,7 @@ export function ElementPanel({
   selector: string
   surface?: Exclude<PanelSurface, 'inline'>
   className?: string
-  /** carries `right`, so it opens beside the Agents panel at the edge */
+  /** carries the right edge in either canvas layout */
   style?: CSSProperties
 }) {
   /* the tab sticks across elements and visits: walking the tree in HTML
@@ -827,7 +828,7 @@ export function FillSection({
 }: {
   frame: Frame
   selector: string
-  info: PaintInfo & { image?: ElementInfo['image'] }
+  info: PaintInfo & Pick<ElementInfo, 'backgroundImage'> & { image?: ElementInfo['image'] }
   selection?: PaintInfo[]
   applyEach?: (patch: (info: PaintInfo) => StylePatch) => void
   apply: (styles: StylePatch) => void
@@ -900,6 +901,9 @@ export function FillSection({
           }
         />
       </div>
+      {!picked && !info.vector && info.image?.kind !== 'img' && (
+        <GradientFill computed={info.backgroundImage} inline={info.inline['background-image']} apply={apply} />
+      )}
     </PropertySection>
   )
 }

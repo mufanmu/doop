@@ -218,9 +218,27 @@ export async function imagesForFrames(frameIds: string[]): Promise<Map<string, F
   return images
 }
 
-export async function getAsset(id: string, signal?: AbortSignal): Promise<{ meta: AssetMeta; buf: Buffer } | null> {
+export async function getAsset(
+  id: string,
+  signal?: AbortSignal,
+  personalOwnerId?: string,
+): Promise<{ meta: AssetMeta; buf: Buffer } | null> {
   const [row] = await db.select().from(t.assets).where(eq(t.assets.id, id))
   if (!row) return null
+  if (personalOwnerId && row.ownerId !== personalOwnerId) {
+    const [recordedCanvas, references] = await Promise.all([
+      row.canvasId
+        ? db.select({ ownerId: t.canvases.ownerId }).from(t.canvases).where(eq(t.canvases.id, row.canvasId))
+        : [],
+      db
+        .select({ ownerId: t.canvases.ownerId })
+        .from(t.assetRefs)
+        .innerJoin(t.frames, eq(t.assetRefs.frameId, t.frames.id))
+        .innerJoin(t.canvases, eq(t.frames.canvasId, t.canvases.id))
+        .where(eq(t.assetRefs.assetId, id)),
+    ])
+    if (![...recordedCanvas, ...references].some((canvas) => canvas.ownerId === personalOwnerId)) return null
+  }
   const buf = await storage.getObject(`${row.id}.${row.ext}`, signal)
   if (!buf) return null
   return { meta: { id: row.id, mime: row.mime, ext: row.ext, size: row.size }, buf }

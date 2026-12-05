@@ -127,6 +127,7 @@ export interface ElementInfo {
   visibility: string
   clipsContent: boolean
   backgroundColor: string
+  backgroundImage: string
   image: {
     kind: 'img' | 'background'
     src: string
@@ -485,13 +486,10 @@ export async function styleElement(
 export interface FrameFill {
   selector: 'body' | 'html'
   backgroundColor: string
+  backgroundImage: string
   /** a single image fill, edited as an element's is */
   image: ElementInfo['image']
-  /** a gradient or layered image painted over the colour */
-  overlay: boolean
   inline: Record<string, string>
-  /** the element's inline style uses the `background` shorthand */
-  shorthand: boolean
   locked: boolean
 }
 
