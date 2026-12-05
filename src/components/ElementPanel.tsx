@@ -902,7 +902,13 @@ export function FillSection({
         />
       </div>
       {!picked && !info.vector && info.image?.kind !== 'img' && (
-        <GradientFill computed={info.backgroundImage} inline={info.inline['background-image']} apply={apply} />
+        <GradientFill
+          frameId={frame.id}
+          selector={selector}
+          computed={info.backgroundImage}
+          inline={info.inline['background-image']}
+          apply={apply}
+        />
       )}
     </PropertySection>
   )
