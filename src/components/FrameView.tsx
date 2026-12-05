@@ -583,7 +583,8 @@ export const FrameView = memo(function FrameView({
             return
           }
           const drag = startDrag(press, mode, probeOnClick, panelOnClick, true)
-          if (move) drag?.move(move)
+          // The fallback also receives a stationary release. Snapping it would turn a click into a move.
+          if (move && (move.clientX !== press.clientX || move.clientY !== press.clientY)) drag?.move(move)
           if (released) drag?.up()
         },
         (selector) => {
