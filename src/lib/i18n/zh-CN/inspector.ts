@@ -73,7 +73,7 @@ export const inspector = {
   flipHorizontally: '水平翻转',
   flipVertically: '垂直翻转',
   positionType: '定位类型',
-  orderOf: '{count} 美元 {count}',
+  orderOf: '同级共 {count} 项',
   unlinkSize: '解除宽高比锁定',
   linkSize: '锁定宽高比',
   linkSizeDisabled: '设定正宽度和高度以连接它们',

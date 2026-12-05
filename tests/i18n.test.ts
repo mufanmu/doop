@@ -84,6 +84,7 @@ describe('translateIn', () => {
 
   it('interpolates Simplified Chinese messages and leaves picker placeholders for Colorshot', () => {
     expect(i18n.translateIn('zh-CN', 'panels.activityCommentsOpen', { count: 3 })).toContain('3 条待处理')
+    expect(i18n.translateIn('zh-CN', 'inspector.orderOf', { count: 5 })).toBe('同级共 5 项')
     expect(i18n.translateIn('zh-CN', 'gradient.centerValue')).toBe('距左侧 {x}%，距顶部 {y}%')
   })
 })
