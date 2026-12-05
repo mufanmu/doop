@@ -1,8 +1,7 @@
 import { DOOP_ATTR } from './doopAttrs.ts'
 import { GLSL_TYPE, readShaderDefinition, type ShaderDefinition } from './shaderDefinition.ts'
 
-/** The same renderer runs in Doop's frame and in the offline index's trusted shell.
- * Arguments supply all dependencies of the standalone function. */
+/** @isolated - the same renderer runs in the editor, previews and server capture. */
 function createShaderRenderer(
   doc: Document,
   attrs: typeof DOOP_ATTR,
@@ -11,7 +10,8 @@ function createShaderRenderer(
   assetOrigin?: string,
 ) {
   const view = doc.defaultView!
-  const surfaces = new Map<HTMLCanvasElement, { key: string; dispose: () => void; settled: Promise<void> }>()
+  const surfaces = new Map<HTMLCanvasElement, ReturnType<typeof mount>>()
+  const motion = view.matchMedia('(prefers-reduced-motion: reduce)')
 
   function textureUrl(source: string): string {
     if (/^data:image\/(?:png|jpeg|webp|gif|avif);/i.test(source)) return source
@@ -33,10 +33,15 @@ function createShaderRenderer(
     canvas.setAttribute('data-v-shader-status', status)
   }
 
-  function mount(canvas: HTMLCanvasElement, definition: ShaderDefinition, key: string) {
+  function mount(canvas: HTMLCanvasElement, original: ShaderDefinition, key: string) {
     const cleanups: (() => void)[] = []
+    let definition = original
+    let phase = original.time
+    let last = view.performance.now()
     let animation = 0
     let disposed = false
+    let visible = true
+    let draw = (_now: number) => {}
     const dispose = () => {
       disposed = true
       view.cancelAnimationFrame(animation)
@@ -45,9 +50,17 @@ function createShaderRenderer(
     setStatus(canvas, 'loading')
 
     const settled = (async () => {
-      if (!canvas.width || !canvas.height || canvas.width > 2048 || canvas.height > 2048)
+      const responsive = !!original.vertex
+      if (!responsive && (!canvas.width || !canvas.height || canvas.width > 2048 || canvas.height > 2048))
         throw new Error('invalid-shader-canvas-size')
-      const gl = canvas.getContext('webgl', { preserveDrawingBuffer: true, premultipliedAlpha: false })
+      const options = {
+        preserveDrawingBuffer: true,
+        premultipliedAlpha: responsive,
+        antialias: false,
+        depth: false,
+        stencil: false,
+      }
+      const gl = canvas.getContext(responsive ? 'webgl2' : 'webgl', options) as WebGLRenderingContext | null
       if (!gl) throw new Error('webgl-unavailable')
       const program = gl.createProgram()
       if (!program) throw new Error('webgl-program-unavailable')
@@ -56,18 +69,44 @@ function createShaderRenderer(
         gl.useProgram(null)
         gl.deleteProgram(program)
       })
+      const contextLost = (event: Event) => {
+        event.preventDefault()
+        view.cancelAnimationFrame(animation)
+        animation = 0
+        setStatus(canvas, 'webgl-context-lost')
+      }
+      const contextRestored = () => {
+        dispose()
+        surfaces.delete(canvas)
+        void refresh()
+      }
+      canvas.addEventListener('webglcontextlost', contextLost)
+      canvas.addEventListener('webglcontextrestored', contextRestored)
+      cleanups.push(() => {
+        canvas.removeEventListener('webglcontextlost', contextLost)
+        canvas.removeEventListener('webglcontextrestored', contextRestored)
+      })
+      const lowPrecision =
+        responsive && (gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.MEDIUM_FLOAT)?.precision ?? 23) < 23
       function attach(ctx: WebGLRenderingContext, type: number, source: string) {
         const shader = ctx.createShader(type)
         if (!shader) throw new Error('webgl-shader-unavailable')
-        ctx.shaderSource(shader, source)
+        const code = lowPrecision
+          ? source.replace(/precision\s+(?:lowp|mediump)\s+float/g, 'precision highp float')
+          : source
+        ctx.shaderSource(shader, code)
         ctx.compileShader(shader)
         ctx.attachShader(program!, shader)
         const compiled = ctx.getShaderParameter(shader, ctx.COMPILE_STATUS) as boolean
         ctx.deleteShader(shader)
         if (!compiled) throw new Error('shader-compile-failed')
       }
-      attach(gl, gl.VERTEX_SHADER, 'attribute vec2 a_position; void main(){gl_Position=vec4(a_position,0.0,1.0);}')
-      attach(gl, gl.FRAGMENT_SHADER, definition.source)
+      attach(
+        gl,
+        gl.VERTEX_SHADER,
+        original.vertex ?? 'attribute vec2 a_position; void main(){gl_Position=vec4(a_position,0.0,1.0);}',
+      )
+      attach(gl, gl.FRAGMENT_SHADER, original.source)
       gl.bindAttribLocation(program, 0, 'a_position')
       gl.linkProgram(program)
       if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error('shader-link-failed')
@@ -84,15 +123,37 @@ function createShaderRenderer(
       gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
       gl.useProgram(program)
 
-      for (const [name, value] of Object.entries(definition.uniforms)) {
-        const location = gl.getUniformLocation(program, name)
-        if (typeof value === 'number') gl.uniform1f(location, value)
-        else if (value.length === 2) gl.uniform2fv(location, value)
-        else if (value.length === 3) gl.uniform3fv(location, value)
-        else gl.uniform4fv(location, value)
+      const uniforms = new Map<string, { info: WebGLActiveInfo; location: WebGLUniformLocation }>()
+      for (let i = 0; i < (gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS) as number); i++) {
+        const info = gl.getActiveUniform(program, i)
+        const location = info && gl.getUniformLocation(program, info.name)
+        if (info && location) uniforms.set(info.name.replace(/\[0\]$/, ''), { info, location })
       }
+      let lastUniforms: ShaderDefinition['uniforms'] | undefined
+      function setUniforms(ctx: WebGLRenderingContext) {
+        if (lastUniforms === definition.uniforms) return
+        lastUniforms = definition.uniforms
+        for (const [name, value] of Object.entries(lastUniforms)) {
+          const uniform = uniforms.get(name)
+          if (!uniform) continue
+          const { info, location } = uniform
+          if (typeof value === 'boolean') ctx.uniform1i(location, Number(value))
+          else if (typeof value === 'number') {
+            if (info.type === ctx.BOOL || info.type === ctx.INT) ctx.uniform1i(location, value)
+            else ctx.uniform1f(location, value)
+          } else {
+            // WebGL initializes unassigned spots to zero. Only the active palette is read by Paper's shaders.
+            const elements = value.flat()
+            if (info.type === ctx.FLOAT_VEC2) ctx.uniform2fv(location, elements.slice(0, info.size * 2))
+            else if (info.type === ctx.FLOAT_VEC3) ctx.uniform3fv(location, elements.slice(0, info.size * 3))
+            else if (info.type === ctx.FLOAT_VEC4) ctx.uniform4fv(location, elements.slice(0, info.size * 4))
+          }
+        }
+      }
+      if (responsive) gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
+      gl.uniform1f(gl.getUniformLocation(program, 'u_imageAspectRatio'), 1)
       await Promise.all(
-        Object.entries(definition.textures).map(async ([name, source], index) => {
+        Object.entries(original.textures).map(async ([name, source], index) => {
           const image = doc.createElement('img')
           image.crossOrigin = 'anonymous'
           image.src = textureUrl(source)
@@ -113,84 +174,182 @@ function createShaderRenderer(
           gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
           gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
           gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image)
+          if (responsive && original.mipmaps?.includes(name)) {
+            gl.generateMipmap(gl.TEXTURE_2D)
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+          }
           gl.uniform1i(gl.getUniformLocation(program, name), index)
+          gl.uniform1f(gl.getUniformLocation(program, `${name}AspectRatio`), image.naturalWidth / image.naturalHeight)
         }),
       )
       if (disposed) return
       const time = gl.getUniformLocation(program, 'u_time')
-      gl.uniform2f(gl.getUniformLocation(program, 'u_resolution'), canvas.width, canvas.height)
-      gl.viewport(0, 0, canvas.width, canvas.height)
-      const motion = view.matchMedia('(prefers-reduced-motion: reduce)')
-      const start = view.performance.now()
-      function draw(now: number) {
-        gl!.uniform1f(time, definition.time + (motion.matches ? 0 : ((now - start) / 1000) * definition.speed))
-        gl!.drawArrays(gl!.TRIANGLES, 0, 3)
+      const resolution = gl.getUniformLocation(program, 'u_resolution')
+      const pixelRatio = gl.getUniformLocation(program, 'u_pixelRatio')
+      const observedSize = { width: canvas.clientWidth, height: canvas.clientHeight }
+
+      function resize() {
+        let density = 1
+        if (responsive) {
+          const width = Math.max(1, observedSize.width || canvas.width)
+          const height = Math.max(1, observedSize.height || canvas.height)
+          density = Math.min(
+            Math.max(view.devicePixelRatio, 2),
+            2048 / width,
+            2048 / height,
+            Math.sqrt(4_194_304 / (width * height)),
+          )
+          if (!canvas.hasAttribute('data-v-shader-size')) {
+            canvas.setAttribute(
+              'data-v-shader-size',
+              JSON.stringify([canvas.getAttribute('width'), canvas.getAttribute('height')]),
+            )
+          }
+          const w = Math.max(1, Math.round(width * density))
+          const h = Math.max(1, Math.round(height * density))
+          if (canvas.width !== w) canvas.width = w
+          if (canvas.height !== h) canvas.height = h
+        }
+        gl!.uniform2f(resolution, canvas.width, canvas.height)
+        gl!.uniform1f(pixelRatio, density)
+        gl!.viewport(0, 0, canvas.width, canvas.height)
       }
-      draw(start)
+      resize()
+      draw = (now) => {
+        view.cancelAnimationFrame(animation)
+        animation = 0
+        if (disposed || !canvas.isConnected || gl.isContextLost()) return
+        const moving = Boolean(time && definition.speed && visible && !motion.matches && !doc.hidden)
+        if (moving) phase += ((now - last) / 1000) * definition.speed
+        last = now
+        setUniforms(gl)
+        gl.clear(gl.COLOR_BUFFER_BIT)
+        gl.uniform1f(time, phase)
+        gl.drawArrays(gl.TRIANGLES, 0, 3)
+        if (moving) animation = view.requestAnimationFrame(draw)
+      }
+      if (responsive) {
+        const observer = new view.ResizeObserver(([entry]) => {
+          if (!entry || !entry.contentRect.width || !entry.contentRect.height || gl.isContextLost()) return
+          observedSize.width = entry.contentRect.width
+          observedSize.height = entry.contentRect.height
+          resize()
+          draw(view.performance.now())
+        })
+        observer.observe(canvas)
+        cleanups.push(() => observer.disconnect())
+      }
+      const intersection = new view.IntersectionObserver(([entry]) => {
+        const next = entry?.isIntersecting ?? true
+        if (next === visible) return
+        visible = next
+        last = view.performance.now()
+        draw(last)
+      })
+      intersection.observe(canvas)
+      cleanups.push(() => intersection.disconnect())
+      const redraw = () => {
+        last = view.performance.now()
+        draw(last)
+      }
+      doc.addEventListener('visibilitychange', redraw)
+      motion.addEventListener('change', redraw)
+      cleanups.push(() => {
+        doc.removeEventListener('visibilitychange', redraw)
+        motion.removeEventListener('change', redraw)
+      })
+      redraw()
       if (gl.getError() !== gl.NO_ERROR) throw new Error('shader-draw-failed')
       setStatus(canvas, 'ready')
-      function tick(now: number) {
-        if (disposed || !canvas.isConnected) return
-        draw(now)
-        animation = view.requestAnimationFrame(tick)
-      }
-      if (time && definition.speed && !motion.matches) animation = view.requestAnimationFrame(tick)
     })().catch((error: unknown) => {
       if (!disposed) {
         dispose()
         setStatus(canvas, (error as Error).message)
       }
     })
-    return { key, dispose, settled }
+    return {
+      key,
+      dispose,
+      phase: () => phase,
+      update(next: ShaderDefinition) {
+        if (
+          JSON.stringify(definition.uniforms) === JSON.stringify(next.uniforms) &&
+          definition.time === next.time &&
+          definition.speed === next.speed
+        )
+          return settled
+        if (definition.time !== next.time) phase = next.time
+        definition = next
+        last = view.performance.now()
+        draw(last)
+        return settled
+      },
+    }
   }
 
-  function refresh(): Promise<void[]> {
+  function refresh(
+    target?: HTMLCanvasElement,
+    edit?: { uniforms: string; speed: string; time: string },
+  ): Promise<void[]> {
     const canvases = [...doc.querySelectorAll<HTMLCanvasElement>(`canvas[${attrs.shader}]`)]
     for (const [canvas, surface] of surfaces) {
-      if (!canvases.includes(canvas)) {
-        surface.dispose()
-        surfaces.delete(canvas)
-        canvas.removeAttribute('data-v-shader-status')
-      }
+      if (canvases.includes(canvas)) continue
+      surface.dispose()
+      surfaces.delete(canvas)
+      canvas.removeAttribute('data-v-shader-status')
     }
     if (!canvases.length) return Promise.resolve([])
-    const sources = new Map<string, string | undefined>()
-    for (const node of doc.querySelectorAll(`script[type="${glslType}"][id]:not([src])`))
-      sources.set(node.id, sources.has(node.id) ? undefined : (node.textContent ?? ''))
+    const selector = `script[type="${glslType}"]:not([src])`
+    const globalSources = new Map<string, string | undefined>()
+    for (const node of doc.querySelectorAll<HTMLScriptElement>(`${selector}[id]`))
+      globalSources.set(node.id, globalSources.has(node.id) ? undefined : node.textContent)
     return Promise.all(
       canvases.map(async (canvas, index) => {
+        if (target && target !== canvas) return
         const current = surfaces.get(canvas)
+        const localSources = new Map<string, string | undefined>()
+        for (const node of canvas.querySelectorAll<HTMLScriptElement>(`${selector}[${attrs.shaderSource}]`)) {
+          const id = node.getAttribute(attrs.shaderSource)!
+          localSources.set(id, localSources.has(id) ? undefined : node.textContent)
+        }
         const result = read(
           {
             source: canvas.getAttribute(attrs.shader) ?? '',
-            uniforms: canvas.getAttribute(attrs.shaderUniforms),
+            vertex: canvas.getAttribute(attrs.shaderVertex),
+            uniforms: edit?.uniforms ?? canvas.getAttribute(attrs.shaderUniforms),
             textures: canvas.getAttribute(attrs.shaderTextures),
-            time: canvas.getAttribute(attrs.shaderTime),
-            speed: canvas.getAttribute(attrs.shaderSpeed),
+            time: edit?.time ?? canvas.getAttribute(attrs.shaderTime),
+            speed: edit?.speed ?? canvas.getAttribute(attrs.shaderSpeed),
+            mipmaps: canvas.getAttribute(attrs.shaderMipmaps),
           },
-          (id) => sources.get(id),
+          (id) => (localSources.has(id) ? localSources.get(id) : globalSources.get(id)),
         )
-        const key = JSON.stringify([result, canvas.width, canvas.height])
-        if (index < 8 && current?.key === key) return current.settled
+        if (index >= 8 || !result.definition) {
+          current?.dispose()
+          surfaces.delete(canvas)
+          setStatus(canvas, index >= 8 ? 'shader-surface-limit' : (result.reason ?? 'invalid-shader-definition'))
+          return
+        }
+        const { definition } = result
+        const key = JSON.stringify([
+          definition.source,
+          definition.vertex,
+          definition.textures,
+          definition.mipmaps,
+          definition.vertex ? null : [canvas.width, canvas.height],
+        ])
+        if (current?.key === key) return current.update(definition)
         current?.dispose()
-        surfaces.delete(canvas)
-        if (index >= 8) {
-          setStatus(canvas, 'shader-surface-limit')
-          return
-        }
-        if (!result.definition) {
-          setStatus(canvas, result.reason)
-          return
-        }
-        const next = mount(canvas, result.definition, key)
+        const next = mount(canvas, definition, key)
         surfaces.set(canvas, next)
-        return next.settled
+        return next.update(definition)
       }),
     )
   }
 
   return {
     refresh,
+    phase: (canvas: HTMLCanvasElement) => surfaces.get(canvas)?.phase(),
     dispose() {
       for (const surface of surfaces.values()) surface.dispose()
       surfaces.clear()

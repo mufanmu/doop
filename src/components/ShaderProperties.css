@@ -1,0 +1,45 @@
+.shader-range {
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+.shader-range::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(
+    to right,
+    color-mix(in oklab, var(--brand) 56%, var(--paper-deep)) var(--shader-progress),
+    var(--paper-deep) var(--shader-progress)
+  );
+}
+
+.shader-range::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 14px;
+  height: 12px;
+  margin-top: -3px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--ink);
+}
+
+.shader-range::-moz-range-track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--paper-deep);
+}
+
+.shader-range::-moz-range-progress {
+  height: 6px;
+  border-radius: 3px;
+  background: color-mix(in oklab, var(--brand) 56%, var(--paper-deep));
+}
+
+.shader-range::-moz-range-thumb {
+  width: 12px;
+  height: 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--ink);
+}

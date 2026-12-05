@@ -116,6 +116,8 @@ import {
 } from './ui/property-field'
 import { useT, type PlainMessageKey } from '../lib/i18n'
 import { LayerExportSection } from './LayerExportSection'
+import { ShaderProperties } from './ShaderProperties'
+import { findShader } from '../lib/shaders/document'
 
 const TAB_KEY = 'doop:element-panel-tab'
 /* Only refreshes wait for streaming chunks to settle; a new selection is
@@ -1080,6 +1082,10 @@ function DesignTab({
     selection.some((el) => el.textMixed?.[key] || el[key] !== info[key])
   const t = useT()
   const multiple = !!picked
+  const shader = useMemo(
+    () => !multiple && findShader(new DOMParser().parseFromString(frame.html, 'text/html'), selector),
+    [frame.html, multiple, selector],
+  )
   const common = <V,>(read: (el: ElementInfo) => V) => commonValue(selection, read)
   const placeholder = multiple ? t('inspector.mixed') : undefined
   const sizeModes = SIZE_MODES.map(({ value, label }) => ({ value, label: t(label) }))
@@ -1119,24 +1125,26 @@ function DesignTab({
     ) ?? ''
   return (
     <>
-      <PropertySection title={t('inspector.sectionAlignment')}>
-        <div className="flex gap-1" role="group" aria-label={t('inspector.layerAlignment')}>
-          {LAYER_ALIGNS.map(({ axis, edge, label, Icon }) => (
-            <Button
-              key={`${axis}-${edge}`}
-              variant="bare"
-              size="icon-sm"
-              className="h-[26px] min-w-0 flex-1 rounded-row bg-sub text-ink-soft hover:bg-paper-deep"
-              aria-label={t(label)}
-              title={t('inspector.withinParent', { label: t(label) })}
-              disabled={!selection.every((el) => el.geometry.canAlign)}
-              onClick={() => editGeometry({ kind: 'align', axis, edge })}
-            >
-              <Icon size="rail" />
-            </Button>
-          ))}
-        </div>
-      </PropertySection>
+      {!shader && (
+        <PropertySection title={t('inspector.sectionAlignment')}>
+          <div className="flex gap-1" role="group" aria-label={t('inspector.layerAlignment')}>
+            {LAYER_ALIGNS.map(({ axis, edge, label, Icon }) => (
+              <Button
+                key={`${axis}-${edge}`}
+                variant="bare"
+                size="icon-sm"
+                className="h-[26px] min-w-0 flex-1 rounded-row bg-sub text-ink-soft hover:bg-paper-deep"
+                aria-label={t(label)}
+                title={t('inspector.withinParent', { label: t(label) })}
+                disabled={!selection.every((el) => el.geometry.canAlign)}
+                onClick={() => editGeometry({ kind: 'align', axis, edge })}
+              >
+                <Icon size="rail" />
+              </Button>
+            ))}
+          </div>
+        </PropertySection>
+      )}
       <PropertySection title={t('inspector.sectionPosition')}>
         <div className="grid grid-cols-2 gap-1.5" title={t('inspector.positionTitle')}>
           <NumberField
@@ -1197,16 +1205,18 @@ function DesignTab({
             })}
           </div>
         </div>
-        <PropertyRow label={t('inspector.rowType')}>
-          <SelectField
-            label={t('inspector.positionType')}
-            value={common((el) => el.position)}
-            placeholder={placeholder}
-            options={POSITIONS.map((p) => ({ value: p, label: p }))}
-            onChange={(v) => apply({ position: v })}
-          />
-        </PropertyRow>
-        {!multiple && (
+        {!shader && (
+          <PropertyRow label={t('inspector.rowType')}>
+            <SelectField
+              label={t('inspector.positionType')}
+              value={common((el) => el.position)}
+              placeholder={placeholder}
+              options={POSITIONS.map((p) => ({ value: p, label: p }))}
+              onChange={(v) => apply({ position: v })}
+            />
+          </PropertyRow>
+        )}
+        {!multiple && !shader && (
           <PropertyRow label={t('inspector.rowOrder')}>
             <StaticField>
               {info.index}
@@ -1260,56 +1270,62 @@ function DesignTab({
                 unit="px"
                 onCommit={(v) => apply((el) => sizing(el).setSize(axis, 'fixed', v))}
               />
-              <SelectField
-                label={axis === 'width' ? t('inspector.widthSizing') : t('inspector.heightSizing')}
-                value={common((el) => sizing(el).modeFor(axis))}
-                placeholder={placeholder}
-                options={sizeModes}
-                onChange={(v) => apply((el) => sizing(el).setSize(axis, v))}
-              />
+              {!shader && (
+                <SelectField
+                  label={axis === 'width' ? t('inspector.widthSizing') : t('inspector.heightSizing')}
+                  value={common((el) => sizing(el).modeFor(axis))}
+                  placeholder={placeholder}
+                  options={sizeModes}
+                  onChange={(v) => apply((el) => sizing(el).setSize(axis, v))}
+                />
+              )}
             </div>
           ))}
         </div>
-        <PropertyRow label={t('inspector.rowMinWidth')}>
-          <LengthField
-            label={t('inspector.minimumWidth')}
-            value={minWidth}
-            placeholder={minWidth === null ? t('inspector.mixed') : 'auto'}
-            onCommit={(v) => apply({ 'min-width': lengthValue(v) })}
-          />
-        </PropertyRow>
-        <PropertyRow label={t('inspector.rowDisplay')}>
-          <SelectField
-            label={t('inspector.display')}
-            value={common(displayValue)}
-            placeholder={placeholder}
-            options={DISPLAYS}
-            onChange={(v) => apply({ display: v })}
-          />
-        </PropertyRow>
-        {!isFlex && (
+        {!shader && (
           <>
-            {selection.every((el) => el.display.includes('grid')) && (
-              <PropertyRow label={t('inspector.rowGap')}>
-                <NumberField
-                  label={t('inspector.rowGapLabel')}
-                  prefix={<RowGapIcon size="rail" />}
-                  value={common((el) => el.rowGap ?? 0)}
-                  placeholder={placeholder}
-                  unit="px"
-                  onCommit={(v) => apply({ 'row-gap': `${Math.max(0, v)}px` })}
-                />
-                <NumberField
-                  label={t('inspector.columnGap')}
-                  prefix={<ColumnGapIcon size="rail" />}
-                  value={common((el) => el.columnGap ?? 0)}
-                  placeholder={placeholder}
-                  unit="px"
-                  onCommit={(v) => apply({ 'column-gap': `${Math.max(0, v)}px` })}
-                />
-              </PropertyRow>
+            <PropertyRow label={t('inspector.rowMinWidth')}>
+              <LengthField
+                label={t('inspector.minimumWidth')}
+                value={minWidth}
+                placeholder={minWidth === null ? t('inspector.mixed') : 'auto'}
+                onCommit={(v) => apply({ 'min-width': lengthValue(v) })}
+              />
+            </PropertyRow>
+            <PropertyRow label={t('inspector.rowDisplay')}>
+              <SelectField
+                label={t('inspector.display')}
+                value={common(displayValue)}
+                placeholder={placeholder}
+                options={DISPLAYS}
+                onChange={(v) => apply({ display: v })}
+              />
+            </PropertyRow>
+            {!isFlex && (
+              <>
+                {selection.every((el) => el.display.includes('grid')) && (
+                  <PropertyRow label={t('inspector.rowGap')}>
+                    <NumberField
+                      label={t('inspector.rowGapLabel')}
+                      prefix={<RowGapIcon size="rail" />}
+                      value={common((el) => el.rowGap ?? 0)}
+                      placeholder={placeholder}
+                      unit="px"
+                      onCommit={(v) => apply({ 'row-gap': `${Math.max(0, v)}px` })}
+                    />
+                    <NumberField
+                      label={t('inspector.columnGap')}
+                      prefix={<ColumnGapIcon size="rail" />}
+                      value={common((el) => el.columnGap ?? 0)}
+                      placeholder={placeholder}
+                      unit="px"
+                      onCommit={(v) => apply({ 'column-gap': `${Math.max(0, v)}px` })}
+                    />
+                  </PropertyRow>
+                )}
+                <PaddingControls selection={selection} apply={apply} />
+              </>
             )}
-            <PaddingControls selection={selection} apply={apply} />
           </>
         )}
       </PropertySection>
@@ -1353,19 +1369,22 @@ function DesignTab({
             onCommit={(v) => apply({ 'border-radius': `${Math.max(0, v)}px` })}
           />
         </div>
-        <label className="mt-2 flex h-5 cursor-pointer items-center justify-between text-caption text-ink-soft">
-          {t('inspector.clipContent')}
-          {clipped === null && <span className="ml-auto mr-1 text-ink-faint">{t('inspector.mixed')}</span>}
-          <Switch
-            size="sm"
-            aria-description={clipped === null ? t('inspector.mixed') : undefined}
-            aria-label={t('inspector.clipContent')}
-            className="data-[state=checked]:bg-ink"
-            checked={clipped === true}
-            onCheckedChange={(on) => apply({ overflow: on ? 'hidden' : 'visible' })}
-          />
-        </label>
+        {!shader && (
+          <label className="mt-2 flex h-5 cursor-pointer items-center justify-between text-caption text-ink-soft">
+            {t('inspector.clipContent')}
+            {clipped === null && <span className="ml-auto mr-1 text-ink-faint">{t('inspector.mixed')}</span>}
+            <Switch
+              size="sm"
+              aria-description={clipped === null ? t('inspector.mixed') : undefined}
+              aria-label={t('inspector.clipContent')}
+              className="data-[state=checked]:bg-ink"
+              checked={clipped === true}
+              onCheckedChange={(on) => apply({ overflow: on ? 'hidden' : 'visible' })}
+            />
+          </label>
+        )}
       </PropertySection>
+      {shader && <ShaderProperties frame={frame} selector={selector} effect={shader} />}
       <FillSection frame={frame} selector={selector} info={info} selection={picked} apply={apply} applyEach={apply} />
       <PropertySection title={t('inspector.sectionStroke')}>
         <div className={COLOR_ROW}>
