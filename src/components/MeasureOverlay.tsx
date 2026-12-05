@@ -15,6 +15,7 @@ import { measurePointer, useMeasureKey, type MeasurePointer } from '@/lib/measur
 import { isPersonalLocal } from '@/lib/personalLocal'
 import { boundsOf } from '@/lib/rulers'
 import { pickedSelectors, useStore } from '@/lib/store'
+import { CANVAS_LABEL_CLASS, CANVAS_LABEL_GAP } from './SelectionSizeBadge'
 
 /* how far past its frame's edge a picked element's grips can be pointed at, in screen px */
 const GRIP_REACH = 12
@@ -24,6 +25,7 @@ const DASH = 'calc(2px / var(--zoom, 1))'
 const DASH_PERIOD = 'calc(4px / var(--zoom, 1))'
 const HALF_STROKE_OFFSET = 'calc(-0.5px / var(--zoom, 1))'
 const FLOW_PARENT_INK = '#4c94fc'
+const MEASURE_INK = 'var(--canvas-measure-ink, var(--accent-ink))'
 
 interface Shown {
   /** the frame whose design px the measurement is in; the world's when null */
@@ -76,7 +78,7 @@ function measureAt(pointer: MeasurePointer | null): Promise<Shown | null> | Show
 
 type LineKind = 'distance' | 'extension' | 'position' | 'flow-parent' | 'measure-parent'
 
-function Line({ line, kind = 'distance' }: { line: MeasureLine; kind?: LineKind }) {
+function Line({ line, kind = 'distance', reverse = false }: { line: MeasureLine; kind?: LineKind; reverse?: boolean }) {
   const length = lineLength(line)
   const horizontal = line.axis === 'x'
   const bounds = horizontal
@@ -84,27 +86,30 @@ function Line({ line, kind = 'distance' }: { line: MeasureLine; kind?: LineKind 
     : { left: line.at, top: line.from, height: length }
   const stroke = kind === 'extension' ? 'dashed' : 'solid'
   const ink = kind === 'position' ? '#3c82f6' : kind === 'flow-parent' ? FLOW_PARENT_INK : null
-  const style: CSSProperties =
-    ink || kind === 'measure-parent'
-      ? {
-          ...bounds,
-          ...(horizontal ? { height: HAIRLINE } : { width: HAIRLINE }),
-          transform: horizontal ? `translateY(${HALF_STROKE_OFFSET})` : `translateX(${HALF_STROKE_OFFSET})`,
-          background: ink
-            ? `repeating-linear-gradient(to ${horizontal ? 'right' : 'bottom'}, ${ink} 0 ${DASH}, transparent ${DASH} ${DASH_PERIOD})`
-            : 'var(--accent-ink)',
-        }
-      : {
-          ...bounds,
-          ...(horizontal
-            ? { borderTopWidth: HAIRLINE, borderTopStyle: stroke }
-            : { borderLeftWidth: HAIRLINE, borderLeftStyle: stroke }),
-        }
+  const centered = ink || kind === 'measure-parent' || (kind === 'distance' && isPersonalLocal())
+  const dashDirection = horizontal ? (reverse ? 'left' : 'right') : reverse ? 'top' : 'bottom'
+  const style: CSSProperties = centered
+    ? {
+        ...bounds,
+        ...(horizontal ? { height: HAIRLINE } : { width: HAIRLINE }),
+        transform: horizontal ? `translateY(${HALF_STROKE_OFFSET})` : `translateX(${HALF_STROKE_OFFSET})`,
+        background: ink
+          ? `repeating-linear-gradient(to ${dashDirection}, ${ink} 0 ${DASH}, transparent ${DASH} ${DASH_PERIOD})`
+          : MEASURE_INK,
+      }
+    : {
+        ...bounds,
+        ...(horizontal
+          ? { borderTopWidth: HAIRLINE, borderTopStyle: stroke }
+          : { borderLeftWidth: HAIRLINE, borderLeftStyle: stroke }),
+        borderColor: MEASURE_INK,
+      }
   return (
     <div
+      data-measure-line={kind === 'distance' ? line.axis : undefined}
       data-measure-guide={kind === 'extension' ? '' : undefined}
       data-position-guide={kind === 'position' ? line.axis : undefined}
-      className="absolute border-accent-ink"
+      className="absolute"
       style={style}
     />
   )
@@ -112,28 +117,40 @@ function Line({ line, kind = 'distance' }: { line: MeasureLine; kind?: LineKind 
 
 function FlowParentEdges({ rect, measuring = false }: { rect: MeasureRect; measuring?: boolean }) {
   const { x, y, width, height } = rect
-  const lines: MeasureLine[] = [
+  /* Start each dash at its first corner in clockwise order. */
+  const lines: Array<MeasureLine & { reverse?: boolean }> = [
     { axis: 'x', at: y, from: x, to: x + width },
-    { axis: 'x', at: y + height, from: x, to: x + width },
-    { axis: 'y', at: x, from: y, to: y + height },
     { axis: 'y', at: x + width, from: y, to: y + height },
+    { axis: 'x', at: y + height, from: x, to: x + width, reverse: true },
+    { axis: 'y', at: x, from: y, to: y + height, reverse: true },
   ]
   return lines.map((line) => (
-    <Line key={`${line.axis}:${line.at}`} line={line} kind={measuring ? 'measure-parent' : 'flow-parent'} />
+    <Line
+      key={`${line.axis}:${line.at}`}
+      line={line}
+      kind={measuring ? 'measure-parent' : 'flow-parent'}
+      reverse={line.reverse}
+    />
   ))
 }
 
 function Label({ line, turned }: { line: MeasureLine; turned: number }) {
   const middle = (line.from + line.to) / 2
+  const personal = isPersonalLocal()
+  const horizontal = line.axis === 'x'
+  const across = personal ? `calc(${line.at}px + ${CANVAS_LABEL_GAP}px / var(--zoom, 1))` : line.at
+  const anchor = personal ? (horizontal ? '-50%, 0' : '0, -50%') : '-50%, -50%'
   return (
     <span
       data-measure-distance={line.axis}
-      className="absolute rounded-tag bg-accent-ink px-1.5 py-0.5 text-label font-medium whitespace-nowrap text-white tabular-nums"
+      className={`absolute whitespace-nowrap text-white ${personal ? CANVAS_LABEL_CLASS : 'rounded-tag px-1.5 py-0.5 text-label font-medium tabular-nums'}`}
       style={{
-        left: line.axis === 'x' ? middle : line.at,
-        top: line.axis === 'x' ? line.at : middle,
+        left: horizontal ? middle : across,
+        top: horizontal ? across : middle,
+        backgroundColor: MEASURE_INK,
         /* screen px at every zoom, like the size badge, and upright in a turned frame */
-        transform: `translate(-50%, -50%) rotate(${-turned}deg) scale(calc(1 / var(--zoom, 1)))`,
+        transformOrigin: personal ? (horizontal ? 'top center' : 'center left') : undefined,
+        transform: `translate(${anchor}) rotate(${-turned}deg) scale(calc(1 / var(--zoom, 1)))`,
       }}
     >
       {formatDistance(lineLength(line))}

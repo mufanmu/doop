@@ -122,10 +122,22 @@ describe.skipIf(!findBrowserPath())('⌥ distances', () => {
     const absolute = await pointIn(0, 80, 65)
     await page.mouse.click(first.x, first.y)
     await page.waitForSelector(outline, { visible: true })
+    const badge = '[data-element-size]'
+    const sizeLabel = () => page.$eval(badge, (el) => el.textContent)
+    await expect.poll(sizeLabel).toBe('30 × 24')
 
     await page.keyboard.down('Alt')
     await moveTo(0, 125, 140)
     await expect.poll(distances).toEqual(['x:20'])
+    const labelGap = await page.evaluate(() => {
+      const distance = document.querySelector('[data-measure-line="x"]')!.getBoundingClientRect()
+      return (
+        document.querySelector('[data-measure-distance="x"]')!.getBoundingClientRect().top -
+        distance.top -
+        distance.height / 2
+      )
+    })
+    expect(labelGap).toBeCloseTo(6, 1)
     await page.waitForSelector(outline, { visible: true })
     expect(await page.$(target)).toBeNull()
     await moveTo(0, 75, 140)
@@ -138,8 +150,10 @@ describe.skipIf(!findBrowserPath())('⌥ distances', () => {
     await page.mouse.click(second.x, second.y)
     await page.waitForSelector('[data-picked-element]')
     await page.waitForSelector(outline)
+    await expect.poll(sizeLabel).toBe('80 × 24')
     await page.mouse.click(absolute.x, absolute.y)
     await page.keyboard.up('Shift')
     await page.waitForSelector(outline, { hidden: true })
+    await page.waitForSelector(badge, { hidden: true })
   })
 })

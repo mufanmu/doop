@@ -16,13 +16,13 @@ import {
   movesWidth,
   resizePatch,
   resizedSize,
-  sizeLabel,
   type ResizeHandle,
   type Size,
 } from '../lib/elementResize'
 import { derotateDelta, selectionBox, type Box } from '../lib/elementRotate'
 import { ROTATE_CORNERS, ROTATE_ZONE_INSET_PX, ROTATE_ZONE_PX, rotateCursor, rotateZoneSide } from '../lib/frameRotate'
 import { useT, type PlainMessageKey } from '../lib/i18n'
+import { SelectionSizeBadge } from './SelectionSizeBadge'
 
 interface ElementRect {
   x: number
@@ -52,9 +52,6 @@ const ROTATE_ZONE_INSET = `calc(${ROTATE_ZONE_INSET_PX}px / var(--zoom, 1))`
    it finds spelled out, so these stay literal strings. */
 const CORNER_CLASS =
   'pointer-events-auto absolute touch-none bg-white shadow-[0_0_0_calc(1px/var(--zoom,1))_rgb(60,130,246)]'
-/* the size badge under the element: centred, counter-scaled, never in the way */
-const BADGE_CLASS =
-  'pointer-events-none absolute top-full left-1/2 origin-top whitespace-nowrap rounded-tag bg-[rgb(60,130,246)] px-2 py-1 text-label font-medium text-white tabular-nums'
 /* a press that travels less than this is a click, not a resize */
 const MOVE_THRESHOLD_PX = 2
 
@@ -487,16 +484,7 @@ export function ElementResizeHandles({
             />
           )
         })}
-      <div
-        data-element-size=""
-        className={BADGE_CLASS}
-        /* under the box, counter-scaled, and turned back upright on a turned element */
-        style={{
-          transform: `translate(-50%, calc(10px / var(--zoom, 1))) scale(calc(1 / var(--zoom, 1))) rotate(${-rotation}deg)`,
-        }}
-      >
-        {sizeLabel(box)}
-      </div>
+      <SelectionSizeBadge size={box} x="50%" y="100%" rotation={rotation} />
     </div>
   )
 }

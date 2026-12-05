@@ -43,6 +43,7 @@
   --color-code: var(--code);
   --color-code-ink: var(--code-ink);
   --color-brand: var(--brand);
+  --color-selection-badge: var(--selection-badge);
   --color-accent-ink: var(--accent-ink);
   --color-dot: var(--dot);
   --color-success: var(--success);
@@ -147,6 +148,9 @@
   --text-caption--line-height: 1.4;
   --text-label: 12px;
   --text-label--line-height: 1.4;
+  --text-canvas-label: 11.5px;
+  --text-canvas-label--line-height: 20px;
+  --text-canvas-label--letter-spacing: 0.25px;
   --text-body: 12.5px;
   --text-body--line-height: 1.45;
   --text-copy: 13.5px;
@@ -187,6 +191,7 @@
   /* Selection blue is the one accent: selection, focus, the live-agent
      signal. Red only means "something failed", which --accent-ink carries. */
   --brand: #0177d3;
+  --selection-badge: #3c82f6;
   --accent-ink: #d0341f;
   --dot: #ebebeb;
   /* Status: the fill (--success, --warning) tints and dots, the ink variant
@@ -492,6 +497,14 @@
    easing after it, so a growing panel never slides over a neighbour. */
 body[data-panel-resizing] * {
   transition-duration: 0s !important;
+}
+
+[data-doop-personal] {
+  --selection-badge: #4c94fc;
+}
+
+.dark[data-doop-personal] {
+  --canvas-measure-ink: #ef406f;
 }
 
 /* The measurement overlay owns the Flex parent's edge while it is the target. */
