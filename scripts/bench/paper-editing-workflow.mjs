@@ -493,7 +493,7 @@ try {
   await pickLayer('#task-status', { deep: true })
   const slotRow = await page.$(`[data-row-key="${authored.id}|#task-status"]`)
   if (slotRow) await slotRow.click()
-  await control(['设为插槽', 'Make a slot'])
+  await control(['公开为插槽', 'Make a slot'])
   await waitFor(
     async () => (await readCanvas()).components[0].slots.length === 1,
     'exposing a slot did not update the component',
@@ -616,7 +616,7 @@ try {
   assert.match((await getInstanceFrame(instanceB.id)).html, /字号核对 · 待交接/)
 
   await (await componentRow(instanceA)).click({ button: 'right' })
-  await control(['解除实例关联', 'Detach instance'])
+  await control(['分离实例', 'Detach instance'])
   await waitFor(
     async () => (await getInstanceFrame(instanceA.id)).html.includes('data-doop-detached-from='),
     'the native detach did not save',
