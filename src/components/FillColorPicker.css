@@ -1,0 +1,25 @@
+[data-fill-color-editor][data-colorshot] {
+  --cs-width: 100%;
+  --cs-padding: 0;
+  --cs-area-height: 174px;
+  --cs-bg: transparent;
+  --cs-shadow: none;
+  --cs-accent: var(--personal-focus, var(--brand));
+  border: 0;
+}
+
+[data-fill-color-editor] [data-property-field] {
+  border-radius: var(--personal-input-corner, 6px);
+}
+
+[data-fill-color-editor] [data-property-field]:focus-within {
+  outline: 2px solid var(--personal-focus, var(--brand));
+  outline-offset: var(--personal-input-outline-offset, -1px);
+  box-shadow: none;
+}
+
+@media (width < 640px) {
+  [data-fill-color-editor][data-colorshot] {
+    --cs-area-height: 124px;
+  }
+}
