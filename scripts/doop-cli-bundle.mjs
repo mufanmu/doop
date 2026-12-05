@@ -14,7 +14,7 @@ export async function cliManifest() {
 }
 
 export async function bundleCli(outfile) {
-  const { version } = await cliManifest()
+  const [{ version }, license] = await Promise.all([cliManifest(), readFile(new URL('LICENSE', root), 'utf8')])
   await build({
     entryPoints: [fileURLToPath(new URL('cli/doop.ts', root))],
     outfile,
@@ -26,7 +26,7 @@ export async function bundleCli(outfile) {
     banner: {
       js: '#!/usr/bin/env node\nimport { createRequire } from "node:module";\nconst require = createRequire(import.meta.url);',
     },
-    define: { DOOP_CLI_VERSION: JSON.stringify(version) },
+    define: { DOOP_CLI_VERSION: JSON.stringify(version), DOOP_RUNTIME_LICENSE: JSON.stringify(license) },
     minify: false,
   })
 }

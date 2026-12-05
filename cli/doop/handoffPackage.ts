@@ -2,6 +2,7 @@ import { lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, wr
 import { basename, dirname, join } from 'node:path'
 import { HANDOFF_FORMAT, HANDOFF_SCHEMA, type HandoffFrame } from '../../shared/developerHandoff.ts'
 import { CliError } from './errors.ts'
+import { isLfsPointer } from './handoffAssets.ts'
 import type { HandoffObject, PreviewFrame } from './handoffPreview.ts'
 import { hashOf } from './project.ts'
 
@@ -28,6 +29,7 @@ export interface Release {
   objects: HandoffObject[]
   losses: (PreviewFrame['losses'][number] & { frameId?: string })[]
   assets: Record<string, unknown>[]
+  editable?: { file: string; sha256: string; linked: string[] }
   files: FileEntry[]
 }
 
@@ -79,7 +81,7 @@ const SAFE_PATH = /^(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*$/
 const HASH = /^[0-9a-f]{64}$/
 
 function readPackageFile(root: string, path: string): Buffer {
-  if (!SAFE_PATH.test(path)) throw new CliError(`unsafe handoff path: ${path}`)
+  if (path !== '.gitattributes' && !SAFE_PATH.test(path)) throw new CliError(`unsafe handoff path: ${path}`)
   let file = root
   const parts = path.split('/')
   for (const [index, part] of parts.entries()) {
@@ -100,6 +102,7 @@ export function verifyPackage(root: string): VerifiedPackage {
     !Array.isArray(manifest.files) ||
     !Array.isArray(manifest.frames) ||
     !Array.isArray(manifest.objects) ||
+    !Array.isArray(manifest.assets) ||
     typeof manifest.source?.server !== 'string' ||
     typeof manifest.source.canvasId !== 'string' ||
     !HASH.test(manifest.revision)
@@ -118,9 +121,19 @@ export function verifyPackage(root: string): VerifiedPackage {
       throw new CliError('invalid or duplicate file in handoff manifest')
     paths.add(entry.path.toLowerCase())
     const bytes = readPackageFile(root, entry.path)
+    if (isLfsPointer(bytes)) throw new CliError(`handoff file contains a Git LFS pointer: ${entry.path}`)
     if (bytes.length !== entry.size || hashOf(bytes) !== entry.sha256)
       throw new CliError(`handoff file failed verification: ${entry.path}`)
     files.set(entry.path, bytes)
+  }
+  const digests = new Map(manifest.files.map((entry) => [entry.path, entry.sha256]))
+  for (const resource of [...manifest.assets, ...(manifest.editable ? [manifest.editable] : [])]) {
+    if (!resource || typeof resource !== 'object') throw new CliError('invalid handoff resource')
+    if (
+      resource.sha256 !== undefined &&
+      (typeof resource.file !== 'string' || digests.get(resource.file) !== resource.sha256)
+    )
+      throw new CliError(`handoff resource has no matching file: ${String(resource.file)}`)
   }
   if (revisionOf(manifest) !== manifest.revision) throw new CliError('handoff revision does not match the manifest')
   return { manifest, files }

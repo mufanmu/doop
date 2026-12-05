@@ -14,6 +14,7 @@ export interface BrowserFrame {
   file: string
   layout: string
   interactions: PreviewFrame['interactions']
+  hasShaderCanvas?: boolean
 }
 
 export function htmlText(value: string): string {
@@ -34,8 +35,10 @@ export function replays(interaction: Interaction): boolean {
   return interaction.trigger !== 'press' && ['navigate', 'back', 'scroll-to'].includes(interaction.action)
 }
 
+type MountShaders = typeof import('../../shared/shaderRuntime.ts').shadersForDocument
+
 /** Serialized as trusted code in the offline index. Artboard code stays inactive in srcdoc. */
-function openPreview(frames: BrowserFrame[], first: string, replay: typeof replays) {
+function openPreview(frames: BrowserFrame[], first: string, replay: typeof replays, mountShaders?: MountShaders) {
   const viewer = document.querySelector<HTMLIFrameElement>('#artboard')!
   const select = document.querySelector<HTMLSelectElement>('#frame')!
   const size = document.querySelector<HTMLInputElement>('#width')!
@@ -46,17 +49,21 @@ function openPreview(frames: BrowserFrame[], first: string, replay: typeof repla
   const history: string[] = []
   const timers: number[] = []
   let current = first
+  let renderer: ReturnType<MountShaders> | undefined
 
   function show(id: string, focusArtboard = false) {
     const frame = frames.find((candidate) => candidate.id === id)
     if (!frame) return
     for (const timer of timers.splice(0)) window.clearTimeout(timer)
+    renderer?.dispose()
+    renderer = undefined
     current = id
     back.disabled = history.length === 0
     select.value = id
     viewer.title = frame.name
     status.textContent = `${frame.page} · ${frame.width} × ${frame.height} · rev ${frame.version}`
     direct.href = frame.file
+    direct.textContent = frame.hasShaderCanvas ? '查看展开的 HTML' : '单独打开画板'
     direct.hidden = false
     layout.href = frame.layout
     layout.hidden = false
@@ -64,6 +71,20 @@ function openPreview(frames: BrowserFrame[], first: string, replay: typeof repla
     viewer.onload = () => {
       const doc = viewer.contentDocument
       if (!doc || current !== id) return
+      if (mountShaders && frame.hasShaderCanvas) {
+        const active = mountShaders(doc, undefined, true)
+        renderer = active
+        void active.refresh().then(() => {
+          if (active !== renderer) return
+          const results = [...doc.querySelectorAll('canvas[data-v-shader-status]')].map((canvas) =>
+            canvas.getAttribute('data-v-shader-status'),
+          )
+          const ready = results.filter((result) => result === 'ready').length
+          status.textContent += ` · Shader ${ready}/${results.length}`
+          if (ready < results.length)
+            status.textContent += ` · ${[...new Set(results.filter((result) => result !== 'ready'))].join('、')}`
+        })
+      }
       const targets = frame.interactions.flatMap(({ anchor, interactions }) => {
         const el = doc.querySelector(`[data-handoff-interaction="${anchor}"]`)
         return el ? [{ el, interactions: interactions.filter(replay) }] : []
@@ -189,15 +210,17 @@ export function browserIndex(
   frames: BrowserFrame[],
   first: string,
   compared: boolean,
+  shaderRuntime?: string,
+  editable?: string,
 ): string {
-  const script = `(${openPreview.toString()})(${scriptData(frames)},${scriptData(first)},${replays.toString()})`
+  const script = `(${openPreview.toString()})(${scriptData(frames)},${scriptData(first)},${replays.toString()},${shaderRuntime ?? 'undefined'})`
   const digest = createHash('sha256').update(script).digest('base64')
   return `<!doctype html>${HANDOFF_MARKER}
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; frame-src 'self' about:; img-src data:; font-src data:; script-src 'sha256-${digest}'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; frame-src 'self' about:; img-src data: blob:; font-src data:; script-src 'sha256-${digest}'; base-uri 'none'">
 <title>${htmlText(name)} · 开发交付</title><style>${STYLES}</style></head><body>
 <header><h1>${htmlText(name)}</h1><p class="meta">开发交付 · ${revision.slice(0, 16)} · 恢复画布请使用 Doop 项目备份</p>
-<nav class="links" aria-label="交付文件"><a href="handoff.json">交付清单</a><a href="source/tokens.json">设计变量</a>${compared ? '<a href="changes.html">交付差异</a>' : ''}<a id="open-layout" href="#" hidden>画板布局声明</a><a id="open-frame" href="#" hidden>单独打开画板</a></nav>
+<nav class="links" aria-label="交付文件"><a href="handoff.json">交付清单</a><a href="source/tokens.json">设计变量</a>${compared ? '<a href="changes.html">交付差异</a>' : ''}${editable ? `<a href="${htmlText(editable)}" download>Doop 可编辑源</a>` : ''}<a id="open-layout" href="#" hidden>画板布局声明</a><a id="open-frame" href="#" hidden>单独打开画板</a></nav>
 <div class="controls"><label>画板 <select id="frame">${frames.map((frame) => `<option value="${htmlText(frame.id)}">${htmlText(frame.page)} / ${htmlText(frame.name)}</option>`).join('')}</select></label>
 <div class="widths" role="group" aria-label="视口宽度">${HANDOFF_WIDTHS.map((width) => `<button type="button" data-width="${width}" aria-pressed="false">${width}</button>`).join('')}
 <label>px <input id="width" type="number" min="240" max="3840" required aria-label="自定义视口宽度"></label></div><button type="button" id="back">返回上一状态</button></div>

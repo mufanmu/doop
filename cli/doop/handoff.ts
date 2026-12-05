@@ -2,11 +2,13 @@ import { lstatSync, writeFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { resolveToken, tokensCss } from '../../shared/designTokens.ts'
 import { HANDOFF_FORMAT, HANDOFF_MARKER, HANDOFF_SCHEMA, HANDOFF_WIDTHS } from '../../shared/developerHandoff.ts'
+import { shaderRuntimeExpression } from '../../shared/shaderRuntime.ts'
 import { readHandoffSnapshot } from './api.ts'
 import { need, type Context, type Outcome } from './context.ts'
 import { CliError, EXIT, usage } from './errors.ts'
 import { installHandoff } from './handoffApply.ts'
-import { HandoffAssets } from './handoffAssets.ts'
+import { HandoffAssets, licensesFrom } from './handoffAssets.ts'
+import { includeProjectBackup } from './handoffBackup.ts'
 import { browserIndex, comparisonPage, replays, scriptData, type BrowserFrame } from './handoffBrowser.ts'
 import {
   compareReleases,
@@ -23,7 +25,10 @@ import {
 import { inspectPreview, type HandoffObject } from './handoffPreview.ts'
 import { hashOf } from './project.ts'
 
-const EXPORT_USAGE = 'doop handoff export --canvas <id> -o <new-dir> [--base <package>] [--font-licenses <json>]'
+declare const DOOP_RUNTIME_LICENSE: string
+
+const EXPORT_USAGE =
+  'doop handoff export --canvas <id> -o <new-dir> [--base <package>] [--font-licenses <json>] [--project-backup <file>]'
 const INSTALL_USAGE = 'doop handoff apply <package> -o <generated-dir> [--base <installed-package>]'
 
 const PACKAGE_README = `# Doop 开发交付包
@@ -34,7 +39,9 @@ const PACKAGE_README = `# Doop 开发交付包
 - \`source/\` 提供源 HTML 文本、布局和字体声明、组件接口、模板、命名变量及主题。
 - \`preview/\` 提供展开后的离线画板。离线页面重放点击、悬停、键盘和延时触发的画板前进、返回及定位滚动。其他动作和转场保留声明。业务脚本、联网资源及外部跳转在预览中关闭。
 - \`generated/\` 提供展开画板的样式表和实例数据。元素内联样式查阅 \`preview/\` 或 \`source/\`。断点是原文件的 CSS 条件，断点 token 的声明和 CSS 条件各自记录。
-- \`assets/\` 和 \`fonts/\` 随包携带可用图像、获准导出的字体及许可。系统字体取决于打开设备，字族回退按源 CSS 执行。
+- \`assets/\` 和 \`fonts/\` 保存原始图片、SVG、纹理，以及获准转交的字体与许可。请查看 \`handoff.json\` 中的缺项。系统字体取决于本机字体和源 CSS 的回退设置。
+- 有可交接的 Shader 时，\`shaders/\` 提供原始 GLSL 与模块，\`runtime/\` 提供 Doop 预览使用的运行器。用 \`index.html\` 查看效果和编译状态。
+- 若包含 \`editable/project.doop-backup\`，在支持这些画板的本地 Doop 首页选择「恢复项目备份」。同一项目的不同版本请用各自的本地 Doop 数据目录打开。
 
 验证和安装可在离线设备运行。为开发者的手写代码使用独立目录。
 
@@ -45,7 +52,7 @@ doop handoff apply v2 --base v1 -o generated/doop
 doop handoff rollback v1 --base v2 -o generated/doop
 \`\`\`
 
-本包是开发参考及生成文件快照。画布恢复需要 Doop 项目备份。画布设计版本可在画板历史中单独恢复。
+Git 提交整个交付目录，包括 \`.gitattributes\`。通过 SMB 交接时，复制同一目录或其完整 ZIP，解压后在接收设备上运行 \`doop handoff verify\`。保留各版本目录供核对和回滚。
 `
 
 function fileKey(id: string): string {
@@ -66,14 +73,14 @@ async function exportHandoff(context: Context): Promise<Outcome> {
   if (!snapshot.frames.length)
     throw new CliError('the canvas has no visible frames marked ready for dev', EXIT.notFound)
 
-  const payload: HandoffFiles = new Map()
-  const assets = new HandoffAssets(
-    payload,
-    connection.server,
-    snapshot.assetOrigin,
-    snapshot.fonts,
+  const payload: HandoffFiles = new Map([['.gitattributes', '* -text -filter -ident -working-tree-encoding\n']])
+  const licenses = licensesFrom(
     context.flags['font-licenses'] ? resolve(context.cwd, context.flags['font-licenses']) : undefined,
   )
+  const editable = context.flags['project-backup']
+    ? includeProjectBackup(resolve(context.cwd, context.flags['project-backup']), snapshot, payload, licenses)
+    : undefined
+  const assets = new HandoffAssets(payload, connection.server, snapshot.assetOrigin, snapshot.fonts, licenses)
   for (const frame of snapshot.frames) inspectPreview(frame, (ref, kind) => assets.discover(frame.id, ref, kind))
   await assets.materialize()
 
@@ -83,6 +90,7 @@ async function exportHandoff(context: Context): Promise<Outcome> {
   const releaseFrames: Release['frames'] = []
   const screens: BrowserFrame[] = []
   const generated: { id: string; stylesheet: string; instances: HandoffObject[] }[] = []
+  const shaderResources = new Map<string, Record<string, unknown>>()
   const ready = new Set(snapshot.frames.map((frame) => frame.id))
   const usedBy = (name: string, key: 'tokens' | 'components') =>
     snapshot.frames
@@ -91,7 +99,7 @@ async function exportHandoff(context: Context): Promise<Outcome> {
       .sort()
 
   for (const frame of snapshot.frames) {
-    const preview = inspectPreview(frame, (url, kind) => assets.resolve(url, kind))
+    const preview = inspectPreview(frame, (url, kind) => assets.resolve(url, kind), assets.symbolsFor(frame.id))
     const key = fileKey(frame.id)
     const source = `source/frames/${key}.html.txt`
     const previewFile = `preview/${key}.html`
@@ -100,6 +108,21 @@ async function exportHandoff(context: Context): Promise<Outcome> {
     payload.set(source, `${HANDOFF_MARKER}\n${frame.source}`)
     payload.set(previewFile, preview.html)
     payload.set(css, `/* ${HANDOFF_MARKER} */\n${preview.css}\n`)
+    for (const { entry, modules } of preview.shaders) {
+      for (const [id, text] of Object.entries(modules)) {
+        const file = `shaders/${key}-${fileKey(id)}.glsl`
+        payload.set(file, text)
+        if (id === entry || !shaderResources.has(file))
+          shaderResources.set(file, {
+            kind: id === entry ? 'shader-source' : 'shader-module',
+            source: `${frame.id}#${id}`,
+            file,
+            sha256: hashOf(text),
+            status: 'bundled',
+            frames: [frame.id],
+          })
+      }
+    }
     payload.set(
       layout,
       json({ lang: preview.lang, declarations: preview.layout, cssVariableReferences: frame.dependencies.tokens }),
@@ -118,6 +141,7 @@ async function exportHandoff(context: Context): Promise<Outcome> {
       file: previewFile,
       layout,
       interactions: preview.interactions,
+      ...(preview.hasShaderCanvas && { hasShaderCanvas: true }),
     })
     const instances = preview.objects.filter((item) => item.kind === 'instance')
     generated.push({ id: frame.id, stylesheet: basename(css), instances })
@@ -206,7 +230,25 @@ async function exportHandoff(context: Context): Promise<Outcome> {
       values: { ...face, source: 'canvas-font-library' },
     })
 
-  const inventory = assets.inventory()
+  const shaderFrames = screens.filter((frame) => frame.hasShaderCanvas).map((frame) => frame.id)
+  const shaderRuntime = shaderFrames.length ? shaderRuntimeExpression() : undefined
+  if (shaderRuntime) {
+    const file = 'runtime/doop-shader.js'
+    const text = `export const mountDoopShaders = ${shaderRuntime}\n`
+    payload.set(file, text)
+    const license = typeof DOOP_RUNTIME_LICENSE === 'string' ? 'runtime/LICENSE.txt' : undefined
+    if (license) payload.set(license, DOOP_RUNTIME_LICENSE)
+    shaderResources.set(file, {
+      kind: 'shader-runtime',
+      source: 'doop-webgl1',
+      file,
+      sha256: hashOf(text),
+      status: 'bundled',
+      frames: shaderFrames,
+      license,
+    })
+  }
+  const inventory = [...assets.inventory(), ...shaderResources.values()]
   payload.set('source/tokens.json', json({ tokens, themes }))
   payload.set('source/tokens.css', tokensCss(tokens, themes))
   payload.set(
@@ -223,6 +265,7 @@ async function exportHandoff(context: Context): Promise<Outcome> {
     objects,
     losses,
     assets: inventory,
+    ...(editable && { editable }),
     files: fileEntries(payload, 'payload'),
   }
   const revision = revisionOf(release)
@@ -230,7 +273,7 @@ async function exportHandoff(context: Context): Promise<Outcome> {
   const first =
     canvas.pages.find((page) => page.startFrameId && ready.has(page.startFrameId))?.startFrameId ?? screens[0]!.id
   const presentation: HandoffFiles = new Map([
-    ['index.html', browserIndex(canvas.name, revision, screens, first, !!base)],
+    ['index.html', browserIndex(canvas.name, revision, screens, first, !!base, shaderRuntime, editable?.file)],
   ])
   if (base) {
     const diff = compareReleases(base, manifest)

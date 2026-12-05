@@ -9,10 +9,9 @@ import {
   PROJECT_BACKUP_MANIFEST_LIMIT,
   PROJECT_BACKUP_PREFIX_BYTES,
   PROJECT_BACKUP_SCHEMA,
-  projectBackupManifest,
-  projectBackupManifestSize,
   type ProjectBackupManifest,
 } from '../shared/projectBackup.ts'
+import { readBackupJson, readProjectBackupArchive } from '../shared/projectBackupArchive.ts'
 import * as actions from './actions.ts'
 import { sniffMime } from './assets.ts'
 import { rememberLibraryComponents } from './componentLibrary.ts'
@@ -118,7 +117,7 @@ const backgroundPath = /^\/bg\/([a-zA-Z0-9_-]+\.webp)$/
 const previewPath = /^\/i\/([a-zA-Z0-9_-]+)\.[a-z0-9]+$/
 const proxyPath = /^\/(?:icons\/iconify|photos\/pexels)\//
 const urlWord =
-  /(?<![\w/:])(?:https?:\/\/|file:\/\/|\/\/)[^\s"'`<>()\\,]+|(?<![\w/:])\/(?:a|bg|i|icons\/iconify|photos\/pexels)\/[^\s"'`<>()\\,]+/gi
+  /(?<![\w/:])(?:https?:\/\/|file:\/\/|\/\/|\/(?:a|bg|i|icons\/iconify|photos\/pexels)\/)(?:(?!&(?:quot|apos|#0*(?:34|39)|#x0*(?:22|27));)[^\s"'`<>()\\,])+/gi
 
 function projectMedia(project: ProjectMarkup, options: { origin?: URL; restoreOrigin?: string } = {}) {
   const assets = new Map<string, Set<string>>()
@@ -312,37 +311,15 @@ function validateBeforeDownload(data: ProjectBackupData, contents: Map<string, B
 }
 
 function decode(file: Buffer) {
-  const length = projectBackupManifestSize(file)
-  if (!length) throw invalid('Choose a Doop project backup (.doop-backup).')
-  const start = PROJECT_BACKUP_PREFIX_BYTES
-  const header = file.subarray(start, start + length)
-  if (digest(header) !== file.toString('hex', PROJECT_BACKUP_MAGIC.length + 4, start))
-    throw invalid('The manifest checksum did not match.')
-  const parsed = projectBackupManifest.safeParse(readJson(header))
-  if (!parsed.success) throw invalid('The backup format is invalid or needs a newer version of Doop.')
-  const manifest = parsed.data
-  const contents = new Map<string, Buffer>()
-  let at = start + length
-  for (const entry of manifest.files) {
-    const bytes = file.subarray(at, at + entry.bytes)
-    if (contents.has(entry.path) || bytes.length !== entry.bytes || digest(bytes) !== entry.sha256)
-      throw invalid(`The checksum or size did not match for ${entry.path}.`)
-    at += entry.bytes
-    contents.set(entry.path, bytes)
-  }
-  if (at !== file.length || !contents.has('project.json')) throw invalid('The file list and backup size do not match.')
-  const project = parseProjectData(readJson(contents.get('project.json')!))
-  if (!project || JSON.stringify(summary(project)) !== JSON.stringify(manifest.project))
-    throw invalid('The project data did not match its manifest.')
-  contents.delete('project.json')
-  return { project, manifest, contents }
-}
-
-function readJson(bytes: Buffer): unknown {
   try {
-    return JSON.parse(bytes.toString('utf8'))
-  } catch {
-    throw invalid('The project metadata is damaged.')
+    const { manifest, contents } = readProjectBackupArchive(file, digest)
+    const project = parseProjectData(readBackupJson(contents.get('project.json')!))
+    if (!project || JSON.stringify(summary(project)) !== JSON.stringify(manifest.project))
+      throw new Error('The project data did not match its manifest.')
+    contents.delete('project.json')
+    return { project, manifest, contents }
+  } catch (error) {
+    throw invalid((error as Error).message)
   }
 }
 

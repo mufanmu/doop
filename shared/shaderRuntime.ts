@@ -9,6 +9,7 @@ function createShaderRenderer(
   glslType: string,
   read: typeof readShaderDefinition,
   assetOrigin?: string,
+  composite = false,
 ) {
   const view = doc.defaultView!
   const surfaces = new Map<HTMLCanvasElement, { key: string; dispose: () => void; settled: Promise<void> }>()
@@ -47,7 +48,49 @@ function createShaderRenderer(
     const settled = (async () => {
       if (!canvas.width || !canvas.height || canvas.width > 2048 || canvas.height > 2048)
         throw new Error('invalid-shader-canvas-size')
-      const gl = canvas.getContext('webgl', { preserveDrawingBuffer: true, premultipliedAlpha: false })
+      /* A script-disabled document paints canvas fallback content, even when the
+         parent runs the program. In the offline shell, its fallback image shows
+         the current WebGL draw through an in-memory URL at preview frame rate. */
+      const surface = composite ? doc.createElement('canvas') : canvas
+      const presentation = composite ? doc.createElement('img') : null
+      let published = ''
+      let publishing = false
+      let lastPublish = 0
+      if (composite) {
+        surface.width = canvas.width
+        surface.height = canvas.height
+      }
+      if (presentation) {
+        const fallback = Array.from(canvas.childNodes)
+        presentation.alt = ''
+        presentation.width = canvas.width
+        presentation.height = canvas.height
+        presentation.setAttribute('data-v-shader-presentation', '')
+        presentation.style.cssText = 'display:block;width:100%;height:100%;object-fit:fill'
+        cleanups.push(() => {
+          if (published) URL.revokeObjectURL(published)
+          if (presentation.parentNode === canvas) canvas.replaceChildren(...fallback)
+        })
+      }
+      async function present(now: number) {
+        if (!presentation || publishing || (lastPublish && now - lastPublish < 1000 / 24)) return
+        publishing = true
+        try {
+          const blob = await new Promise<Blob | null>((resolve) => surface.toBlob(resolve))
+          if (disposed) return
+          if (!blob) throw new Error('shader-presentation-unavailable')
+          const url = URL.createObjectURL(blob)
+          presentation.src = url
+          if (published) URL.revokeObjectURL(published)
+          published = url
+          await presentation.decode()
+          if (!disposed && presentation.parentNode !== canvas) canvas.replaceChildren(presentation)
+          lastPublish = now
+        } finally {
+          publishing = false
+        }
+      }
+      const gl = surface.getContext('webgl', { preserveDrawingBuffer: true, premultipliedAlpha: false })
       if (!gl) throw new Error('webgl-unavailable')
       const program = gl.createProgram()
       if (!program) throw new Error('webgl-program-unavailable')
@@ -128,10 +171,18 @@ function createShaderRenderer(
       }
       draw(start)
       if (gl.getError() !== gl.NO_ERROR) throw new Error('shader-draw-failed')
+      await present(start)
+      if (disposed) return
       setStatus(canvas, 'ready')
       function tick(now: number) {
         if (disposed || !canvas.isConnected) return
         draw(now)
+        void present(now).catch(() => {
+          if (!disposed) {
+            dispose()
+            setStatus(canvas, 'shader-presentation-failed')
+          }
+        })
         animation = view.requestAnimationFrame(tick)
       }
       if (time && definition.speed && !motion.matches) animation = view.requestAnimationFrame(tick)
@@ -198,12 +249,12 @@ function createShaderRenderer(
   }
 }
 
-export function shadersForDocument(doc: Document, assetOrigin?: string) {
-  return createShaderRenderer(doc, DOOP_ATTR, GLSL_TYPE, readShaderDefinition, assetOrigin)
+export function shadersForDocument(doc: Document, assetOrigin?: string, composite = false) {
+  return createShaderRenderer(doc, DOOP_ATTR, GLSL_TYPE, readShaderDefinition, assetOrigin, composite)
 }
 
 /** A factory expression for the trusted browser shell and the server renderer. No frame text is code. */
 export function shaderRuntimeExpression(): string {
   const attrs = Object.fromEntries(Object.entries(DOOP_ATTR).filter(([name]) => name.startsWith('shader')))
-  return `(doc, origin) => (${createShaderRenderer.toString()})(doc, ${JSON.stringify(attrs)}, ${JSON.stringify(GLSL_TYPE)}, ${readShaderDefinition.toString()}, origin)`
+  return `(doc, origin, composite) => (${createShaderRenderer.toString()})(doc, ${JSON.stringify(attrs)}, ${JSON.stringify(GLSL_TYPE)}, ${readShaderDefinition.toString()}, origin, composite)`
 }
