@@ -122,9 +122,14 @@ describe('key chords', () => {
     expect(isSelectAllShortcut(chord({ key: 'a' }))).toBe(false)
   })
   it('leaves ↩ and Tab to a control that has the keyboard', () => {
-    document.body.innerHTML =
-      '<button><span id="in-button">x</span></button><div role="tree"><div id="row"></div></div><div id="plain"></div>'
+    document.body.innerHTML = `
+      <button><span id="in-button">x</span></button>
+      <div role="separator" tabindex="0" id="split"></div>
+      <div role="tree"><div id="row"></div></div>
+      <div id="plain"></div>
+    `
     expect(isControlTarget(document.getElementById('in-button'))).toBe(true)
+    expect(isControlTarget(document.getElementById('split'))).toBe(true)
     expect(isControlTarget(document.getElementById('row'))).toBe(true)
     expect(isControlTarget(document.getElementById('plain'))).toBe(false)
     expect(isControlTarget(document.body)).toBe(false)

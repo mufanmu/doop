@@ -96,7 +96,7 @@ export function isControlTarget(target: EventTarget | null): boolean {
   if (isTypingTarget(target)) return true
   if (!(target instanceof HTMLElement)) return false
   return !!target.closest(
-    'button, a[href], summary, [role="button"], [role="link"], [role="menu"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"], [role="listbox"], [role="tab"], [role="radio"], [role="switch"], [role="checkbox"], [role="slider"], [role="tree"], [role="treeitem"], [role="dialog"]',
+    'button, a[href], summary, [role="button"], [role="link"], [role="menu"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"], [role="listbox"], [role="tab"], [role="radio"], [role="switch"], [role="checkbox"], [role="slider"], [role="separator"], [role="tree"], [role="treeitem"], [role="dialog"]',
   )
 }
 

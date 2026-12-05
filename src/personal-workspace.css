@@ -88,6 +88,10 @@ html.dark[data-doop-personal] {
   background: var(--personal-panel);
 }
 
+[data-personal-canvas='docked'] [data-editor-layers] {
+  border-right-width: 0;
+}
+
 [data-personal-canvas='docked'] .personal-properties {
   top: var(--personal-right-header);
   width: var(--personal-properties-width);
@@ -159,8 +163,18 @@ html.dark[data-doop-personal] {
   background: transparent;
 }
 
+[data-personal-canvas='docked'] [data-editor-layers] [role='tree'] {
+  /* The Pages resize handle occupies the first 6px below its divider. */
+  padding-block-start: 9px;
+  padding-inline: 0;
+}
+
 [data-personal-canvas='docked'] [data-editor-layers] [role='treeitem'] {
-  height: 26px;
+  height: 28px;
+  column-gap: 3px;
+  border-radius: 0;
+  font-weight: 400;
+  line-height: 16px;
 }
 
 [data-personal-canvas='docked'] [data-editor-layers] [role='treeitem']:hover:not([aria-selected='true']) {
