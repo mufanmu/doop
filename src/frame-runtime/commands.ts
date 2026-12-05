@@ -31,7 +31,6 @@ import {
   deepProbe,
   describe,
   drawingHit,
-  flexResizeSnapRects,
   flowParentBounds,
   hitInfo,
   hoverProbe,
@@ -41,6 +40,7 @@ import {
   positionGuides,
   probe,
   probeTarget,
+  resizeSnapRects,
 } from './hit'
 import { imageCropTarget, replaceImage, setCropEditing } from './images'
 import { fitContentSize, inspect, rootFill } from './inspect'
@@ -270,7 +270,7 @@ const handlers: { [T in CommandType]: (d: EditorMessageOf<T>, ev: MessageEvent) 
       const info = !isLocked(styleTarget(selector)) && inspect(selector)
       return info ? [{ selector, info }] : []
     })
-    const snapRects = d.phase === 'read' && d.snapAnchor ? flexResizeSnapRects(d.snapAnchor, selectors) : undefined
+    const snapRects = d.phase === 'read' && d.snapAnchor ? resizeSnapRects(d.snapAnchor, selectors) : undefined
     answer('doop:design-selection-result', d.reqId, { layers, snapRects })
   },
   'doop:selection-colors': (d) =>

@@ -20,6 +20,8 @@ export interface SnapGuide {
   at: number
   from: number
   to: number
+  /** Source and target edges along a resize guide. */
+  points?: number[]
 }
 
 export interface Rect {
@@ -86,6 +88,7 @@ export function snapFrame(
   guides: readonly CanvasGuide[] = [],
   handle: ResizeHandle = 'se',
   nearbyPx = SNAP_PX,
+  { fromCenter = false, markResize = false }: { fromCenter?: boolean; markResize?: boolean } = {},
 ): Rect & { guides: SnapGuide[] } {
   const tol = SNAP_PX / zoom
   let { x, y, width, height } = rect
@@ -100,31 +103,44 @@ export function snapFrame(
   } else {
     /* a snap that would shrink past the minimum loses to the clamp; a
        start edge that snaps carries the position with it */
-    const w = edges.x === 'start' ? width - (gx?.delta ?? 0) : width + (gx?.delta ?? 0)
+    const deltaX = gx?.delta ?? 0
+    const deltaY = gy?.delta ?? 0
+    const pull = fromCenter ? 2 : 1
+    const w = width + (edges.x === 'start' ? -deltaX : deltaX) * pull
     if (gx && w >= MIN_FRAME_SIZE) {
       if (edges.x === 'start') x += gx.delta
+      else if (fromCenter) x -= gx.delta
       width = w
     } else gx = null
-    const h = edges.y === 'start' ? height - (gy?.delta ?? 0) : height + (gy?.delta ?? 0)
+    const h = height + (edges.y === 'start' ? -deltaY : deltaY) * pull
     if (gy && h >= MIN_FRAME_SIZE) {
       if (edges.y === 'start') y += gy.delta
+      else if (fromCenter) y -= gy.delta
       height = h
     } else gy = null
   }
   const shown: SnapGuide[] = []
+  function span(axis: 'x' | 'y', from: number, to: number, target: Target) {
+    if (!markResize) return { from: Math.min(from, target.from), to: Math.max(to, target.to) }
+    // A corner guide joins the alignment target to the free and snapped
+    // positions of the grip. Its extent is independent of Flex reflow.
+    const side = edges[axis]
+    const rawEnd = rect[axis] + (side === 'end' ? (axis === 'x' ? rect.width : rect.height) : 0)
+    const endpoints = side && Number.isFinite(target.from) ? [rawEnd, side === 'end' ? to : from] : [from, to]
+    const points = [...new Set([target.from, target.to, ...endpoints])].filter(Number.isFinite)
+    return { from: Math.min(...points), to: Math.max(...points), points }
+  }
   if (gx)
     shown.push({
       axis: 'v',
       at: gx.target.at,
-      from: Math.min(y, gx.target.from),
-      to: Math.max(y + height, gx.target.to),
+      ...span('y', y, y + height, gx.target),
     })
   if (gy)
     shown.push({
       axis: 'h',
       at: gy.target.at,
-      from: Math.min(x, gy.target.from),
-      to: Math.max(x + width, gy.target.to),
+      ...span('x', x, x + width, gy.target),
     })
   return { x, y, width, height, guides: shown }
 }

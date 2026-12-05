@@ -134,14 +134,15 @@ function snapRects(el: Element, parent: Element | null = el.parentElement, selec
   return rects
 }
 
-/** Flex can reflow unpicked siblings on each preview. Read their live edges. */
-export function flexResizeSnapRects(anchor: string, selectors: string[]): Rect[] {
+/** Read the live parent and unpicked sibling edges. Flex can move them during previews. */
+export function resizeSnapRects(anchor: string, selectors: string[]): Rect[] {
   const el = styleTarget(anchor)
   if (!el || !selectors.includes(anchor)) return []
-  const parent = flexParentOf(el)
+  const parent = flexParentOf(el) ?? (getComputedStyle(el).position === 'absolute' ? el.parentElement : null)
   if (!parent) return []
   const selected = new Set(selectors.map(styleTarget).filter((node) => node !== null))
-  return snapRects(el, parent, selected)
+  const rects = snapRects(el, parent, selected)
+  return parent === document.body ? [parentBounds(el, parent), ...rects] : rects
 }
 
 /* the picked element that holds the element pressed, so a press on a child

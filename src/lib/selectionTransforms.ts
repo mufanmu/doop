@@ -17,7 +17,7 @@ import { movingEdges } from './frameResize'
 import { boundsOf } from './rulers'
 import { snapFrame } from './snap'
 
-const FLEX_RESIZE_SNAP_PX = 4
+const LAYER_RESIZE_SNAP_PX = 4
 
 export interface LayerSelectionGroup {
   parent: string
@@ -60,7 +60,14 @@ export function canTransformSelection(layers: InspectedLayer[]): boolean {
   })
 }
 
-function anchorResize(handle: ResizeHandle, before: Bounds, size: Size): Bounds {
+function anchorResize(handle: ResizeHandle, before: Bounds, size: Size, fromCenter: boolean): Bounds {
+  if (fromCenter) {
+    return {
+      x: before.x + (before.width - size.width) / 2,
+      y: before.y + (before.height - size.height) / 2,
+      ...size,
+    }
+  }
   return {
     x: before.x + (before.width - size.width) * (handle.includes('w') ? 1 : movesWidth(handle) ? 0 : 0.5),
     y: before.y + (before.height - size.height) * (handle.includes('n') ? 1 : movesHeight(handle) ? 0 : 0.5),
@@ -77,28 +84,36 @@ function proportionalHandle(handle: ResizeHandle, reference: Bounds, delta: Resi
 
 /** Snap the dragged edges in their original coordinate system. The shapes
  *  may reflow after sizing, but that doesn't pull the handle's anchor along. */
-export function snapFlexSelection(
+export function snapLayerSelectionResize(
   bounds: Bounds,
   handle: ResizeHandle,
   delta: ResizeDelta,
   targets: readonly Bounds[],
   zoom: number,
   guides: readonly CanvasGuide[],
+  fromCenter = false,
 ) {
   const edges = movingEdges(handle)
-  const left = edges.x === 'start' ? delta.dx : 0
-  const top = edges.y === 'start' ? delta.dy : 0
+  const left = edges.x === 'start' ? delta.dx : fromCenter && edges.x === 'end' ? -delta.dx : 0
+  const top = edges.y === 'start' ? delta.dy : fromCenter && edges.y === 'end' ? -delta.dy : 0
+  const right = edges.x === 'end' ? delta.dx : fromCenter && edges.x === 'start' ? -delta.dx : 0
+  const bottom = edges.y === 'end' ? delta.dy : fromCenter && edges.y === 'start' ? -delta.dy : 0
   const raw = {
     x: bounds.x + left,
     y: bounds.y + top,
-    width: bounds.width + (edges.x === 'end' ? delta.dx : -left),
-    height: bounds.height + (edges.y === 'end' ? delta.dy : -top),
+    width: bounds.width + right - left,
+    height: bounds.height + bottom - top,
   }
-  const snapped = snapFrame('resize', raw, targets, zoom, guides, handle, FLEX_RESIZE_SNAP_PX)
+  const snapped = snapFrame('resize', raw, targets, zoom, guides, handle, LAYER_RESIZE_SNAP_PX, {
+    fromCenter,
+    markResize: true,
+  })
+  const dx = snapped.x - raw.x
+  const dy = snapped.y - raw.y
   return {
     delta: {
-      dx: delta.dx + (edges.x === 'start' ? snapped.x - raw.x : snapped.width - raw.width),
-      dy: delta.dy + (edges.y === 'start' ? snapped.y - raw.y : snapped.height - raw.height),
+      dx: delta.dx + (edges.x === 'start' ? dx : dx + snapped.width - raw.width),
+      dy: delta.dy + (edges.y === 'start' ? dy : dy + snapped.height - raw.height),
     },
     guides: snapped.guides,
   }
@@ -113,14 +128,16 @@ export function resizeSelectedLayers(
   delta: ResizeDelta,
   keepRatio: boolean,
   restoreRatioAxes: boolean,
+  fromCenter = false,
 ): PickedLayerEdit[] {
-  const size = resizedSize(keepRatio ? proportionalHandle(handle, reference, delta) : handle, reference, delta, {
+  const travel = fromCenter ? { dx: delta.dx * 2, dy: delta.dy * 2 } : delta
+  const size = resizedSize(keepRatio ? proportionalHandle(handle, reference, travel) : handle, reference, travel, {
     keepRatio,
   })
   const sx = size.width / reference.width
   const sy = size.height / reference.height
   return groups.flatMap(({ bounds, layers }) => {
-    const placement = anchorResize(handle, bounds, { width: bounds.width * sx, height: bounds.height * sy })
+    const placement = anchorResize(handle, bounds, { width: bounds.width * sx, height: bounds.height * sy }, fromCenter)
     return layers.map(({ selector, info }) => {
       const { rect, scale } = info
       const next = {
@@ -128,6 +145,16 @@ export function resizeSelectedLayers(
         y: placement.y + (rect.y - bounds.y) * sy,
         width: rect.width * sx,
         height: rect.height * sy,
+      }
+      // Snap pixel-aligned edges symmetrically without rounding away an
+      // authored subpixel position or changing the untouched dimension.
+      if (fromCenter && sx !== 1 && Number.isInteger(rect.x) && Number.isInteger(rect.width)) {
+        next.width = Math.round(next.x + next.width) - Math.round(next.x)
+        next.x = Math.round(next.x)
+      }
+      if (fromCenter && sy !== 1 && Number.isInteger(rect.y) && Number.isInteger(rect.height)) {
+        next.height = Math.round(next.y + next.height) - Math.round(next.y)
+        next.y = Math.round(next.y)
       }
       const flexAxis = flexSizeAxis(info)
       const styles = resizePatch(

@@ -4,7 +4,7 @@ import {
   layerSelectionGroups,
   resizeSelectedLayers,
   rotateSelectedLayers,
-  snapFlexSelection,
+  snapLayerSelectionResize,
 } from '../src/lib/selectionTransforms'
 
 function layer(selector: string, parent: string, x: number, width: number, flow = false) {
@@ -60,14 +60,14 @@ describe('layer selection transforms', () => {
     const box = { x: 98, y: 283, width: 36, height: 34 }
     const parent = { x: 70, y: 251, width: 220, height: 98 }
     const delta = { dx: 40, dy: 24 }
-    const atHalf = snapFlexSelection(box, 'se', delta, [parent], 0.5, [])
+    const atHalf = snapLayerSelectionResize(box, 'se', delta, [parent], 0.5, [])
     expect(atHalf.delta).toEqual({ dx: 46, dy: 32 })
     expect(atHalf.guides.map((g) => [g.axis, g.at])).toEqual([
       ['v', 180],
       ['h', 349],
     ])
-    expect(snapFlexSelection(box, 'se', delta, [parent], 1, []).delta).toEqual(delta)
-    expect(snapFlexSelection(box, 'se', { dx: 37.5, dy: 23.5 }, [parent], 0.5, []).guides).toEqual([])
+    expect(snapLayerSelectionResize(box, 'se', delta, [parent], 1, []).delta).toEqual(delta)
+    expect(snapLayerSelectionResize(box, 'se', { dx: 37.5, dy: 23.5 }, [parent], 0.5, []).guides).toEqual([])
   })
 
   it('uses the closest live sibling and can snap west and north independently', () => {
@@ -75,11 +75,39 @@ describe('layer selection transforms', () => {
     const parent = { x: 70, y: 251, width: 220, height: 98 }
     const sibling = { x: 152, y: 283, width: 44, height: 34 }
     const delta = { dx: 40, dy: 24 }
-    expect(snapFlexSelection(box, 'se', delta, [parent, sibling], 0.5, []).delta).toEqual({ dx: 40, dy: 32 })
-    expect(snapFlexSelection(box, 'se', delta, [parent, { ...sibling, x: 192 }], 0.5, []).delta).toEqual({
+    expect(snapLayerSelectionResize(box, 'se', delta, [parent, sibling], 0.5, []).delta).toEqual({ dx: 40, dy: 32 })
+    expect(snapLayerSelectionResize(box, 'se', delta, [parent, { ...sibling, x: 192 }], 0.5, []).delta).toEqual({
       dx: 46,
       dy: 32,
     })
-    expect(snapFlexSelection(box, 'nw', { dx: -24, dy: -28 }, [parent], 0.5, []).delta).toEqual({ dx: -28, dy: -32 })
+    expect(snapLayerSelectionResize(box, 'nw', { dx: -24, dy: -28 }, [parent], 0.5, []).delta).toEqual({
+      dx: -28,
+      dy: -32,
+    })
+  })
+
+  it('centres a sibling group and gives separate parents their own centre', () => {
+    const common = layerSelectionGroups([layer('#a', '#parent', 0, 56), layer('#b', '#parent', 107, 56)])
+    const [a, b] = resizeSelectedLayers(common, common[0]!.bounds, 'se', { dx: 20, dy: 12 }, false, false, true)
+    expect(a).toMatchObject({ styles: { width: '70px', height: '64px' }, geometry: { x: -20, y: 8 } })
+    expect(b).toMatchObject({ styles: { width: '70px', height: '64px' }, geometry: { x: 113, y: 8 } })
+
+    const split = layerSelectionGroups([layer('#a', '#left', 10, 52), layer('#b', '#right', 150, 56)])
+    const [left, right] = resizeSelectedLayers(split, split[1]!.bounds, 'se', { dx: 18, dy: 12 }, false, false, true)
+    expect(left).toMatchObject({ styles: { width: '86px', height: '64px' }, geometry: { x: -7, y: 8 } })
+    expect(right).toMatchObject({ styles: { width: '92px', height: '64px' }, geometry: { x: 132, y: 8 } })
+  })
+
+  it('snaps the dragged Option edge while moving its opposite edge symmetrically', () => {
+    const selected = { x: 98, y: 283, width: 36, height: 34 }
+    const parent = { x: 70, y: 251, width: 220, height: 98 }
+    const { delta, guides } = snapLayerSelectionResize(selected, 'se', { dx: 40, dy: 24 }, [parent], 0.5, [], true)
+    expect(delta).toEqual({ dx: 46, dy: 32 })
+    expect(guides.map((g) => [g.axis, g.at])).toEqual([
+      ['v', 180],
+      ['h', 349],
+    ])
+    expect(guides[0]?.points).toEqual([251, 349, 341])
+    expect(guides[1]?.points).toEqual([70, 290, 174, 180])
   })
 })
