@@ -1184,7 +1184,7 @@ export function FillSection({
 }) {
   const selection = picked ?? [info]
   const t = useT()
-  const paint = paintProperties(info)
+  const fillProperty = commonValue(selection, (el) => paintProperties(el).fill)
   function fillOf(item: PaintInfo) {
     const fillColor = item.vector ? item.vector.fill : item.textOnly ? item.color : item.backgroundColor
     const p3 = inlineColor ? parseDisplayP3(fillColor) : null
@@ -1215,7 +1215,7 @@ export function FillSection({
   }
   const { chip, menu } = useTokenFields(frame, selection, editPaint)
   const hasColor = selection.some((el) => fillOf(el).fillAlpha > 0)
-  const boxFill = !info.vector && !info.textOnly
+  const boxFill = fillProperty === 'background-color'
   const addFill = () => editPaint((item) => fillPatch(item, '#000000', 1))
   const showAddRow = boxFill && showAddLabel
   const action = boxFill ? (
@@ -1229,15 +1229,17 @@ export function FillSection({
     <PaintToggle active={hasVectorFill} onClick={addFill} />
   ) : undefined
   const fillLabel = t('inspector.fillColor')
-  const token = chip(paint.fill, fillLiteral)
-  const tokenMenu = menu(
-    paint.fill,
-    ['color'],
-    fillLiteral,
-    inlineColor ? 'beside' : 'inline',
-    /* a token carries its own alpha: a vector's earlier fill-opacity goes */
-    info.vector ? { 'fill-opacity': '1' } : {},
-  )
+  const token = fillProperty ? chip(fillProperty, fillLiteral) : undefined
+  const tokenMenu = fillProperty
+    ? menu(
+        fillProperty,
+        ['color'],
+        fillLiteral,
+        inlineColor ? 'beside' : 'inline',
+        /* a token carries its own alpha: a vector's earlier fill-opacity goes */
+        info.vector ? { 'fill-opacity': '1' } : {},
+      )
+    : undefined
 
   function commitColor(color: string | null, opacity?: number) {
     const explicitAlpha = opacity ?? (color?.includes('/') ? parseDisplayP3(color)?.alpha : undefined)
@@ -1790,6 +1792,17 @@ function DesignTab({
   const clipped = common((el) => el.clipsContent)
   const vectorShapes = selection.every((el) => el.vectorShape)
   const paintMatches = selection.every((el) => paintProperties(el).fill === paintProperties(info).fill)
+  const mixedSolidFill =
+    !paintMatches &&
+    selection.every(
+      (el) =>
+        !el.vector &&
+        !el.image &&
+        !el.hasChildren &&
+        el.backgroundImage === 'none' &&
+        (el.textOnly || !el.hasText) &&
+        rgbToHex(el.textOnly ? el.color : el.backgroundColor, true) !== null,
+    )
   const layout = selection.every((el) => !el.vectorShape)
   const allText = selection.every((el) => el.hasText)
   const plainText = selection.every((el) => el.textOnly)
@@ -2164,7 +2177,7 @@ function DesignTab({
         </PropertySection>
       )}
       {shader && <ShaderProperties key={`${frame.id}:${selector}`} frame={frame} selector={selector} effect={shader} />}
-      {paintMatches && (
+      {(paintMatches || mixedSolidFill) && (
         <FillSection
           frame={frame}
           selector={selector}

@@ -2,7 +2,7 @@ import type { Page } from 'puppeteer-core'
 import { describe, expect, it } from 'vitest'
 import { findBrowserPath } from '../server/screenshot'
 import { pagePerTest } from './browser'
-import { canvasFrame, openCanvasPage } from './canvasPageFixture'
+import { canvasFrame, prepareCanvasPage, showCanvasPage } from './canvasPageFixture'
 
 describe.skipIf(!findBrowserPath())('editing multiple selected layers', () => {
   const pages = pagePerTest()
@@ -16,7 +16,8 @@ describe.skipIf(!findBrowserPath())('editing multiple selected layers', () => {
     await page.setViewport({ width: 1600, height: 900 })
     const frame = canvasFrame({ id: 'f', name: 'Board', x: 0, y: 0, width: 320, height: 240 })
     frame.html = html
-    await openCanvasPage(page, [frame])
+    await prepareCanvasPage(page, [frame])
+    await showCanvasPage(page, [frame])
     await page.click('[data-row-key="f"]')
     await page.click('[data-row-key="f|#a"]')
     await page.keyboard.down('Meta')
@@ -78,6 +79,57 @@ describe.skipIf(!findBrowserPath())('editing multiple selected layers', () => {
       expect(await colors(saved[1]!)).toEqual(['red', 'blue', 'green'])
     },
   )
+
+  it('applies a common solid fill to text and a box in one transaction', async () => {
+    const page = await pages.open()
+    await page.setViewport({ width: 1600, height: 900 })
+    const frame = canvasFrame({ id: 'f', name: 'Board', x: 0, y: 0, width: 320, height: 240 })
+    frame.html = `<body>
+      <p id="text" style="color:rgba(21, 106, 146, 0.6)">Title</p>
+      <div id="box" style="background-color:rgba(199, 85, 44, 0.4);width:80px;height:48px"></div>
+      <div id="reference" style="background-color:rgb(21, 106, 146);width:80px;height:48px"></div>
+    </body>`
+    await prepareCanvasPage(page, [frame])
+    await showCanvasPage(page, [frame])
+    await page.click('[data-row-key="f"]')
+    await page.click('[data-row-key="f|#text"]')
+    await page.keyboard.down('Meta')
+    await page.click('[data-row-key="f|#box"]')
+    await page.keyboard.up('Meta')
+    await page.waitForSelector(fill + '[placeholder="Mixed"]')
+    const saved: string[] = []
+    page.on('request', (request) => {
+      if (request.method() !== 'PATCH' || new URL(request.url()).pathname !== '/api/frames/f') return
+      const { html } = JSON.parse(request.postData()!) as { html?: string }
+      if (html) saved.push(html)
+    })
+    const paints = (html: string) =>
+      page.evaluate((html) => {
+        const doc = new DOMParser().parseFromString(html, 'text/html')
+        const text = (doc.getElementById('text') as HTMLElement).style
+        const box = (doc.getElementById('box') as HTMLElement).style
+        const reference = (doc.getElementById('reference') as HTMLElement).style
+        return [text.color, text.backgroundColor, box.color, box.backgroundColor, reference.backgroundColor]
+      }, html)
+
+    await page.click(fill)
+    await page.keyboard.sendCharacter('2846D2')
+    await page.keyboard.press('Enter')
+    await expect.poll(() => saved.length).toBe(1)
+    expect(await paints(saved[0]!)).toEqual([
+      'rgba(40, 70, 210, 0.6)',
+      '',
+      '',
+      'rgba(40, 70, 210, 0.4)',
+      'rgb(21, 106, 146)',
+    ])
+
+    await page.keyboard.down('Meta')
+    await page.keyboard.press('z')
+    await page.keyboard.up('Meta')
+    await expect.poll(() => saved.length).toBe(2)
+    expect(await paints(saved[1]!)).toEqual(await paints(frame.html))
+  })
 
   it('previews fill opacity for every color and cancels the whole scrub with Escape', async () => {
     const { page, saved } = await pickThree()
