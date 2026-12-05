@@ -2,6 +2,7 @@ import type { FlexSpacing, FlexSpacingHandle } from '../lib/frameBridge'
 import { flexAxes } from '../lib/flexLayout'
 import { isLocked, styleTarget } from './dom'
 import { designRect, ownRotation, renderScale, sizable } from './geometry'
+import { dimensionValue } from './inspect'
 
 const px = (value: string) => (value.endsWith('px') ? parseFloat(value) || 0 : 0)
 
@@ -55,6 +56,15 @@ export function flexSpacing(selector: unknown): FlexSpacing | null {
   const crossSize = horizontal ? 'height' : 'width'
   const sign = axes.mainForward ? 1 : -1
   const gap = axes.gap === 'column-gap' ? css.columnGap : css.rowGap
+  const fitColumn =
+    axes.gap === 'row-gap' &&
+    !horizontal &&
+    axes.mainForward &&
+    css.flexWrap === 'nowrap' &&
+    gap.endsWith('px') &&
+    ['normal', 'start', 'flex-start', 'flow-start'].includes(css.justifyContent) &&
+    ['auto', 'fit-content'].includes(dimensionValue(element, 'height', css)) &&
+    css.maxHeight === 'none'
   const items = Array.from(element.children).flatMap((child) => {
     const style = getComputedStyle(child)
     if (/^(absolute|fixed)$/.test(style.position) || style.display === 'none' || !child.getClientRects().length)
@@ -62,6 +72,9 @@ export function flexSpacing(selector: unknown): FlexSpacing | null {
     return [{ order: Number(style.order), rect: designRect(child) }]
   })
   items.sort((a, b) => a.order - b.order)
+  const last = items.at(-1)?.rect
+  const contentEnd = box.y + box.height - (padding[2]! + borders[2]!) * scale.y
+  const fittedHeight = last && Math.abs(last.y + last.height - contentEnd) < 0.5
   for (let i = 1; i < items.length; i++) {
     const a = items[i - 1]!.rect
     const b = items[i]!.rect
@@ -73,13 +86,20 @@ export function flexSpacing(selector: unknown): FlexSpacing | null {
     if (spacing < -0.5 || crossStart >= crossEnd) continue
     const main = end[axes.main] - spacing / 2
     const across = (crossStart + crossEnd) / 2
+    const value = gap.endsWith('%') ? Math.max(0, spacing / scale[axes.main]) : px(gap)
+    // The first item's trailing edge stays anchored in a fitted column.
+    const gapStart =
+      fitColumn && fittedHeight && i === 1 && Math.abs(spacing / scale.y - value) < 0.5
+        ? start.y + start.height
+        : undefined
     handles.push({
       property: axes.gap,
       x: horizontal ? main : across,
       y: horizontal ? across : main,
       axis: axes.main,
       sign,
-      value: gap.endsWith('%') ? Math.max(0, spacing / scale[axes.main]) : px(gap),
+      value,
+      ...(gapStart === undefined ? {} : { gapStart }),
     })
     break
   }

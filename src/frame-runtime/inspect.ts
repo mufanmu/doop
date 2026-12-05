@@ -12,7 +12,7 @@ import { vectorInfo } from './vector'
 
 type BorderSide = 'Top' | 'Right' | 'Bottom' | 'Left'
 
-function dimensionValue(el: Element, axis: 'width' | 'height', cs: CSSStyleDeclaration): string {
+export function dimensionValue(el: Element, axis: 'width' | 'height', cs: CSSStyleDeclaration): string {
   // Unlike getComputedStyle's used px size, Typed OM retains stylesheet percentages/auto.
   try {
     if (el.computedStyleMap) return String(el.computedStyleMap().get(axis))

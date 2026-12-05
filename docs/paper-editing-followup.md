@@ -16,14 +16,35 @@
 
 合成画板 600 × 2200。上、下两组分别在 Y84 和 Y1570，各有宽 348 px 的 Flex 容器，内含两块 268 × 70 子层，初始 gap 16 px，padding 24 px。两个产品使用对应组并核对实际命中点。100% 下先在上方拖 gap，再用滚轮到下方，重新选中后拖 gap 和顶部 padding。低倍时重复上、下操作。
 
-| 条件             | Doop 个人版亲测                                                                                                                        | Paper 浏览器亲测                                                                                                                             |
+| 条件             | Doop 首轮亲测                                                                                                                          | Paper 浏览器亲测                                                                                                                             |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | 100%，上方 gap   | 命中 20 CSS px 手柄，拖 24 CSS px，16 → 40 px                                                                                          | 粉色手柄命中，拖 24 CSS px，16 → 64 px                                                                                                       |
 | 100%，滚轮后     | 下组 gap 16 → 40 px，顶部 padding 24 → 56 px，分别确认命中的手柄                                                                       | 下组 gap 16 → 64 px，顶部 padding 24 → 76 px。左 padding 单测 24 → 76 px。两次 padding 拖动均只改变对应的一边                                |
 | 低倍，滚轮后     | 26.21%，上、下组 gap 16 → 40 px，下组顶部 padding 24 → 56 px，命中区仍宽 20 CSS px                                                     | 28% 下按 100% 手柄的对应位置拖，下组中心为移动，顶边为缩放，gap 与 padding 数值均保持。Undo 恢复位置与高度。29% 的上组对应点也落到移动或缩放 |
 | 预览、保存与撤销 | 六次拖动均在松手前更新渲染，存储 HTML 无变化。松手后保存，Undo 与 Redo 均核对保存和渲染。低倍最后一次保存的顶部 padding 56 px 重开仍在 | 100% 命中时光标拖动立即更新数值及画布，松手仍保持，Undo 恢复。单独提交的下组 gap 64 px 在浏览器重开后读到                                    |
 
-Doop 基线在一个手柄上悬停或拖动会同时显示五个数值提示，低倍下提示重叠并盖住预览。修复后，六次操作都核对了悬停及拖动时只有当前手柄显示数值，拖动与历史沿用现有实现。两者在 100% 且滚轮后均有可用的画布编辑，可对照命中、反馈、保存和 Undo。两者对同一鼠标位移的数值增量不同。Paper 低倍仅探测对应画布位置，证据限于这些位置和缩放。
+Doop 基线在一个手柄上悬停或拖动会同时显示五个数值提示，低倍下提示重叠并盖住预览。修复后，六次操作都核对了悬停及拖动时只有当前手柄显示数值。Paper 约 28% 和 29% 的结果只记录当时探测点落成移动或缩放。
+
+### 100% 的 gap 坐标校准
+
+从 `2cf1cc20bf40470d5ba264189943aaaab607bec1` 开始，复用两边已有独立样例的上方组。两端实际浏览器视口均为 1500 × 810 CSS px，DPR 2。Paper 相机矩阵和 Doop stage 的缩放均为 1。Paper 截图为 1500 × 810 像素，Doop 截图为 3000 × 1620 像素。拖距取浏览器收到的 `pointerdown` 和 `pointerup` 的 `clientX/clientY`。
+
+两组都是竖排、起始对齐、高度随内容、宽 348 px、padding 24 px，子项各高 70 px。Paper 右栏显示 Fit 和起始对齐，光标悬停命中粉色间距手柄，命中实测线段为 16 × 1 CSS px。Doop 以 `data-flex-handle="row-gap"` 确认命中。两端均从中心 `(750,405)` 左键起拖，每次六步，每步等待四个渲染帧，四轮不按修饰键。
+
+| 真实结束坐标 | 垂直拖距 | Doop 基线 gap | Paper gap | Doop 修复后 gap |
+| ------------ | -------- | ------------- | --------- | --------------- |
+| (750,417)    | +12 px   | 16 → 28       | 16 → 40   | 16 → 40         |
+| (750,429)    | +24 px   | 16 → 40       | 16 → 64   | 16 → 64         |
+| (750,399)    | −6 px    | 16 → 10       | 16 → 4    | 16 → 4          |
+| (750,429)    | +24 px   | 16 → 40       | 16 → 64   | 16 → 64         |
+
+在 +24 px 的一轮里，Paper 和 Doop 修复后的上块底边均停在屏幕 Y397，下块顶边从 Y413 到 Y461，gap 中点从 Y405 到 Y429。Doop 基线的下块顶边只到 Y437，中点停在 Y417。短节奏的 Paper 试跑曾读到 56 px，画面中的中点仍在前一步的 Y425。另一次撤销后直接从原坐标起拖命中了画布，移动了容器。两类结果单独留存，校准表采用逐次重新悬停、确认手柄和等待渲染后的记录。
+
+修正限定为实际高度随内容、起始对齐、无换行的纵向 Flex 第一处间距，并核对真实空隙对应 CSS gap。计算保留上块底边，以光标移动后的手柄中心反推出下块顶边。300 px 固定高度样例的 +24 px 仍使 gap 16 → 40，两种拖法均可撤销到 16。Paper 的四次撤销亦恢复到 16，重开仍为初始状态。
+
+生产构建在 100% 和 26.21% 复跑六次长板操作。两档缩放下的两组 gap 均为 16 → 64，顶部 padding 均为 24 → 56，保存、撤销、重做及低倍 padding 重开通过。并发复跑里跨板文字撤销等候超时一次，同构建单独复跑两类选区各通过 8 轮。检查器和画布浏览器回归共通过 116 项，生产构建、TypeScript 与改动范围 Oxlint 均通过。
+
+校准证据位于 `data.editor-evidence/followup/gap-calibration/`。`paper-settled-pointer-measurements.json` 记录每一步事件、粉色手柄中心和 gap，`paper-gap-screen-edges.json` 记录截图中的子项边缘。`doop-baseline-settled-pointer-measurements.json`、`doop-candidate-pointer-measurements.json` 和 `doop-fixed-pointer-measurements.json` 记录 Doop 两个边缘、命中、预览、保存和撤销。`paper-pointer-measurements.json` 和 `paper-missed-grip.json` 保留两类采证差异，`pressure-after-serial/results.json` 为校准后的完整复跑。
 
 ## 环境、复跑与证据
 
@@ -40,5 +61,5 @@ PORT=54924 DEFAULT_LOCALE=zh-CN DOOP_DATA_DIR="$(mktemp -d)" bun run start:perso
 ```
 
 ```sh
-node scripts/bench/paper-editing-pressure.mjs http://127.0.0.1:54924 ./data.editor-evidence/followup/final-matched
+node scripts/bench/paper-editing-pressure.mjs http://127.0.0.1:54924 ./data.editor-evidence/followup/gap-calibration/pressure-after-serial
 ```
