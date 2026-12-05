@@ -1,7 +1,8 @@
 import * as paper from '@paper-design/shaders'
 import { DOOP_ATTR } from '../../../shared/doopAttrs'
 import { newElementId } from '../../../shared/elementId'
-import { GLSL_TYPE, type ShaderDefinition } from '../../../shared/shaderDefinition'
+import { GLSL_TYPE, type ShaderDefinition, type ShaderPreviewParameters } from '../../../shared/shaderDefinition'
+import { parseShaderDisplayP3, shaderColorInSpace } from './color'
 import { translateShader } from './labels'
 import { shaderCatalog, type ShaderId } from './catalogData'
 import { vertexShaderSource } from './paperVertex'
@@ -119,7 +120,7 @@ export function findShader(doc: Document, selector: string) {
 
 let noiseTexture: string | undefined
 
-function runtimeUniforms(entry: ShaderCatalogEntry, settings: ShaderSettings): ShaderDefinition['uniforms'] {
+function runtimeUniforms(entry: ShaderCatalogEntry, settings: ShaderSettings) {
   const { values, image } = settings
   const uniforms: ShaderDefinition['uniforms'] = {
     u_fit: paper.ShaderFitOptions[values.fit as keyof typeof paper.ShaderFitOptions] ?? 1,
@@ -132,6 +133,12 @@ function runtimeUniforms(entry: ShaderCatalogEntry, settings: ShaderSettings): S
     u_worldWidth: Number(values.worldWidth),
     u_worldHeight: Number(values.worldHeight),
   }
+  const wide = entry.controls.some((field) => {
+    const value = values[field.name]
+    if (field.kind === 'palette' && Array.isArray(value)) return value.slice(0, field.max).some(parseShaderDisplayP3)
+    return field.kind === 'color' && typeof value === 'string' && !!parseShaderDisplayP3(value)
+  })
+  const p3Uniforms: NonNullable<ShaderDefinition['p3Uniforms']> = {}
   if (entry.imageFlag) uniforms.u_isImage = !!image
   for (const field of entry.controls) {
     const { name, kind } = field
@@ -139,23 +146,27 @@ function runtimeUniforms(entry: ShaderCatalogEntry, settings: ShaderSettings): S
     const value = values[name]
     const uniform = field.uniform ?? `u_${name}`
     if (kind === 'palette' && Array.isArray(value)) {
-      const palette = value.slice(0, field.max).map(paper.getShaderColorFromString)
-      uniforms[uniform] = palette
+      const palette = value.slice(0, field.max)
+      uniforms[uniform] = palette.map((color) => shaderColorInSpace(color, 'srgb'))
+      if (wide) p3Uniforms[uniform] = palette.map((color) => shaderColorInSpace(color, 'display-p3'))
       uniforms.u_colorsCount = palette.length
     } else if (kind === 'choice' && typeof value === 'string' && Object.hasOwn(field.options, value)) {
       uniforms[uniform] = field.options[value]!
     } else if (kind === 'color' && typeof value === 'string') {
-      uniforms[uniform] = paper.getShaderColorFromString(value)
+      uniforms[uniform] = shaderColorInSpace(value, 'srgb')
+      if (wide) p3Uniforms[uniform] = shaderColorInSpace(value, 'display-p3')
     } else if (typeof value === 'boolean' || typeof value === 'number') {
       uniforms[uniform] = value
     }
   }
-  return uniforms
+  return { uniforms, p3Uniforms: wide ? p3Uniforms : undefined }
 }
 
-export function shaderPreviewEdit(entry: ShaderCatalogEntry, settings: ShaderSettings) {
+export function shaderPreviewEdit(entry: ShaderCatalogEntry, settings: ShaderSettings): ShaderPreviewParameters {
+  const { uniforms, p3Uniforms } = runtimeUniforms(entry, settings)
   return {
-    uniforms: JSON.stringify(runtimeUniforms(entry, settings)),
+    uniforms: JSON.stringify(uniforms),
+    ...(p3Uniforms ? { p3Uniforms: JSON.stringify(p3Uniforms) } : {}),
     speed: String(settings.values.speed ?? 0),
     time: String(Number(settings.values.frame ?? 0) / 1000),
   }
@@ -176,6 +187,8 @@ export function writeShader(
   }
   node.setAttribute(DOOP_ATTR.shaderSettings, JSON.stringify(settings))
   node.setAttribute(DOOP_ATTR.shaderUniforms, edit.uniforms)
+  if (edit.p3Uniforms) node.setAttribute(DOOP_ATTR.shaderP3Uniforms, edit.p3Uniforms)
+  else node.removeAttribute(DOOP_ATTR.shaderP3Uniforms)
   node.setAttribute(DOOP_ATTR.shaderTextures, JSON.stringify(textures))
   node.setAttribute(DOOP_ATTR.shaderSpeed, edit.speed)
   node.setAttribute(DOOP_ATTR.shaderTime, edit.time)

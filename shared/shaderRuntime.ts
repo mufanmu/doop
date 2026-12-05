@@ -1,5 +1,10 @@
 import { DOOP_ATTR } from './doopAttrs.ts'
-import { GLSL_TYPE, readShaderDefinition, type ShaderDefinition } from './shaderDefinition.ts'
+import {
+  GLSL_TYPE,
+  readShaderDefinition,
+  type ShaderDefinition,
+  type ShaderPreviewParameters,
+} from './shaderDefinition.ts'
 
 /** @isolated - the same renderer runs in the editor, previews and server capture. */
 function createShaderRenderer(
@@ -50,6 +55,24 @@ function createShaderRenderer(
     canvas.setAttribute('data-v-shader-status', status)
   }
 
+  function colorSpace(gl: WebGLRenderingContext, wide: boolean, hasImageTexture: boolean): PredefinedColorSpace {
+    const canDrawP3 = 'drawingBufferColorSpace' in gl
+    const canUnpackP3 = 'unpackColorSpace' in gl
+    if (wide && canDrawP3 && (!hasImageTexture || canUnpackP3)) {
+      try {
+        gl.drawingBufferColorSpace = 'display-p3'
+        if (hasImageTexture) gl.unpackColorSpace = 'display-p3'
+        if (gl.drawingBufferColorSpace === 'display-p3' && (!hasImageTexture || gl.unpackColorSpace === 'display-p3'))
+          return 'display-p3'
+      } catch {
+        // Use the original sRGB inputs if either color-space setting is unavailable.
+      }
+    }
+    if (canDrawP3 && gl.drawingBufferColorSpace === 'display-p3') gl.drawingBufferColorSpace = 'srgb'
+    if (canUnpackP3 && gl.unpackColorSpace === 'display-p3') gl.unpackColorSpace = 'srgb'
+    return 'srgb'
+  }
+
   function mount(canvas: HTMLCanvasElement, original: ShaderDefinition, key: string) {
     const cleanups: (() => void)[] = []
     let definition = original
@@ -71,6 +94,7 @@ function createShaderRenderer(
       for (const cleanup of cleanups.splice(0).reverse()) cleanup()
     }
     setStatus(canvas, 'loading')
+    canvas.removeAttribute('data-v-shader-color-space')
 
     const settled = (async () => {
       const responsive = !!original.vertex
@@ -131,6 +155,9 @@ function createShaderRenderer(
       }
       const gl = surface.getContext(responsive ? 'webgl2' : 'webgl', options) as WebGLRenderingContext | null
       if (!gl) throw new Error('webgl-unavailable')
+      const imageTexture = Object.keys(original.textures).some((name) => name !== 'u_noiseTexture')
+      const space = colorSpace(gl, !!original.p3Uniforms, imageTexture)
+      canvas.setAttribute('data-v-shader-color-space', space)
       const program = gl.createProgram()
       if (!program) throw new Error('webgl-program-unavailable')
       const contextControl = (deferred && responsive) || composite ? gl.getExtension('WEBGL_lose_context') : null
@@ -204,11 +231,13 @@ function createShaderRenderer(
         const location = info && gl.getUniformLocation(program, info.name)
         if (info && location) uniforms.set(info.name.replace(/\[0\]$/, ''), { info, location })
       }
-      let lastUniforms: ShaderDefinition['uniforms'] | undefined
+      let lastUniforms: ShaderDefinition | undefined
       function setUniforms(ctx: WebGLRenderingContext) {
-        if (lastUniforms === definition.uniforms) return
-        lastUniforms = definition.uniforms
-        for (const [name, value] of Object.entries(lastUniforms)) {
+        if (lastUniforms === definition) return
+        lastUniforms = definition
+        const values =
+          space === 'display-p3' ? { ...definition.uniforms, ...definition.p3Uniforms } : definition.uniforms
+        for (const [name, value] of Object.entries(values)) {
           const uniform = uniforms.get(name)
           if (!uniform) continue
           const { info, location } = uniform
@@ -248,6 +277,9 @@ function createShaderRenderer(
           gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
           gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
           gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+          // Paper's noise sampler supplies numeric data, while artboard images supply colors.
+          if (space === 'display-p3' && imageTexture)
+            gl.unpackColorSpace = name === 'u_noiseTexture' ? 'srgb' : 'display-p3'
           gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image)
           if (responsive && original.mipmaps?.includes(name)) {
             gl.generateMipmap(gl.TEXTURE_2D)
@@ -377,6 +409,7 @@ function createShaderRenderer(
       update(next: ShaderDefinition) {
         if (
           JSON.stringify(definition.uniforms) === JSON.stringify(next.uniforms) &&
+          JSON.stringify(definition.p3Uniforms) === JSON.stringify(next.p3Uniforms) &&
           definition.time === next.time &&
           definition.speed === next.speed
         )
@@ -390,10 +423,7 @@ function createShaderRenderer(
     }
   }
 
-  function refresh(
-    target?: HTMLCanvasElement,
-    edit?: { uniforms: string; speed: string; time: string },
-  ): Promise<void[]> {
+  function refresh(target?: HTMLCanvasElement, edit?: ShaderPreviewParameters): Promise<void[]> {
     const canvases = [...doc.querySelectorAll<HTMLCanvasElement>(`canvas[${attrs.shader}]`)]
     for (const canvas of visibility.keys()) {
       if (canvases.includes(canvas) && canvas.hasAttribute(attrs.shaderVertex)) continue
@@ -405,6 +435,7 @@ function createShaderRenderer(
       surface.dispose()
       surfaces.delete(canvas)
       canvas.removeAttribute('data-v-shader-status')
+      canvas.removeAttribute('data-v-shader-color-space')
     }
     if (!canvases.length) return Promise.resolve([])
     const selector = `script[type="${glslType}"]:not([src])`
@@ -436,6 +467,7 @@ function createShaderRenderer(
             source: canvas.getAttribute(attrs.shader) ?? '',
             vertex: canvas.getAttribute(attrs.shaderVertex),
             uniforms: edit?.uniforms ?? canvas.getAttribute(attrs.shaderUniforms),
+            p3Uniforms: edit ? edit.p3Uniforms : canvas.getAttribute(attrs.shaderP3Uniforms),
             textures: canvas.getAttribute(attrs.shaderTextures),
             time: edit?.time ?? canvas.getAttribute(attrs.shaderTime),
             speed: edit?.speed ?? canvas.getAttribute(attrs.shaderSpeed),
@@ -446,6 +478,7 @@ function createShaderRenderer(
         if (index >= 8 || !result.definition) {
           current?.dispose()
           surfaces.delete(canvas)
+          canvas.removeAttribute('data-v-shader-color-space')
           setStatus(canvas, index >= 8 ? 'shader-surface-limit' : (result.reason ?? 'invalid-shader-definition'))
           return
         }
@@ -455,6 +488,7 @@ function createShaderRenderer(
           definition.vertex,
           definition.textures,
           definition.mipmaps,
+          !!definition.p3Uniforms,
           definition.vertex ? null : [canvas.width, canvas.height],
         ])
         if (current?.key === key) return current.update(definition)

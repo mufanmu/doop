@@ -51,6 +51,8 @@ export const DOOP_ATTR = {
   shaderMipmaps: 'data-doop-shader-mipmaps',
   /** float and vector uniform values, as JSON keyed by GLSL name */
   shaderUniforms: 'data-doop-shader-uniforms',
+  /** optional RGBA color overrides for a Display P3 drawing buffer; sRGB values stay in shaderUniforms */
+  shaderP3Uniforms: 'data-doop-shader-p3-uniforms',
   /** raster texture URLs, as JSON keyed by sampler2D name */
   shaderTextures: 'data-doop-shader-textures',
   /** the initial u_time value in seconds */

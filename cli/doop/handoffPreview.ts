@@ -207,6 +207,7 @@ export function inspectPreview(frame: HandoffFrame, rewrite: Rewrite, symbols: r
         source,
         vertex: attr(node, DOOP_ATTR.shaderVertex),
         uniforms: attr(node, DOOP_ATTR.shaderUniforms),
+        p3Uniforms: attr(node, DOOP_ATTR.shaderP3Uniforms),
         textures: attr(node, DOOP_ATTR.shaderTextures),
         time: attr(node, DOOP_ATTR.shaderTime),
         speed: attr(node, DOOP_ATTR.shaderSpeed),
@@ -220,7 +221,7 @@ export function inspectPreview(frame: HandoffFrame, rewrite: Rewrite, symbols: r
     }
     const effect = attr(node, DOOP_ATTR.shaderEffect)
     result.shaders.push({ ...definition, ...(local.size ? { scope: locator } : {}), ...(effect ? { effect } : {}) })
-    const { entry, modules, uniforms, textures, time, speed, vertexEntry, mipmaps } = definition
+    const { entry, modules, uniforms, p3Uniforms, textures, time, speed, vertexEntry, mipmaps } = definition
     const scoped = new Map<string, string>()
     for (const [id, text] of Object.entries(modules)) {
       if (local.has(id)) scoped.set(id, text)
@@ -234,6 +235,7 @@ export function inspectPreview(frame: HandoffFrame, rewrite: Rewrite, symbols: r
       ...(mipmaps ? { mipmaps } : {}),
       ...(effect ? { effect } : {}),
       uniforms,
+      ...(p3Uniforms ? { p3Uniforms } : {}),
       textures,
       time,
       speed,
