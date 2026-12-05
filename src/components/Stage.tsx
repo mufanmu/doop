@@ -51,8 +51,10 @@ import { Pressable } from './ui/pressable'
 import {
   AddCommentIcon,
   CanvasFrameIcon,
+  CanvasHandIcon,
   CanvasNibIcon,
   CanvasPointerIcon,
+  CanvasTypeIcon,
   BoxIcon,
   CircleIcon,
   CommentIcon,
@@ -62,7 +64,6 @@ import {
   HandIcon,
   PrototypeModeIcon,
   TextIcon,
-  TypeSampleIcon,
   VectorIcon,
   ZoomInIcon,
 } from './ui/icons'
@@ -198,9 +199,10 @@ const TOOL_ICONS: Record<Tool, React.ReactNode> = {
 
 const DESKTOP_TOOL_ICONS: Partial<Record<Tool, React.ReactNode>> = {
   select: <CanvasPointerIcon />,
+  hand: <CanvasHandIcon />,
   frame: <CanvasFrameIcon />,
   path: <CanvasNibIcon />,
-  text: <TypeSampleIcon />,
+  text: <CanvasTypeIcon />,
   comment: <AddCommentIcon />,
 }
 

@@ -232,28 +232,10 @@ html.dark[data-doop-personal] {
 
 [data-personal-canvas='docked']
   [data-canvas-tool-rail]
-  :is([data-tool='select'], [data-tool='frame'], [data-tool='path'])
+  :is([data-tool='select'], [data-tool='hand'], [data-tool='frame'], [data-tool='path'], [data-tool='text'])
   svg {
   width: 24px;
   height: 24px;
-}
-
-[data-personal-canvas='docked'] [data-canvas-tool-rail] [data-tool='hand'] svg {
-  width: 23px;
-  height: 23px;
-  scale: 0.82 1;
-}
-
-[data-personal-canvas='docked'] [data-canvas-tool-rail] [data-tool='path'] svg {
-  scale: 0.95 1.08;
-  translate: -1px -0.5px;
-}
-
-[data-personal-canvas='docked'] [data-canvas-tool-rail] [data-tool='text'] svg {
-  width: 21.25px;
-  height: 21.25px;
-  scale: 1 1.25;
-  translate: 0 1px;
 }
 
 [data-personal-canvas='docked'] [data-canvas-tool-rail] [data-tool='comment'] svg {
