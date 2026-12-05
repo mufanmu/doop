@@ -64,6 +64,11 @@ export function PersonalSettings({ help = false }: { help?: boolean }) {
                 <>
                   <AgentConnectionGuide showSettings={false} />
                   <AgentKeys />
+                  <Button asChild size="sm" className="mt-4">
+                    <a href="/cli/doop.mjs" download="doop.mjs">
+                      {t('personal.downloadHandoffCli')}
+                    </a>
+                  </Button>
                 </>
               )}
             </>

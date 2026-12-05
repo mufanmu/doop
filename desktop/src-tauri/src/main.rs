@@ -66,6 +66,8 @@ mod codex_chat;
 mod external;
 mod fonts;
 mod host_env;
+#[cfg(target_os = "macos")]
+mod personal_service;
 mod server;
 mod updates;
 mod view_menu;
@@ -440,6 +442,20 @@ fn main() {
             if !PERSONAL_DESKTOP {
                 updates::start(app.handle());
             }
+            #[cfg(target_os = "macos")]
+            if PERSONAL_DESKTOP && option_env!("DOOP_BUNDLED_PERSONAL_SERVICE").is_some() {
+                match personal_service::PersonalService::start(app.handle(), server::active(app.handle())) {
+                    Ok(service) => app.manage(service),
+                    Err(error) => {
+                        rfd::MessageDialog::new()
+                            .set_title("Doop 个人试用版无法启动")
+                            .set_description(error.to_string())
+                            .set_level(rfd::MessageLevel::Error)
+                            .show();
+                        return Err(error);
+                    }
+                };
+            }
             server::grant(app.handle())?;
 
             let handle = app.handle().clone();
@@ -618,6 +634,10 @@ fn main() {
                 claude::shutdown(&app.state::<claude::ClaudeState>());
                 cli_agents::shutdown(&app.state::<cli_agents::CliAgentState>());
                 codex_chat::shutdown(&app.state::<codex_chat::CodexChatState>());
+                #[cfg(target_os = "macos")]
+                if let Some(service) = app.try_state::<personal_service::PersonalService>() {
+                    service.stop();
+                }
                 updates::install_on_quit(app);
             }
         });

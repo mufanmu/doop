@@ -121,6 +121,8 @@ const externalRoute =
 const externalCanvasRoute = /^\/api\/canvases\/[^/]+\/(?:publish|sync-keys|sync-flow|github|import|cards|webhooks)\b/
 
 export function personalRouteUnavailable(method: string, pathname: string): boolean {
+  // The read-only CLI bundle needs no hosted editor or OAuth installer.
+  if ((method === 'GET' || method === 'HEAD') && pathname === '/cli/doop.mjs') return false
   pathname = pathname.toLowerCase()
   if (externalRoute.test(pathname) || externalCanvasRoute.test(pathname)) return true
   if (/^\/api\/(?:comments|feedback)\/[^/]+\/retry\b/.test(pathname)) return true

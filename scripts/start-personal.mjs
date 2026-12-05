@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import { once } from 'node:events'
 import { existsSync, mkdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
@@ -19,4 +20,12 @@ Object.assign(process.env, {
   BETTER_AUTH_URL: process.env.BETTER_AUTH_URL || `http://127.0.0.1:${port}`,
   BETTER_AUTH_SECRET: process.env.BETTER_AUTH_SECRET || randomBytes(32).toString('hex'),
 })
-await import('../server/index.ts')
+const { server } = await import('../server/index.ts')
+if (process.argv.includes('--desktop')) {
+  // An orderly quit and a shell crash both close the child's pipe. Reuse the
+  // normal server shutdown so frame writes settle and PGlite checkpoints.
+  process.stdin.once('end', () => process.kill(process.pid, 'SIGTERM'))
+  process.stdin.resume()
+  if (!server.listening) await once(server, 'listening')
+  console.log('DOOP_PERSONAL_READY')
+}

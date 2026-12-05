@@ -9,6 +9,7 @@ export const personal = {
   connectDescription:
     'Create a key in Settings and add this MCP server to Codex or another compatible client. Open the canvas in Doop and give its URL to your Agent.',
   keysDescription: 'Create a separate key for each MCP client. Manage its model account in the client.',
+  downloadHandoffCli: 'Download handoff CLI',
   codexConfig: 'Add this to your Codex configuration and set DOOP_MCP_TOKEN to the key when launching Codex.',
   recentWork: 'Agent activity',
   noWork: 'Edits made through MCP will appear here.',

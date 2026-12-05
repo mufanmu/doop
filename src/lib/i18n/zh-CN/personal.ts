@@ -9,6 +9,7 @@ export const personal = {
   connectDescription:
     '在设置中创建密钥，将此 MCP 服务添加到 Codex 或其他兼容客户端。在 Doop 中打开画布后，把画布地址交给 Agent。',
   keysDescription: '为每个 MCP 客户端创建独立密钥。模型账户由相应客户端管理。',
+  downloadHandoffCli: '下载交接 CLI',
   codexConfig: '将这段配置添加到 Codex，启动时把密钥设为环境变量 DOOP_MCP_TOKEN 的值。',
   recentWork: 'Agent 活动',
   noWork: '通过 MCP 提交的编辑会显示在这里。',

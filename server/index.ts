@@ -3988,7 +3988,7 @@ app.use(workBudgetRefusal)
 app.use(canvasWriteRefusal)
 app.use(routeErrorAnswer)
 
-const server = http.createServer(app)
+export const server = http.createServer(app)
 const wss = new WebSocketServer({
   server,
   path: '/ws',

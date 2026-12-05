@@ -4,6 +4,16 @@
 
 ## 启动
 
+### macOS 本地试用包
+
+在 macOS 使用 `.node-version` 指定的独立 Node 发行版和桌面 Chromium 构建工具链。在仓库根目录执行 `bun install --frozen-lockfile`，然后运行 `node desktop/scripts/build-personal.mjs`。构建会生成经本机签名校验的 `desktop/src-tauri-chromium/target/debug/bundle/macos/Doop 个人试用版.app`。将它复制到个人「应用程序」文件夹，再双击打开。构建生成当前 Mac 架构的包。[桌面构建说明](../desktop/README.md#chromium-shell-the-macos-app)
+
+应用启动内置服务，地址为 `http://127.0.0.1:14960`。工作区位于 `~/Library/Application Support/design.doop.desktop.personal-trial/workspace`。退出应用时服务保存正在提交的修改、关闭数据库并释放端口。应用启动需要该端口空闲。
+
+首页的「恢复项目备份」可以打开 `.doop-backup` 样例。在画板右侧「开发」批准画板后，从「外部 Agent → 连接设置」创建本机密钥并下载交接 CLI。可用应用内置的 `Contents/Resources/personal-service/node` 运行该 CLI。 [交接命令](cli.md#developer-handoff) · [项目备份](project-backups.md)
+
+### 从源码运行或连接独立服务
+
 在仓库根目录安装依赖并构建一次，再启动本地服务。
 
 ```sh

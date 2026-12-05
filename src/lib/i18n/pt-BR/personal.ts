@@ -9,6 +9,7 @@ export const personal = {
   connectDescription:
     'Crie uma chave nos Ajustes e adicione este servidor MCP ao Codex ou a outro cliente compatível. Abra o canvas no Doop e passe o endereço ao agente.',
   keysDescription: 'Crie uma chave por cliente MCP. Gerencie a conta do modelo no próprio cliente.',
+  downloadHandoffCli: 'Baixar CLI de entrega',
   codexConfig: 'Acrescente à configuração do Codex e defina DOOP_MCP_TOKEN com a chave ao iniciá-lo.',
   recentWork: 'Atividade dos agentes',
   noWork: 'As edições feitas via MCP aparecerão aqui.',
