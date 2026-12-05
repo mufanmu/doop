@@ -1,3 +1,4 @@
+import { DOOP_ATTR } from '../../shared/doopAttrs'
 import { bleedSheet } from './bleed'
 import { restoreCropBgInClone } from './images'
 import { replayScript } from './replay'
@@ -127,6 +128,8 @@ function imagesSettled(): Promise<unknown> {
 
 function snapshotNow(): Promise<string | null> {
   const live = document.documentElement
+  if (live.querySelector(`canvas[${DOOP_ATTR.shader}]:not([data-v-shader-status="ready"])`))
+    return Promise.resolve(null)
   const root = live.cloneNode(true) as HTMLElement
   const reads: Promise<void>[] = []
   const imgs = live.querySelectorAll('img')

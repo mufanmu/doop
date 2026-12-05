@@ -32,16 +32,25 @@ async function checkImage(file: Blob, mask: boolean) {
     const raster = await new Promise<Blob>((resolve, reject) =>
       buffer.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('shader-image-encode-failed')))),
     )
-    return { file: raster, width, height }
+    let preview: string | undefined
+    if (mask) {
+      const thumb = document.createElement('canvas')
+      const scale = 64 / Math.max(width, height)
+      thumb.width = Math.max(1, Math.round(width * scale))
+      thumb.height = Math.max(1, Math.round(height * scale))
+      thumb.getContext('2d')?.drawImage(buffer, 0, 0, thumb.width, thumb.height)
+      preview = thumb.toDataURL()
+    }
+    return { file: raster, width, height, preview }
   } finally {
     URL.revokeObjectURL(url)
   }
 }
 
 async function prepareImage(id: ShaderId, file: File, mode: ShaderImageMode) {
-  const { file: checked, width, height } = await checkImage(file, mode.endsWith('mask'))
+  const { file: checked, width, height, preview } = await checkImage(file, mode.endsWith('mask'))
   const source = new File([checked], 'shader-image', { type: checked.type })
-  const image: ShaderImage = { name: file.name, width, height }
+  const image: ShaderImage = { name: file.name, width, height, ...(preview ? { preview } : {}) }
   if (id === 'liquid-metal') return { image, blob: (await toProcessedLiquidMetal(source)).pngBlob }
   if (id === 'gem-smoke') return { image, blob: (await toProcessedGemSmoke(source)).pngBlob }
   if (id === 'heatmap') return { image, blob: (await toProcessedHeatmap(source)).blob }
@@ -50,7 +59,9 @@ async function prepareImage(id: ShaderId, file: File, mode: ShaderImageMode) {
 
 export async function uploadShaderImage(canvasId: string, id: ShaderId, mode: ShaderImageMode, file: File) {
   const { image, blob } = await prepareImage(id, file, mode)
-  const { url: texture } = await api.uploadAsset(canvasId, blob)
+  const { url } = await api.uploadAsset(canvasId, blob)
+  // The project can be restored on a different local port or device.
+  const texture = new URL(url, location.origin).pathname
   return { image, texture }
 }
 
@@ -58,7 +69,7 @@ const builtinImages = new Map<string, Promise<{ image: ShaderImage; texture: str
 
 export function defaultShaderImage(id: ShaderId, mode?: ShaderImageMode) {
   if (!mode || mode === 'optional-mask') return
-  const name = mode === 'required-mask' ? 'diamond.webp' : 'flowers.webp'
+  const name = mode === 'required-mask' ? 'diamond.png' : 'flowers.webp'
   const cached = builtinImages.get(name)
   if (cached) return cached
   const pending = (async () => {

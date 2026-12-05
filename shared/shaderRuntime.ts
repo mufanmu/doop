@@ -9,10 +9,26 @@ function createShaderRenderer(
   read: typeof readShaderDefinition,
   assetOrigin?: string,
   composite = false,
+  deferOffscreen = false,
 ) {
   const view = doc.defaultView!
+  // The exported artboard is script-disabled. The trusted shell owns its clock.
+  const clock = composite ? (view.parent as typeof view) : view
   const surfaces = new Map<HTMLCanvasElement, ReturnType<typeof mount>>()
-  const motion = view.matchMedia('(prefers-reduced-motion: reduce)')
+  const motion = clock.matchMedia('(prefers-reduced-motion: reduce)')
+  const visibility = new Map<HTMLCanvasElement, boolean>()
+  const deferred = deferOffscreen
+    ? new clock.IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          const canvas = entry.target as HTMLCanvasElement
+          if (!visibility.has(canvas)) continue
+          visibility.set(canvas, entry.isIntersecting)
+          const current = surfaces.get(canvas)
+          const available = current?.setVisible(entry.isIntersecting) ?? true
+          if (entry.isIntersecting && available) void refresh(canvas)
+        }
+      })
+    : null
 
   function textureUrl(source: string): string {
     if (/^data:image\/(?:png|jpeg|webp|gif|avif);/i.test(source)) return source
@@ -38,14 +54,20 @@ function createShaderRenderer(
     const cleanups: (() => void)[] = []
     let definition = original
     let phase = original.time
-    let last = view.performance.now()
+    let last = clock.performance.now()
     let animation = 0
     let disposed = false
     let visible = true
     let draw = (_now: number) => {}
+    let release = 0
+    let setVisible = (next: boolean) => {
+      visible = next
+      return true
+    }
     const dispose = () => {
       disposed = true
-      view.cancelAnimationFrame(animation)
+      clock.cancelAnimationFrame(animation)
+      clock.clearTimeout(release)
       for (const cleanup of cleanups.splice(0).reverse()) cleanup()
     }
     setStatus(canvas, 'loading')
@@ -102,16 +124,20 @@ function createShaderRenderer(
       if (!gl) throw new Error('webgl-unavailable')
       const program = gl.createProgram()
       if (!program) throw new Error('webgl-program-unavailable')
+      const contextControl = (deferred && responsive) || composite ? gl.getExtension('WEBGL_lose_context') : null
+      let suspended = false
       cleanups.push(() => {
         gl.clear(gl.COLOR_BUFFER_BIT)
         gl.useProgram(null)
         gl.deleteProgram(program)
+        if (composite || !canvas.isConnected) contextControl?.loseContext()
       })
       const contextLost = (event: Event) => {
         event.preventDefault()
-        view.cancelAnimationFrame(animation)
+        clock.cancelAnimationFrame(animation)
         animation = 0
-        setStatus(canvas, 'webgl-context-lost')
+        setStatus(canvas, suspended ? 'offscreen' : 'webgl-context-lost')
+        if (suspended && visible) contextControl?.restoreContext()
       }
       const contextRestored = () => {
         dispose()
@@ -130,7 +156,9 @@ function createShaderRenderer(
         const shader = ctx.createShader(type)
         if (!shader) throw new Error('webgl-shader-unavailable')
         const code = lowPrecision
-          ? source.replace(/precision\s+(?:lowp|mediump)\s+float/g, 'precision highp float')
+          ? source
+              .replace(/precision\s+(?:lowp|mediump)\s+float/g, 'precision highp float')
+              .replace(/\b(uniform|varying|attribute)\s+(?:lowp|mediump)\s+(\w+)/g, '$1 highp $2')
           : source
         ctx.shaderSource(shader, code)
         ctx.compileShader(shader)
@@ -255,10 +283,10 @@ function createShaderRenderer(
       resize()
       let firstDraw = true
       draw = (now) => {
-        view.cancelAnimationFrame(animation)
+        clock.cancelAnimationFrame(animation)
         animation = 0
         if (disposed || !canvas.isConnected || gl.isContextLost()) return
-        const moving = Boolean(time && definition.speed && visible && !motion.matches && !doc.hidden)
+        const moving = Boolean(time && definition.speed && visible && !motion.matches && !clock.document.hidden)
         if (moving) phase += ((now - last) / 1000) * definition.speed
         last = now
         setUniforms(gl)
@@ -273,36 +301,47 @@ function createShaderRenderer(
             }
           })
         }
-        if (moving) animation = view.requestAnimationFrame(draw)
+        if (moving) animation = clock.requestAnimationFrame(draw)
+      }
+      setVisible = (next) => {
+        if (visible === next) return !suspended
+        visible = next
+        clock.clearTimeout(release)
+        if (!visible && deferred && contextControl && !gl.isContextLost()) {
+          release = clock.setTimeout(() => {
+            suspended = true
+            contextControl.loseContext()
+          }, 750)
+        }
+        if (visible && suspended) contextControl?.restoreContext()
+        last = clock.performance.now()
+        draw(last)
+        return !suspended
       }
       if (responsive) {
-        const observer = new view.ResizeObserver(([entry]) => {
+        const observer = new clock.ResizeObserver(([entry]) => {
           if (!entry || !entry.contentRect.width || !entry.contentRect.height || gl.isContextLost()) return
           observedSize.width = entry.contentRect.width
           observedSize.height = entry.contentRect.height
           resize()
-          draw(view.performance.now())
+          draw(clock.performance.now())
         })
         observer.observe(canvas)
         cleanups.push(() => observer.disconnect())
       }
-      const intersection = new view.IntersectionObserver(([entry]) => {
-        const next = entry?.isIntersecting ?? true
-        if (next === visible) return
-        visible = next
-        last = view.performance.now()
-        draw(last)
-      })
-      intersection.observe(canvas)
-      cleanups.push(() => intersection.disconnect())
+      if (!deferred || !responsive) {
+        const intersection = new clock.IntersectionObserver(([entry]) => setVisible(entry?.isIntersecting ?? true))
+        intersection.observe(canvas)
+        cleanups.push(() => intersection.disconnect())
+      }
       const redraw = () => {
-        last = view.performance.now()
+        last = clock.performance.now()
         draw(last)
       }
-      doc.addEventListener('visibilitychange', redraw)
+      clock.document.addEventListener('visibilitychange', redraw)
       motion.addEventListener('change', redraw)
       cleanups.push(() => {
-        doc.removeEventListener('visibilitychange', redraw)
+        clock.document.removeEventListener('visibilitychange', redraw)
         motion.removeEventListener('change', redraw)
       })
       redraw()
@@ -321,6 +360,7 @@ function createShaderRenderer(
       key,
       dispose,
       phase: () => phase,
+      setVisible: (visible: boolean) => setVisible(visible),
       update(next: ShaderDefinition) {
         if (
           JSON.stringify(definition.uniforms) === JSON.stringify(next.uniforms) &&
@@ -330,7 +370,7 @@ function createShaderRenderer(
           return settled
         if (definition.time !== next.time) phase = next.time
         definition = next
-        last = view.performance.now()
+        last = clock.performance.now()
         draw(last)
         return settled
       },
@@ -342,6 +382,11 @@ function createShaderRenderer(
     edit?: { uniforms: string; speed: string; time: string },
   ): Promise<void[]> {
     const canvases = [...doc.querySelectorAll<HTMLCanvasElement>(`canvas[${attrs.shader}]`)]
+    for (const canvas of visibility.keys()) {
+      if (canvases.includes(canvas) && canvas.hasAttribute(attrs.shaderVertex)) continue
+      visibility.delete(canvas)
+      deferred?.unobserve(canvas)
+    }
     for (const [canvas, surface] of surfaces) {
       if (canvases.includes(canvas)) continue
       surface.dispose()
@@ -357,6 +402,17 @@ function createShaderRenderer(
       canvases.map(async (canvas, index) => {
         if (target && target !== canvas) return
         const current = surfaces.get(canvas)
+        if (deferred && canvas.hasAttribute(attrs.shaderVertex)) {
+          if (!visibility.has(canvas)) {
+            visibility.set(canvas, false)
+            deferred.observe(canvas)
+          }
+          if (!visibility.get(canvas)) {
+            if (!current) setStatus(canvas, 'offscreen')
+            return
+          }
+        }
+        if (current && canvas.getAttribute('data-v-shader-status') === 'offscreen') return
         const localSources = new Map<string, string | undefined>()
         for (const node of canvas.querySelectorAll<HTMLScriptElement>(`${selector}[${attrs.shaderSource}]`)) {
           const id = node.getAttribute(attrs.shaderSource)!
@@ -403,12 +459,14 @@ function createShaderRenderer(
     dispose() {
       for (const surface of surfaces.values()) surface.dispose()
       surfaces.clear()
+      visibility.clear()
+      deferred?.disconnect()
     },
   }
 }
 
-export function shadersForDocument(doc: Document, assetOrigin?: string, composite = false) {
-  return createShaderRenderer(doc, DOOP_ATTR, GLSL_TYPE, readShaderDefinition, assetOrigin, composite)
+export function shadersForDocument(doc: Document, assetOrigin?: string, composite = false, deferOffscreen = false) {
+  return createShaderRenderer(doc, DOOP_ATTR, GLSL_TYPE, readShaderDefinition, assetOrigin, composite, deferOffscreen)
 }
 
 /** A factory expression for the trusted browser shell and the server renderer. No frame text is code. */

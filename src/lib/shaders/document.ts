@@ -1,5 +1,6 @@
 import * as paper from '@paper-design/shaders'
 import { DOOP_ATTR } from '../../../shared/doopAttrs'
+import { newElementId } from '../../../shared/elementId'
 import { GLSL_TYPE, type ShaderDefinition } from '../../../shared/shaderDefinition'
 import { translateShader } from './labels'
 import { shaderCatalog, type ShaderId } from './catalogData'
@@ -82,7 +83,12 @@ function jsonObject(text: string | null): Record<string, unknown> {
 function isImageInfo(value: unknown): value is NonNullable<ShaderSettings['image']> {
   if (!value || typeof value !== 'object') return false
   const info = value as Partial<NonNullable<ShaderSettings['image']>>
-  return typeof info.name === 'string' && typeof info.width === 'number' && typeof info.height === 'number'
+  return (
+    typeof info.name === 'string' &&
+    typeof info.width === 'number' &&
+    typeof info.height === 'number' &&
+    (info.preview === undefined || typeof info.preview === 'string')
+  )
 }
 
 export function findShader(doc: Document, selector: string) {
@@ -198,6 +204,7 @@ export function shaderDocument(
   doc.body.setAttribute(DOOP_ATTR.canvasElement, 'true')
   const canvas = doc.createElement('canvas')
   canvas.id = nodeId
+  canvas.setAttribute(DOOP_ATTR.id, newElementId())
   canvas.width = size.width
   canvas.height = size.height
   canvas.style.cssText = 'display:block;position:absolute;inset:0;width:100%;height:100%;margin:0;'

@@ -23,7 +23,7 @@ export type ShaderControl =
       ))
 
 export type ShaderImageMode = 'required' | 'optional' | 'required-mask' | 'optional-mask'
-export type ShaderImage = { name: string; width: number; height: number }
+export type ShaderImage = { name: string; width: number; height: number; preview?: string }
 
 export interface ShaderSettings {
   values: ShaderValues

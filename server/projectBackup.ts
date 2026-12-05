@@ -117,7 +117,7 @@ const backgroundPath = /^\/bg\/([a-zA-Z0-9_-]+\.webp)$/
 const previewPath = /^\/i\/([a-zA-Z0-9_-]+)\.[a-z0-9]+$/
 const proxyPath = /^\/(?:icons\/iconify|photos\/pexels)\//
 const urlWord =
-  /(?<![\w/:])(?:https?:\/\/|file:\/\/|\/\/|\/(?:a|bg|i|icons\/iconify|photos\/pexels)\/)(?:(?!&(?:quot|apos|#0*(?:34|39)|#x0*(?:22|27));)[^\s"'`<>()\\,])+/gi
+  /data:image\/(?:png|jpe?g|webp|gif|avif);base64,[a-z0-9+/=]+|(?<![\w/:])(?:https?:\/\/|file:\/\/|\/\/|\/(?:a|bg|i|icons\/iconify|photos\/pexels)\/)(?:(?!&(?:quot|apos|#0*(?:34|39)|#x0*(?:22|27));)[^\s"'`<>()\\,])+/gi
 
 function projectMedia(project: ProjectMarkup, options: { origin?: URL; restoreOrigin?: string } = {}) {
   const assets = new Map<string, Set<string>>()
@@ -130,6 +130,7 @@ function projectMedia(project: ProjectMarkup, options: { origin?: URL; restoreOr
     if (!options.restoreOrigin) markup.push(decodeQuotes(value))
     if (/data:(?:font\/|application\/(?:font-|x-font-|vnd\.ms-fontobject))/i.test(value)) inlineFonts = true
     return value.replace(urlWord, (url: string) => {
+      if (/^data:/i.test(url)) return url
       const relative = url.startsWith('/') && !url.startsWith('//')
       const parsed = URL.parse(url.replace(/&amp;/g, '&'), options.origin?.origin ?? 'http://127.0.0.1')
       if (!parsed) return url

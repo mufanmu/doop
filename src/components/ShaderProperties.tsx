@@ -137,7 +137,9 @@ export function ShaderProperties({
         ? 'Flow angle'
         : field.name === 'angle' && id === 'fluted-glass'
           ? 'Flute angle'
-          : field.name,
+          : field.name === 'edges' && id === 'fluted-glass'
+            ? 'Soft edges'
+            : field.name,
     )
   const ordered = (group: ShaderControl['group']) =>
     entry.controls
@@ -167,6 +169,7 @@ export function ShaderProperties({
     if (kind === 'choice') {
       const values = Object.keys(field.options)
       const active = typeof value === 'string' && values.includes(value) ? value : (values[0] ?? '')
+      const customMask = name === 'shape' && mask && !!settings.image
       return name === 'fit' && field.group === 'image' ? (
         <div key={name} className="mt-2 space-y-1 text-caption text-ink-soft">
           <span>{label}</span>
@@ -183,7 +186,8 @@ export function ShaderProperties({
           <span>{label}</span>
           <SelectField
             label={label}
-            value={active}
+            value={customMask ? null : active}
+            placeholder={customMask ? tr('Custom mask') : undefined}
             options={values.map((option) => ({ value: option, label: tr(option) }))}
             onChange={(next) => void commit(name, next)}
           />
@@ -207,7 +211,7 @@ export function ShaderProperties({
 
   return (
     <fieldset className="min-w-0" disabled={locked} aria-label={title} data-shader-inspector={id}>
-      {status && !['ready', 'loading'].includes(status) && (
+      {status && !['ready', 'loading', 'offscreen'].includes(status) && (
         <p role="status" className="px-3 pt-2 text-caption text-accent-ink" title={status}>
           {tr('Shader preview unavailable')}
         </p>
@@ -261,7 +265,11 @@ export function ShaderProperties({
               onClick={() => fileInput.current?.click()}
             >
               {texture ? (
-                <img className="size-7 shrink-0 rounded-tag bg-paper-deep object-contain" src={texture} alt="" />
+                <img
+                  className="size-7 shrink-0 rounded-tag bg-paper-deep object-contain"
+                  src={settings.image?.preview?.startsWith('data:image/png;base64,') ? settings.image.preview : texture}
+                  alt=""
+                />
               ) : (
                 <ImageIcon size="rail" />
               )}
@@ -453,7 +461,7 @@ function ShaderColor({ label, color, onChange }: { label: string; color: string;
       .padStart(2, '0')
   const rgb = `#${hex(r)}${hex(g)}${hex(b)}`
   return (
-    <div className="grid min-w-0 flex-1 grid-cols-[1fr_48px] gap-1">
+    <div className="grid min-w-0 flex-1 grid-cols-[1fr_56px] gap-1">
       <ColorField label={label} value={rgb} onCommit={(next) => onChange((next ?? rgb) + hex(next ? a : 0))} />
       <NumberField
         label={`${label} · ${translateShader(locale, 'Color opacity')}`}

@@ -14,7 +14,12 @@ export async function cliManifest() {
 }
 
 export async function bundleCli(outfile) {
-  const [{ version }, license] = await Promise.all([cliManifest(), readFile(new URL('LICENSE', root), 'utf8')])
+  const [{ version }, license, shaderLicense, shaderNotice] = await Promise.all([
+    cliManifest(),
+    readFile(new URL('LICENSE', root), 'utf8'),
+    readFile(new URL('public/shaders/LICENSE', root), 'utf8'),
+    readFile(new URL('public/shaders/NOTICE', root), 'utf8'),
+  ])
   await build({
     entryPoints: [fileURLToPath(new URL('cli/doop.ts', root))],
     outfile,
@@ -26,7 +31,12 @@ export async function bundleCli(outfile) {
     banner: {
       js: '#!/usr/bin/env node\nimport { createRequire } from "node:module";\nconst require = createRequire(import.meta.url);',
     },
-    define: { DOOP_CLI_VERSION: JSON.stringify(version), DOOP_RUNTIME_LICENSE: JSON.stringify(license) },
+    define: {
+      DOOP_CLI_VERSION: JSON.stringify(version),
+      DOOP_RUNTIME_LICENSE: JSON.stringify(license),
+      DOOP_PAPER_SHADERS_LICENSE: JSON.stringify(shaderLicense),
+      DOOP_PAPER_SHADERS_NOTICE: JSON.stringify(shaderNotice),
+    },
     minify: false,
   })
 }

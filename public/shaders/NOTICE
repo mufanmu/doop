@@ -3,3 +3,8 @@ Copyright 2026 Paper
 
 Powered by Paper Shaders:
 https://shaders.paper.design
+
+The Doop catalogue uses 30 preview images and the flowers sample from
+docs/public/ in Paper Shaders commit 0b37965274993bdc37217cdb70bbbed6360a3b40.
+The bundled heatmap mask is a PNG rasterization of
+docs/public/images/logos/diamond.svg at the same revision.

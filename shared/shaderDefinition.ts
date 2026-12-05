@@ -75,7 +75,7 @@ export function readShaderDefinition(attributes: ShaderAttributes, lookup: (id: 
     const source = include(entry, [])
     const vertex = vertexEntry ? include(vertexEntry, []) : undefined
     const uniforms = Object.fromEntries(
-      entries(attributes.uniforms, 32).map(([key, value]): [string, ShaderUniform] => {
+      entries(attributes.uniforms, vertex ? 64 : 32).map(([key, value]): [string, ShaderUniform] => {
         if (float(value) || typeof value === 'boolean' || vector(value)) return [key, value]
         if (
           Array.isArray(value) &&

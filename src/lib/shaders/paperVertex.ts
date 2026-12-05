@@ -1,4 +1,4 @@
-/** Vertex shader for the shader mount */
+/** Unmodified GLSL from Paper Shaders 0.0.84. See public/shaders/LICENSE and NOTICE. */
 // language=GLSL
 export const vertexShaderSource = `#version 300 es
 precision mediump float;

@@ -53,6 +53,37 @@ afterAll(async () => {
   await Promise.all([source?.stop(), target?.stop()])
 })
 
+it('keeps shader texture URLs local on restore and leaves inline image data intact', async () => {
+  const canvas = await json<Canvas>(owner.post('/api/canvases', { name: 'Shader backup' }))
+  const texture = await json<{ url: string }>(
+    owner.req(`/api/canvases/${canvas.id}/assets`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'image/png' },
+      body: new Uint8Array(demo.current.bytes),
+    }),
+  )
+  // The double slash appears inside base64, where it cannot introduce a URL.
+  const inline = 'data:image/png;base64,AAAA+//a/AAAAAAAAAA=='
+  const textures = JSON.stringify({ u_image: texture.url, u_noiseTexture: inline }).replaceAll('"', '&quot;')
+  await json<Frame>(
+    owner.post(`/api/canvases/${canvas.id}/frames`, {
+      html: `<canvas ${DOOP_ATTR.shaderTextures}="${textures}"></canvas>`,
+      name: 'Shader texture test',
+    }),
+  )
+  const response = await owner.post(`/api/project-backups/${canvas.id}/download`, { includeFonts: false })
+  expect(response.ok).toBe(true)
+  const archive = Buffer.from(await response.arrayBuffer())
+  expect(manifestOf(archive).linked).toEqual([])
+  expect((await restore(receiver, archive)).ok).toBe(true)
+  const reopened = await json<Canvas>(receiver.get(`/api/canvases/${canvas.id}`))
+  const assetPath = new URL(texture.url, source.base).pathname
+  expect(reopened.frames[0]?.html).toContain(inline)
+  expect(reopened.frames[0]?.html).toContain(assetPath)
+  expect(reopened.frames[0]?.html).not.toContain(source.base)
+  expect((await receiver.get(assetPath)).ok).toBe(true)
+})
+
 it('keeps credentials and unrelated projects out and refuses cross-origin or non-owner backups', async () => {
   const other = await json<Canvas>(owner.post('/api/canvases', { name: 'UNRELATED_BACKUP_TEST' }))
   const key = await json<{ secret: string }>(owner.post('/api/agent-keys', { name: 'Backup boundary test' }))

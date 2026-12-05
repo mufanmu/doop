@@ -107,6 +107,43 @@ describe.skipIf(!findBrowserPath())('frame runtime body attributes', () => {
     await child.waitForSelector('canvas[data-v-shader-status="missing-shader-source:missing"]')
   })
 
+  it('keeps a copied shader program scoped to its canvas and updates its palette', async () => {
+    const layer = (id: string, rgb: [number, number, number]) => `
+      <canvas id="${id}" width="32" height="16" style="width:32px;height:16px"
+        data-doop-shader="fragment" data-doop-shader-vertex="vertex"
+        data-doop-shader-uniforms='{"u_colors":[[0,0,0,1],[${rgb.join(',')},1]],"u_variant":true}'>
+        <script type="text/x-glsl" data-doop-shader-source="vertex">#version 300 es
+          layout(location=0) in vec4 a_position;
+          void main(){gl_Position=a_position;}
+        </script>
+        <script type="text/x-glsl" data-doop-shader-source="fragment">#version 300 es
+          precision lowp float;
+          uniform vec4 u_colors[2];
+          uniform bool u_variant;
+          out vec4 frag;
+          void main(){frag=u_variant?u_colors[1]:u_colors[0];}
+        </script>
+      </canvas>`
+    const document = (rgb: [number, number, number]) =>
+      `<body>${layer('first', rgb)}${layer('second', [0, 0, 1])}</body>`
+    const child = page.frames().find((frame) => frame !== page.mainFrame())!
+    const pixel = async (id: string) => {
+      await child.waitForSelector(`#${id}[data-v-shader-status="ready"]`)
+      return child.$eval(`canvas#${id}`, (canvas) => {
+        const gl = canvas.getContext('webgl2')!
+        const rgba = new Uint8Array(4)
+        gl.readPixels(2, 2, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, rgba)
+        return [...rgba]
+      })
+    }
+    await render(document([1, 0, 0]))
+    expect(await pixel('first')).toEqual([255, 0, 0, 255])
+    expect(await pixel('second')).toEqual([0, 0, 255, 255])
+    await render(document([0, 1, 0]))
+    expect(await pixel('first')).toEqual([0, 255, 0, 255])
+    expect(await pixel('second')).toEqual([0, 0, 255, 255])
+  })
+
   // A frame is an artboard: content taller than it still scrolls, but no
   // scrollbar ever eats into its width, even when the design asks for one.
   it('never shows a scrollbar on the frame', async () => {

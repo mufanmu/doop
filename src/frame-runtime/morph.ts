@@ -11,7 +11,7 @@ import { rebaseStyleEdits } from './styles'
    only changed elements are touched, so updates render in place with no
    white reload flash. */
 
-const shaders = shadersForDocument(document, URL.parse(document.referrer)?.origin)
+const shaders = shadersForDocument(document, URL.parse(document.referrer)?.origin, false, true)
 
 export function shaderPreview(canvas: HTMLCanvasElement, edit?: { uniforms: string; speed: string; time: string }) {
   if (edit) void shaders.refresh(canvas, edit)
