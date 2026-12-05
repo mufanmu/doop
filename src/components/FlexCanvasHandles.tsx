@@ -58,7 +58,7 @@ export function FlexCanvasHandles({ frame, selector }: { frame: Frame; selector:
         layout="inline"
         aria-label={label}
         className={cn(
-          'group pointer-events-auto absolute z-[5] grid size-5 touch-none place-items-center',
+          'group/flex-handle pointer-events-auto absolute z-[5] grid size-5 touch-none place-items-center',
           across ? 'cursor-ew-resize' : 'cursor-ns-resize',
         )}
         style={{
@@ -97,11 +97,11 @@ export function FlexCanvasHandles({ frame, selector }: { frame: Frame; selector:
       >
         <span
           className={cn(
-            'rounded-tag bg-brand shadow-[0_0_0_1px_white] group-hover:scale-125',
+            'rounded-tag bg-brand shadow-[0_0_0_1px_white] group-hover/flex-handle:scale-125',
             across ? 'h-3 w-0.5' : 'h-0.5 w-3',
           )}
         />
-        <span className="pointer-events-none absolute bottom-full left-1/2 hidden -translate-x-1/2 whitespace-nowrap rounded-tag bg-brand px-1.5 py-0.5 text-caption text-white group-focus-visible:block group-hover:block group-active:block">
+        <span className="pointer-events-none absolute bottom-full left-1/2 hidden -translate-x-1/2 whitespace-nowrap rounded-tag bg-brand px-1.5 py-0.5 text-caption text-white group-focus-visible/flex-handle:block group-hover/flex-handle:block group-active/flex-handle:block">
           {label}
         </span>
       </Pressable>
