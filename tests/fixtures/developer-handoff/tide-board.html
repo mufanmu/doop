@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+      @font-face {
+        font-family: TideArchive;
+        src: url('https://example.invalid/TideArchive.woff2') format('woff2');
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        color: #eff8f3;
+        background: #101e27;
+        font:
+          15px/1.5 system-ui,
+          sans-serif;
+      }
+      main {
+        max-width: 704px;
+        margin: auto;
+        padding: 28px 24px 32px;
+      }
+      h1 {
+        margin: 7px 0 4px;
+        font:
+          650 38px/1.18 TideArchive,
+          system-ui,
+          sans-serif;
+      }
+      p {
+        margin: 0;
+      }
+      header p,
+      .caption {
+        color: #becfc9;
+      }
+      .station {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        color: var(--tide-accent);
+        font-size: 13px;
+      }
+      svg {
+        display: block;
+      }
+      .hero {
+        position: relative;
+        margin: 22px 0 15px;
+        overflow: hidden;
+        border-radius: 12px;
+        background: #103a48;
+      }
+      .hero canvas {
+        display: block;
+        width: 100%;
+        height: 176px;
+      }
+      .hero .caption {
+        position: absolute;
+        right: 12px;
+        bottom: 10px;
+        padding: 4px 8px;
+        background: #0b243b;
+        border-radius: 4px;
+      }
+      .readings {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: var(--tide-gap);
+      }
+      .materials {
+        display: grid;
+        grid-template-columns: 1.2fr 1fr 1fr;
+        gap: var(--tide-gap);
+        margin: 18px 0;
+      }
+      .materials article {
+        background: #1a3038;
+        border-radius: 9px;
+        padding: 10px;
+      }
+      .materials article p {
+        color: #bed3cf;
+        margin-top: 7px;
+        font-size: 12px;
+      }
+      .sample {
+        display: block;
+        width: 100%;
+        height: 55px;
+        object-fit: cover;
+        border-radius: 4px;
+      }
+      .material-bg {
+        background: #0e222d url('{{background}}') center / cover;
+      }
+      .material-inline {
+        display: flex;
+        align-items: center;
+        justify-content: space-around;
+        background: #10232d;
+      }
+      .material-inline img,
+      .material-inline svg {
+        width: 22px;
+        height: 22px;
+      }
+      button {
+        padding: 9px 13px;
+        min-height: 40px;
+        border-radius: 6px;
+        border: 1px solid #569f8f;
+        font: inherit;
+        color: #eff8f3;
+        background: #173e43;
+        cursor: pointer;
+      }
+      a {
+        color: #b9cccf;
+        font-size: 13px;
+      }
+      footer {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        flex-wrap: wrap;
+      }
+      @media (max-width: 520px) {
+        .readings {
+          grid-template-columns: 1fr;
+        }
+        .hero canvas {
+          height: 142px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main data-doop-id="tidemn">
+      <header>
+        <p class="station">
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+            <defs>
+              <linearGradient id="station-beam">
+                <stop stop-color="#73dfc8" />
+                <stop offset="1" stop-color="#4ea5db" />
+              </linearGradient>
+              <symbol id="station-pin" viewBox="0 0 24 24">
+                <path d="M12 1 22 7 22 17 12 23 2 17 2 7Z" fill="url(#station-beam)" />
+                <image x="8" y="8" width="8" height="8" href="{{inline}}" />
+              </symbol>
+            </defs>
+            <use id="station-local" href="#station-pin" />
+          </svg>
+          东岸观测站
+        </p>
+        <h1>潮汐记录</h1>
+        <p>核对岸线观测，再同步现场记录。</p>
+      </header>
+      <section class="hero" aria-label="潮面动态">
+        {{shader}}
+        <p class="caption">潮面动态</p>
+      </section>
+      <div class="readings">
+        <doop-use component="ReadingCard" id="readaa" label="东岸浮标">
+          <template slot="detail"><span data-doop-id="tidesl">现场已复核</span></template>
+        </doop-use>
+        <doop-use component="ReadingCard" id="readbb"></doop-use>
+      </div>
+      <section class="materials" aria-label="观测素材">
+        <article>
+          <img class="sample" id="imported-image" src="{{imported}}" alt="码头和岸线" />
+          <p>导入图</p>
+        </article>
+        <article>
+          <div class="sample material-bg" id="background-image"></div>
+          <p>背景图</p>
+        </article>
+        <article>
+          <div class="sample material-inline">
+            <img id="inline-image" src="{{inline}}" alt="观测色样" />
+            <svg viewBox="0 0 24 24" aria-label="浮标图标"><use id="station-external" href="{{symbol}}#buoy" /></svg>
+          </div>
+          <p>内联图与矢量</p>
+        </article>
+      </section>
+      <footer>
+        <button id="detail-link" type="button" data-doop-on="click" data-doop-action="navigate:{{detail}}">
+          查看观测详情
+        </button>
+        <a href="https://example.invalid/tide-source">测站资料</a>
+      </footer>
+      <script>
+        globalThis.tideAuthoredScriptRan = true
+      </script>
+    </main>
+  </body>
+</html>

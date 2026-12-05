@@ -173,6 +173,12 @@ node public/cli/doop.mjs handoff export --server "$DOOP_LOCAL_ORIGIN" --canvas "
 node public/cli/doop.mjs handoff verify v1
 ```
 
+For a package with the editable source, download a project backup from the local Doop Home screen after
+the edits have settled. Add `--project-backup ./canvas.doop-backup` to the export command. Doop checks
+the backup, canvas ID, and artboard, component and token revisions. To edit on another device, restore
+`editable/project.doop-backup` from Home in a local Doop that supports the exported features. Restore
+different editions of the same project into separate local data directories.
+
 Export uses the usual agent key and canvas access. A linked directory can supply the canvas ID. The command opens
 one read of the current ready artboards and their shared resources. Each artboard records its reviewed and current
 revision. The manifest includes the package revision, layout declarations, actual CSS breakpoints, tokens and theme
@@ -186,11 +192,25 @@ scroll. The manifest retains the other actions and transitions. Artboard scripts
 disabled in the preview. The raw design text is under `source/`. The generated stylesheet exposes the style
 blocks in order; inline declarations stay in the preview markup and layout inventory.
 
-Uploaded Doop image assets travel with their original bytes and hashes. Linked media remain listed with their
-source. A custom font can travel with its license using `--font-licenses licenses.json`, where the file maps
+Doop image files, authored inline images, CSS backgrounds and managed raster textures travel with their
+original bytes and hashes. The preview renders local SVG symbols and can incorporate an uploaded SVG sprite
+with its internal SVG references and managed image dependencies. It lists removed SVG features and unresolved
+dependencies. Third-party and proxy links stay in the manifest. A custom font can travel with its license using
+`--font-licenses licenses.json`, where the file maps
 `"/a/<font-asset-id>.woff2"` to a license text file path relative to the JSON. Provide licenses that permit
-redistribution. The manifest records omitted faces and the design's fallback stack. System-font availability
-depends on the device opening the package.
+redistribution for every uploaded font included in an editable backup. An editable backup with inline fonts
+can be restored separately within its authorized use. The manifest records omitted faces and the design's
+fallback stack. System-font availability depends on the device opening the package.
+
+Doop HTML artboard shaders carry their original GLSL, module files, parameters, timing,
+textures and Doop's shader runtime. Open the package's `index.html` for WebGL and its rendering status.
+Unrecognized canvases and effects the offline renderer cannot recreate are reported in the manifest or at load.
+[HTML artboard shaders](artboard-shaders.md)
+
+Commit the exported directory as one unit, including `.gitattributes`, and tag each edition. The same directory
+or its complete ZIP can be copied through an SMB share. Verify the folder after checkout or extraction with
+`doop handoff verify`. A missing asset or Git LFS pointer fails package verification when it stands in for a
+required packaged file. [UGREEN SMB setup](https://support.ugnas.com/detail/article/zh-CN/359)
 
 After the design changes, approve the revised artboard again and export with the original package as `--base`.
 
@@ -207,9 +227,8 @@ generated directory. Install, compare and roll back using the package files alon
 sides, exit code 3 leaves the installed directory in place and prints a sibling directory containing the base,
 local and incoming copies. Review those copies before retrying. Package hashes detect accidental changes to files.
 
-Developer handoff directories are design references and generated files. Restore an editable Doop project from
-its project backup. The canvas's frame history restores earlier artboard content separately from the generated
-files and shared token values.
+The canvas's frame history restores earlier artboard content. The `rollback` command restores the files installed
+in the generated directory.
 
 ### Exit codes
 

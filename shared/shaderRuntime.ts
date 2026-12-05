@@ -8,6 +8,7 @@ function createShaderRenderer(
   glslType: string,
   read: typeof readShaderDefinition,
   assetOrigin?: string,
+  composite = false,
 ) {
   const view = doc.defaultView!
   const surfaces = new Map<HTMLCanvasElement, ReturnType<typeof mount>>()
@@ -53,6 +54,43 @@ function createShaderRenderer(
       const responsive = !!original.vertex
       if (!responsive && (!canvas.width || !canvas.height || canvas.width > 2048 || canvas.height > 2048))
         throw new Error('invalid-shader-canvas-size')
+      // An offline artboard has scripts disabled. Its parent renders to a
+      // separate buffer and paints the result as canvas fallback content.
+      const surface = composite ? doc.createElement('canvas') : canvas
+      const presentation = composite ? doc.createElement('img') : null
+      let published = ''
+      let publishing = false
+      let lastPublish = 0
+      if (presentation) {
+        surface.width = canvas.width
+        surface.height = canvas.height
+        presentation.alt = ''
+        presentation.setAttribute('data-v-shader-presentation', '')
+        presentation.style.cssText = 'display:block;width:100%;height:100%;object-fit:fill'
+        cleanups.push(() => {
+          if (published) URL.revokeObjectURL(published)
+          presentation.remove()
+        })
+      }
+      async function present(now: number, force = false) {
+        if (!presentation || publishing || (!force && lastPublish && now - lastPublish < 1000 / 24)) return
+        publishing = true
+        try {
+          const blob = await new Promise<Blob | null>((resolve) => surface.toBlob(resolve))
+          if (disposed) return
+          if (!blob) throw new Error('shader-presentation-unavailable')
+          const url = URL.createObjectURL(blob)
+          const previous = published
+          published = url
+          presentation.src = url
+          if (previous) URL.revokeObjectURL(previous)
+          await presentation.decode()
+          if (!disposed && !presentation.parentNode) canvas.append(presentation)
+          lastPublish = now
+        } finally {
+          publishing = false
+        }
+      }
       const options = {
         preserveDrawingBuffer: true,
         premultipliedAlpha: responsive,
@@ -60,7 +98,7 @@ function createShaderRenderer(
         depth: false,
         stencil: false,
       }
-      const gl = canvas.getContext(responsive ? 'webgl2' : 'webgl', options) as WebGLRenderingContext | null
+      const gl = surface.getContext(responsive ? 'webgl2' : 'webgl', options) as WebGLRenderingContext | null
       if (!gl) throw new Error('webgl-unavailable')
       const program = gl.createProgram()
       if (!program) throw new Error('webgl-program-unavailable')
@@ -80,11 +118,11 @@ function createShaderRenderer(
         surfaces.delete(canvas)
         void refresh()
       }
-      canvas.addEventListener('webglcontextlost', contextLost)
-      canvas.addEventListener('webglcontextrestored', contextRestored)
+      surface.addEventListener('webglcontextlost', contextLost)
+      surface.addEventListener('webglcontextrestored', contextRestored)
       cleanups.push(() => {
-        canvas.removeEventListener('webglcontextlost', contextLost)
-        canvas.removeEventListener('webglcontextrestored', contextRestored)
+        surface.removeEventListener('webglcontextlost', contextLost)
+        surface.removeEventListener('webglcontextrestored', contextRestored)
       })
       const lowPrecision =
         responsive && (gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.MEDIUM_FLOAT)?.precision ?? 23) < 23
@@ -199,7 +237,7 @@ function createShaderRenderer(
             2048 / height,
             Math.sqrt(4_194_304 / (width * height)),
           )
-          if (!canvas.hasAttribute('data-v-shader-size')) {
+          if (!composite && !canvas.hasAttribute('data-v-shader-size')) {
             canvas.setAttribute(
               'data-v-shader-size',
               JSON.stringify([canvas.getAttribute('width'), canvas.getAttribute('height')]),
@@ -207,14 +245,15 @@ function createShaderRenderer(
           }
           const w = Math.max(1, Math.round(width * density))
           const h = Math.max(1, Math.round(height * density))
-          if (canvas.width !== w) canvas.width = w
-          if (canvas.height !== h) canvas.height = h
+          if (surface.width !== w) surface.width = w
+          if (surface.height !== h) surface.height = h
         }
-        gl!.uniform2f(resolution, canvas.width, canvas.height)
+        gl!.uniform2f(resolution, surface.width, surface.height)
         gl!.uniform1f(pixelRatio, density)
-        gl!.viewport(0, 0, canvas.width, canvas.height)
+        gl!.viewport(0, 0, surface.width, surface.height)
       }
       resize()
+      let firstDraw = true
       draw = (now) => {
         view.cancelAnimationFrame(animation)
         animation = 0
@@ -226,6 +265,14 @@ function createShaderRenderer(
         gl.clear(gl.COLOR_BUFFER_BIT)
         gl.uniform1f(time, phase)
         gl.drawArrays(gl.TRIANGLES, 0, 3)
+        if (presentation && !firstDraw) {
+          void present(now, !moving).catch(() => {
+            if (!disposed) {
+              dispose()
+              setStatus(canvas, 'shader-presentation-failed')
+            }
+          })
+        }
         if (moving) animation = view.requestAnimationFrame(draw)
       }
       if (responsive) {
@@ -260,6 +307,9 @@ function createShaderRenderer(
       })
       redraw()
       if (gl.getError() !== gl.NO_ERROR) throw new Error('shader-draw-failed')
+      await present(last, true)
+      if (disposed) return
+      firstDraw = false
       setStatus(canvas, 'ready')
     })().catch((error: unknown) => {
       if (!disposed) {
@@ -357,12 +407,12 @@ function createShaderRenderer(
   }
 }
 
-export function shadersForDocument(doc: Document, assetOrigin?: string) {
-  return createShaderRenderer(doc, DOOP_ATTR, GLSL_TYPE, readShaderDefinition, assetOrigin)
+export function shadersForDocument(doc: Document, assetOrigin?: string, composite = false) {
+  return createShaderRenderer(doc, DOOP_ATTR, GLSL_TYPE, readShaderDefinition, assetOrigin, composite)
 }
 
 /** A factory expression for the trusted browser shell and the server renderer. No frame text is code. */
 export function shaderRuntimeExpression(): string {
   const attrs = Object.fromEntries(Object.entries(DOOP_ATTR).filter(([name]) => name.startsWith('shader')))
-  return `(doc, origin) => (${createShaderRenderer.toString()})(doc, ${JSON.stringify(attrs)}, ${JSON.stringify(GLSL_TYPE)}, ${readShaderDefinition.toString()}, origin)`
+  return `(doc, origin, composite) => (${createShaderRenderer.toString()})(doc, ${JSON.stringify(attrs)}, ${JSON.stringify(GLSL_TYPE)}, ${readShaderDefinition.toString()}, origin, composite)`
 }
