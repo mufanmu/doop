@@ -59,6 +59,7 @@ try {
   async function samples() {
     return drawing.$$eval(vectors, (layers) =>
       layers.map((layer) => {
+        const { document, getComputedStyle } = globalThis
         const path = layer.querySelector('path')
         const box = layer.getBoundingClientRect()
         const parent = layer.parentElement.getBoundingClientRect()
@@ -99,7 +100,7 @@ try {
     try {
       await page.waitForFunction(
         (name) =>
-          [...document.querySelectorAll('[data-row-key][aria-selected="true"]')].some((row) =>
+          [...globalThis.document.querySelectorAll('[data-row-key][aria-selected="true"]')].some((row) =>
             row.innerText.includes(name),
           ),
         {},
@@ -121,7 +122,7 @@ try {
   const at = await point(initial[0])
   await page.mouse.click(...at)
   await page.waitForFunction(() =>
-    [...document.querySelectorAll('[data-row-key][aria-selected="true"]')].some((row) =>
+    [...globalThis.document.querySelectorAll('[data-row-key][aria-selected="true"]')].some((row) =>
       row.innerText.includes('multi-path'),
     ),
   )
