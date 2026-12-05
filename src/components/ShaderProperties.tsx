@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { getShaderColorFromString } from '@paper-design/shaders'
 import type { Frame } from '../../shared/types'
 import { onFrameChange, requestFrame } from '../lib/frameBridge'
 import { useLocale } from '../lib/i18n'
@@ -8,8 +7,10 @@ import { uploadShaderImage } from '../lib/shaders/assets'
 import { editShaderValue, findShader, shaderPreset } from '../lib/shaders/document'
 import { previewShaderEdit, saveShaderEdit } from '../lib/shaders/edits'
 import { translateShader } from '../lib/shaders/labels'
-import type { ShaderControl, ShaderNumber, ShaderValue } from '../lib/shaders/types'
+import { shaderPalette } from '../lib/shaders/palette'
+import type { ShaderControl, ShaderNumber, ShaderSettings, ShaderValue } from '../lib/shaders/types'
 import { cn } from '../lib/utils'
+import { ShaderColor } from './ShaderColor'
 import { Button } from './ui/button'
 import {
   ArrowDownIcon,
@@ -17,14 +18,33 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
   ImageIcon,
+  MinusIcon,
+  PipetteIcon,
   PlusIcon,
   TrashIcon,
 } from './ui/icons'
 import { Input } from './ui/input'
-import { ColorField, NumberField, PropertyRow, PropertySection, SelectField } from './ui/property-field'
+import { NumberField, PropertyRow, PropertySection, SelectField } from './ui/property-field'
 import { Segmented, SegmentedItem } from './ui/segmented'
-import { Switch } from './ui/switch'
 import './ShaderProperties.css'
+
+const parameterGroups = [
+  { group: 'folds', title: 'Folds', strengths: ['folds'], initial: { folds: 0.4 } },
+  { group: 'wrinkles', title: 'Wrinkles', strengths: ['wrinkles'], initial: { wrinkles: 0.4 } },
+  { group: 'crumples', title: 'Crumples', strengths: ['crumples'], initial: { crumples: 0.4 } },
+  {
+    group: 'distortion',
+    title: 'Distortion',
+    strengths: ['distortion'],
+    initial: { distortion: 0.5, distortionShift: 0, distortionFreq: 12 },
+  },
+  {
+    group: 'grain',
+    title: 'Grain',
+    strengths: ['grainMixer', 'grainOverlay'],
+    initial: { grainMixer: 0.1, grainOverlay: 0.1, grainSize: 0.1 },
+  },
+] as const
 
 export function ShaderProperties({
   frame,
@@ -42,11 +62,13 @@ export function ShaderProperties({
   const [status, setStatus] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
   const [imageError, setImageError] = useState(false)
+  const [sampling, setSampling] = useState(false)
+  const [paletteError, setPaletteError] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
   const imageMode = entry.image
   const mask = imageMode?.endsWith('mask')
+  const shapeInImage = entry.controls.find(({ name, group }) => name === 'shape' && group === 'image')
   const imageFit = entry.controls.find(({ name, group }) => name === 'fit' && group === 'image')
-  const builtInMaskFit = mask && !settings.image ? imageFit : undefined
   const title = tr(entry.name)
   useEffect(() => {
     let stopped = false
@@ -123,7 +145,9 @@ export function ShaderProperties({
   function editPalette(name: string, edit: (current: string[]) => string[]) {
     const initial = settings.values[name]
     if (locked || !Array.isArray(initial)) return
-    preview(name, edit(initial))
+    const updated = edit(initial)
+    if (updated === initial) return
+    preview(name, updated)
     void saveShaderEdit(frame, selector, (previous) => {
       const current = previous.settings.values[name]
       return {
@@ -131,6 +155,39 @@ export function ShaderProperties({
         settings: Array.isArray(current) ? editShaderValue(previous.settings, name, edit(current)) : previous.settings,
       }
     })
+  }
+
+  async function samplePalette(name: string, max: number) {
+    if (locked) return
+    setSampling(true)
+    setPaletteError(false)
+    try {
+      const colors = await shaderPalette(frame.id, selector)
+      if (!colors.length) {
+        setPaletteError(true)
+        return
+      }
+      editPalette(name, (current) => {
+        const newColors = colors.filter((color) => !current.some((entry) => entry.toLowerCase().slice(0, 7) === color))
+        if (!newColors.length || current.length >= max) return current
+        return [...current, ...newColors.slice(0, Math.max(0, max - current.length)).reverse()]
+      })
+    } catch {
+      setPaletteError(true)
+    } finally {
+      setSampling(false)
+    }
+  }
+
+  function setParameters(values: Record<string, ShaderValue>) {
+    if (locked) return
+    const apply = (current: ShaderSettings): ShaderSettings => ({
+      ...current,
+      preset: null,
+      values: { ...current.values, ...values },
+    })
+    previewShaderEdit(frame, selector, apply(settings))
+    void saveShaderEdit(frame, selector, (previous) => ({ ...previous, settings: apply(previous.settings) }))
   }
 
   const fieldLabel = (field: ShaderControl) =>
@@ -141,7 +198,7 @@ export function ShaderProperties({
           ? 'Flute angle'
           : field.name === 'edges' && id === 'fluted-glass'
             ? 'Soft edges'
-            : field.name,
+            : (field.label ?? field.name),
     )
   const ordered = (group: ShaderControl['group']) =>
     entry.controls
@@ -172,25 +229,21 @@ export function ShaderProperties({
     if (kind === 'choice') {
       const values = Object.keys(field.options)
       const active = typeof value === 'string' && values.includes(value) ? value : (values[0] ?? '')
-      const customMask = name === 'shape' && mask && !!settings.image
-      return name === 'fit' && field.group === 'image' ? (
-        <div key={name} className="mt-2 space-y-1 text-caption text-ink-soft">
-          <span>{label}</span>
-          <Segmented value={active} aria-label={label} onValueChange={(next) => void commit(name, next)}>
-            {['contain', 'cover'].map((option) => (
-              <SegmentedItem className="flex-1 sm:flex-1" key={option} value={option}>
-                {tr(option)}
-              </SegmentedItem>
-            ))}
-          </Segmented>
-        </div>
+      const fit = name === 'fit' && field.group === 'image'
+      return fit || field.segmented ? (
+        <ShaderSegments
+          key={name}
+          label={label}
+          value={active}
+          options={(fit ? ['contain', 'cover'] : values).map((option) => ({ value: option, label: tr(option) }))}
+          onChange={(next) => void commit(name, next)}
+        />
       ) : (
         <div key={name} className="space-y-1 text-caption text-ink-soft">
           {!(name === 'shape' && field.group === 'image') && <span>{label}</span>}
           <SelectField
             label={label}
-            value={customMask ? null : active}
-            placeholder={customMask ? tr('Custom mask') : undefined}
+            value={active}
             options={values.map((option) => ({ value: option, label: tr(option) }))}
             onChange={(next) => void commit(name, next)}
           />
@@ -199,17 +252,53 @@ export function ShaderProperties({
     }
     if (kind === 'boolean' && typeof value === 'boolean')
       return (
-        <PropertyRow label={label} key={name}>
-          <Switch
-            className="ml-auto"
-            aria-label={label}
-            size="sm"
-            checked={value}
-            onCheckedChange={(next) => void commit(name, next)}
-          />
-        </PropertyRow>
+        <ShaderSegments
+          key={name}
+          label={label}
+          value={value ? 'on' : 'off'}
+          options={['off', 'on'].map((option) => ({ value: option, label: tr(option) }))}
+          onChange={(next) => void commit(name, next === 'on')}
+        />
       )
     return null
+  }
+
+  const resetPreview = () => previewShaderEdit(frame, selector, settings)
+
+  function renderOptionalGroup({ group, title, strengths, initial }: (typeof parameterGroups)[number]) {
+    const fields = ordered(group)
+    if (!fields.length) return null
+    const enabled = strengths.some((name) => Number(settings.values[name]) > 0)
+    const activation =
+      id === 'halftone-dots' && group === 'grain' ? { grainMixer: 0.2, grainOverlay: 0.2, grainSize: 0.5 } : initial
+    return (
+      <PropertySection
+        key={group}
+        title={tr(title)}
+        action={
+          <Button
+            variant="bare"
+            size="icon-sm"
+            aria-label={`${tr(enabled ? 'Disable' : 'Enable')} ${tr(title)}`}
+            aria-expanded={enabled}
+            className="size-6"
+            onClick={() =>
+              setParameters(
+                enabled
+                  ? Object.fromEntries(strengths.map((name) => [name, 0]))
+                  : Object.fromEntries(
+                      Object.entries(activation).filter(([name]) => fields.some((field) => field.name === name)),
+                    ),
+              )
+            }
+          >
+            {enabled ? <MinusIcon size="rail" /> : <PlusIcon size="rail" />}
+          </Button>
+        }
+      >
+        {enabled && <div className="grid gap-1.5">{fields.map(control)}</div>}
+      </PropertySection>
+    )
   }
 
   return (
@@ -241,9 +330,7 @@ export function ShaderProperties({
       </PropertySection>
       {entry.image && (
         <PropertySection title={tr(mask ? 'Shape' : 'Image')}>
-          {ordered('image')
-            .filter(({ name }) => name !== 'fit')
-            .map(control)}
+          {shapeInImage && !settings.image && control(shapeInImage)}
           <Input
             ref={fileInput}
             aria-label={tr(mask ? 'Choose mask' : 'Choose image')}
@@ -309,26 +396,28 @@ export function ShaderProperties({
               {tr('Could not load this image')}
             </p>
           )}
-          {imageFit && !builtInMaskFit && control(imageFit)}
+          {!mask && (
+            <div className="mt-2 grid gap-1.5">
+              {imageFit && control(imageFit)}
+              {ordered('image')
+                .filter(({ name }) => name !== 'fit' && name !== 'shape')
+                .map(control)}
+            </div>
+          )}
         </PropertySection>
       )}
       <PropertySection title={tr('Parameters')}>
         <div className="grid gap-1.5">{ordered('parameters').map(control)}</div>
       </PropertySection>
-      {(['grain', 'margin'] as const).map((group) => {
-        const controls = ordered(group)
-        return (
-          controls.length > 0 && (
-            <ShaderDisclosure
-              key={group}
-              initiallyOpen={controls.some((field) => Number(settings.values[field.name]) > 0)}
-              title={tr(group === 'grain' ? 'Grain' : 'Margins')}
-            >
-              {controls.map(control)}
-            </ShaderDisclosure>
-          )
-        )
-      })}
+      {id !== 'halftone-cmyk' && parameterGroups.map(renderOptionalGroup)}
+      {ordered('margin').length > 0 && (
+        <ShaderDisclosure
+          initiallyOpen={ordered('margin').some(({ name }) => Number(settings.values[name]) > 0)}
+          title={tr('Margins')}
+        >
+          {ordered('margin').map(control)}
+        </ShaderDisclosure>
+      )}
       {ordered('transform').length > 0 && (
         <PropertySection title={tr('Transform')}>
           <div className="grid gap-1.5">{ordered('transform').map(control)}</div>
@@ -342,33 +431,58 @@ export function ShaderProperties({
             if (field.kind === 'color' && typeof value === 'string')
               return (
                 <PropertyRow key={field.name} label={label}>
-                  <ShaderColor label={label} color={value} onChange={(next) => void commit(field.name, next)} />
+                  <ShaderColor
+                    label={label}
+                    color={value}
+                    onPreview={(next) => preview(field.name, next)}
+                    onCancel={resetPreview}
+                    onChange={(next) => void commit(field.name, next)}
+                  />
                 </PropertyRow>
               )
             if (field.kind !== 'palette' || !Array.isArray(value)) return null
-            const positions = value.map((_, index) => index)
-            if (id === 'mesh-gradient') positions.reverse()
+            const positions = value.map((_, index) => index).reverse()
             return (
               <div key={field.name} className="mb-2">
                 <div className="flex items-center justify-between text-caption text-ink-soft">
                   {label}
-                  <Button
-                    variant="bare"
-                    size="icon-sm"
-                    aria-label={tr('Add color')}
-                    disabled={value.length >= field.max}
-                    onClick={() =>
-                      editPalette(field.name, (colors) => (colors.length < field.max ? [...colors, '#ffffff'] : colors))
-                    }
-                  >
-                    <PlusIcon size="rail" />
-                  </Button>
+                  <div className="flex items-center">
+                    <Button
+                      variant="bare"
+                      size="icon-sm"
+                      aria-label={tr('Sample the shader palette')}
+                      disabled={sampling || value.length >= field.max}
+                      onClick={() => void samplePalette(field.name, field.max)}
+                    >
+                      <PipetteIcon size="rail" />
+                    </Button>
+                    <Button
+                      variant="bare"
+                      size="icon-sm"
+                      aria-label={tr('Add color')}
+                      disabled={value.length >= field.max}
+                      onClick={() =>
+                        editPalette(field.name, (colors) =>
+                          colors.length < field.max ? [...colors, colors.at(-1) ?? '#ffffff'] : colors,
+                        )
+                      }
+                    >
+                      <PlusIcon size="rail" />
+                    </Button>
+                  </div>
                 </div>
                 {positions.map((index, visualIndex) => (
                   <div key={index} className="mt-1 grid grid-cols-[1fr_auto] items-center gap-1">
                     <ShaderColor
                       label={`${label} ${visualIndex + 1}`}
                       color={value[index] ?? '#ffffff'}
+                      onPreview={(next) =>
+                        preview(
+                          field.name,
+                          value.map((color, i) => (i === index ? next : color)),
+                        )
+                      }
+                      onCancel={resetPreview}
                       onChange={(next) =>
                         editPalette(field.name, (colors) => colors.map((color, i) => (i === index ? next : color)))
                       }
@@ -414,18 +528,59 @@ export function ShaderProperties({
                     </div>
                   </div>
                 ))}
+                {paletteError && (
+                  <p role="status" className="mt-1 text-caption text-accent-ink">
+                    {tr('Could not sample this shader')}
+                  </p>
+                )}
               </div>
             )
           })}
         </PropertySection>
       )}
-      {(advanced.length > 0 || builtInMaskFit) && (
+      {(['gain', 'flood'] as const).map((group) => {
+        const fields = ordered(group)
+        return (
+          fields.length > 0 && (
+            <PropertySection title={tr(group === 'gain' ? 'Gain' : 'Flood')} key={group}>
+              <div className="grid gap-1.5">{fields.map(control)}</div>
+            </PropertySection>
+          )
+        )
+      })}
+      {id === 'halftone-cmyk' && parameterGroups.map(renderOptionalGroup)}
+      {(advanced.length > 0 || (mask && imageFit)) && (
         <ShaderDisclosure title={tr('Advanced settings')}>
-          {builtInMaskFit && control({ ...builtInMaskFit, group: 'advanced' })}
+          {mask && imageFit && control({ ...imageFit, group: 'advanced' })}
           {advanced.map(control)}
         </ShaderDisclosure>
       )}
     </fieldset>
+  )
+}
+
+function ShaderSegments({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string
+  value: string
+  options: { value: string; label: string }[]
+  onChange: (value: string) => void
+}) {
+  return (
+    <div className="space-y-1 text-caption text-ink-soft">
+      <span>{label}</span>
+      <Segmented value={value} aria-label={label} onValueChange={onChange}>
+        {options.map((option) => (
+          <SegmentedItem className="min-w-0 flex-1 px-1 sm:flex-1" key={option.value} value={option.value}>
+            {option.label}
+          </SegmentedItem>
+        ))}
+      </Segmented>
+    </div>
   )
 }
 
@@ -452,29 +607,6 @@ function ShaderDisclosure({
         {open ? <ChevronDownIcon size="rail" /> : <ChevronRightIcon size="rail" />}
       </Button>
       {open && <div className="grid gap-1.5 pt-1.5 pb-2">{children}</div>}
-    </div>
-  )
-}
-
-function ShaderColor({ label, color, onChange }: { label: string; color: string; onChange: (value: string) => void }) {
-  const { locale } = useLocale()
-  const [r, g, b, a] = getShaderColorFromString(color)
-  const hex = (v: number) =>
-    Math.round(v * 255)
-      .toString(16)
-      .padStart(2, '0')
-  const rgb = `#${hex(r)}${hex(g)}${hex(b)}`
-  return (
-    <div className="grid min-w-0 flex-1 grid-cols-[1fr_56px] gap-1">
-      <ColorField label={label} value={rgb} onCommit={(next) => onChange((next ?? rgb) + hex(next ? a : 0))} />
-      <NumberField
-        label={`${label} · ${translateShader(locale, 'Color opacity')}`}
-        value={Math.round(a * 100)}
-        min={0}
-        max={100}
-        unit="%"
-        onCommit={(next) => onChange(rgb + hex(next / 100))}
-      />
     </div>
   )
 }
@@ -522,7 +654,7 @@ function ShaderNumberField({
             aria-valuetext={`${shown}${field.unit ?? ''}`}
             min={range[0] * factor}
             max={range[1] * factor}
-            step={field.step === 1 || field.unit === '°' ? 1 : factor === 100 ? 1 : 0.01}
+            step={(field.step ?? (field.unit === '°' ? 1 : 0.01)) * factor}
             value={shown}
             className="shader-range h-4 cursor-ew-resize"
             style={
