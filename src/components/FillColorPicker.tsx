@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import {
   convert,
   formatColor,
@@ -217,11 +217,13 @@ export function FillColorPicker({
   label,
   value,
   alpha,
+  readPaint,
   onCommit,
 }: {
   label: string
   value: string
   alpha: number
+  readPaint: () => Promise<{ value: string; alpha: number } | null>
   onCommit: (color: string, alpha: number) => void
 }) {
   const t = useT()
@@ -229,10 +231,23 @@ export function FillColorPicker({
   const { resolved } = useTheme()
   const compact = useIsMobile(PERSONAL_MOBILE_QUERY)
   const [space, setSpace] = useState<Gamut>('srgb')
+  const [open, setOpen] = useState(false)
+  const [opening, setOpening] = useState(false)
+  const [initialPaint, setInitialPaint] = useState<{
+    value: string
+    alpha: number
+    previousValue: string
+    previousAlpha: number
+  } | null>(null)
+  const request = useRef(0)
+  const button = useRef<HTMLButtonElement>(null)
+  const seed = initialPaint?.previousValue === value && initialPaint.previousAlpha === alpha ? initialPaint : null
+  if (initialPaint && !seed) setInitialPaint(null)
   const p3 = space === 'display-p3'
   const pickerLabel = t('inspector.pickLabel', { label: label.toLowerCase() })
-  const stored = parseColor(value)?.color ?? WHITE
-  const paint = { ...stored, alpha }
+  const source = seed?.value ?? value
+  const stored = parseColor(source)?.color ?? WHITE
+  const paint = { ...stored, alpha: seed?.alpha ?? alpha }
   const output = p3 ? 'display-p3' : 'rgb'
   const nativeFormat = p3 ? 'display-p3' : 'hex'
   const pickerValue = formatColor(paint, output)
@@ -244,17 +259,54 @@ export function FillColorPicker({
     [locale],
   )
 
+  function cancelOpen() {
+    request.current += 1
+    setOpening(false)
+  }
+
+  async function changeOpen(next: boolean) {
+    if (!next) {
+      cancelOpen()
+      setOpen(false)
+      return
+    }
+    // A just-undone document may still be on its way to the frame. Seed from
+    // its actual paint before mounting the editable controls.
+    const ticket = ++request.current
+    setOpening(true)
+    try {
+      const paint = await readPaint()
+      if (request.current !== ticket || !button.current) return
+      setOpening(false)
+      if (!paint) return
+      setInitialPaint({ ...paint, previousValue: value, previousAlpha: alpha })
+      setSpace(parseDisplayP3(paint.value) ? 'display-p3' : 'srgb')
+      setOpen(true)
+    } catch (error) {
+      if (request.current === ticket) setOpening(false)
+      console.error(error)
+    }
+  }
+
   return (
-    <Popover onOpenChange={(open) => open && setSpace(parseDisplayP3(value) ? 'display-p3' : 'srgb')}>
+    <Popover open={open} onOpenChange={(next) => void changeOpen(next)}>
       <PopoverTrigger asChild>
         <Button
+          ref={button}
           type="button"
           variant="bare"
           size="inline"
           className="relative size-4 rounded-tag shadow-ring before:absolute before:-inset-1"
           aria-label={pickerLabel}
+          aria-busy={opening || undefined}
           title={pickerLabel}
           style={{ backgroundColor: value || 'transparent' }}
+          onBlur={() => {
+            if (!open) cancelOpen()
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && !open) cancelOpen()
+          }}
         />
       </PopoverTrigger>
       <PopoverContent
@@ -311,7 +363,7 @@ export function FillColorPicker({
             const opaque = formatColor({ ...parsed, alpha: 1 }, nativeFormat)
             const original = formatColor({ ...stored, alpha: 1 }, nativeFormat)
             // Opacity-only edits keep the document's color space even while previewing another gamut.
-            onCommit(opaque === original && value ? value : opaque, parsed.alpha)
+            onCommit(opaque === original && source ? source : opaque, parsed.alpha)
           }}
         >
           <div className="grid gap-3 sm:min-h-[228px] sm:grid-cols-2">

@@ -9,6 +9,7 @@ import {
   type InspectedLayer,
   type PanelEditPhase,
   inspectElement,
+  frameShows,
   onFrameChange,
   onTextSelection,
   styleElement,
@@ -67,7 +68,7 @@ import { addAutoLayout, patchFrames, type FramePatch } from '../lib/actions/edit
 import { normalizeRotation } from '../../shared/frameRotation'
 import { TextFormatting, TextSpacing, UnderlineControls, VerticalTextAlign } from './TextFormatting'
 import { SelectionColors } from './SelectionColors'
-import { recordCanvasStyleBatch } from '../lib/history'
+import { pendingHistoryStep, recordCanvasStyleBatch } from '../lib/history'
 import { isPersonalLocal } from '../lib/personalLocal'
 import { InteractionsPanel } from './InteractionsPanel'
 import { ComponentSection } from './ComponentSection'
@@ -268,13 +269,16 @@ export function ElementPanel({
     }
   }, [frame.id, frame.html, selector, multiple])
 
+  function acceptInspection(next: ElementInfo) {
+    setRead((r) =>
+      r && (r.frameId !== frame.id || r.selector !== selector) ? r : { frameId: frame.id, selector, info: next },
+    )
+  }
+
   function updateRead(request: Promise<ElementInfo | null>) {
-    request
+    void request
       .then((next) => {
-        if (next)
-          setRead((r) =>
-            r && (r.frameId !== frame.id || r.selector !== selector) ? r : { frameId: frame.id, selector, info: next },
-          )
+        if (next) acceptInspection(next)
       })
       .catch(console.error)
   }
@@ -422,6 +426,7 @@ export function ElementPanel({
                   frame={frame}
                   selector={selector}
                   info={info}
+                  onInspect={acceptInspection}
                   apply={apply}
                   editGeometry={editGeometry}
                   editCanvasBox={standalone && !frame.locked ? (change) => editCanvasBox(change(info)) : undefined}
@@ -1158,6 +1163,7 @@ export function FillSection({
   showAddLabel = false,
   inlineColor = false,
   alignRows = false,
+  onInspect,
 }: {
   frame: Frame
   selector: string
@@ -1168,6 +1174,7 @@ export function FillSection({
   showAddLabel?: boolean
   inlineColor?: boolean
   alignRows?: boolean
+  onInspect?: (next: ElementInfo) => void
 }) {
   const selection = picked ?? [info]
   const t = useT()
@@ -1239,6 +1246,20 @@ export function FillSection({
     return parseDisplayP3(css) && CSS.supports('color', css) ? css : null
   }
 
+  async function readPickerPaint() {
+    await pendingHistoryStep()
+    const store = useStore.getState()
+    const current = store.canvas?.frames.find((item) => item.id === frame.id)
+    if (!current || !(await frameShows(frame.id, current.html))) return null
+    const next = await inspectElement(frame.id, selector)
+    const live = useStore.getState().canvas?.frames.find((item) => item.id === frame.id)
+    if (!next || live?.html !== current.html) return null
+    onInspect?.(next)
+    const { fill, fillAlpha } = fillOf(next)
+    if (fillAlpha === 0 && fill === '#000000') return { value: '', alpha: 1 }
+    return { value: fill ?? '', alpha: fillAlpha }
+  }
+
   const colorFields = (
     <>
       <ColorField
@@ -1257,6 +1278,7 @@ export function FillSection({
               label={fillLabel}
               value={shown ?? ''}
               alpha={shown ? fillOf(info).fillAlpha : 1}
+              readPaint={readPickerPaint}
               onCommit={commitColor}
             />
           ) : undefined
@@ -1706,6 +1728,7 @@ function DesignTab({
   selection: picked,
   ordinaryLayer = false,
   dockedPersonal = false,
+  onInspect,
 }: {
   frame: Frame
   selector: string
@@ -1717,6 +1740,7 @@ function DesignTab({
   canvasBoxes?: Frame[]
   ordinaryLayer?: boolean
   dockedPersonal?: boolean
+  onInspect?: (next: ElementInfo) => void
 }) {
   const selection = picked ?? [info]
   const library = useCanvasFonts((state) => state.fonts)
@@ -2112,6 +2136,7 @@ function DesignTab({
           frame={frame}
           selector={selector}
           info={info}
+          onInspect={onInspect}
           selection={picked}
           apply={apply}
           applyEach={apply}
