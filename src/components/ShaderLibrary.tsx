@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useLocale } from '../lib/i18n'
 import { shaderCatalog, shaderGroups } from '../lib/shaders/catalogData'
 import { addShader } from '../lib/shaders/edits'
@@ -12,22 +12,31 @@ export function ShaderLibrary() {
   const { locale } = useLocale()
   const [open, setOpen] = useState(false)
   const [adding, setAdding] = useState(false)
+  const panel = useRef<HTMLDivElement>(null)
   const title = translateShader(locale, 'Shader library')
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={(next) => (!next || !adding) && setOpen(next)}>
       <PopoverTrigger asChild>
-        <ToolbarButton aria-label={title} title={title} aria-pressed={open} disabled={adding}>
+        <ToolbarButton aria-label={title} title={title} aria-pressed={open} aria-disabled={adding} aria-busy={adding}>
           <SparkIcon />
         </ToolbarButton>
       </PopoverTrigger>
       <PopoverContent
+        ref={panel}
         side="right"
         align="center"
         sideOffset={12}
         aria-label={title}
         data-shader-library
         className="w-[min(584px,calc(100vw-80px))] overflow-hidden"
+        onEscapeKeyDown={(event) => event.stopPropagation()}
+        onOpenAutoFocus={(event) => {
+          const firstEffect = panel.current?.querySelector<HTMLElement>('[data-shader-tile]')
+          if (!firstEffect) return
+          event.preventDefault()
+          firstEffect.focus({ preventScroll: true })
+        }}
       >
         <header className="flex h-11 items-center justify-between border-b border-line-soft px-3.5">
           <h2 className="flex items-center gap-2 text-copy font-medium">

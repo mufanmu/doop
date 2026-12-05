@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { getShaderColorFromString } from '@paper-design/shaders'
 import type { Frame } from '../../shared/types'
 import { onFrameChange, requestFrame } from '../lib/frameBridge'
 import { useLocale } from '../lib/i18n'
@@ -8,8 +7,10 @@ import { uploadShaderImage } from '../lib/shaders/assets'
 import { editShaderValue, findShader, shaderPreset } from '../lib/shaders/document'
 import { previewShaderEdit, saveShaderEdit } from '../lib/shaders/edits'
 import { translateShader } from '../lib/shaders/labels'
+import { shaderPalette } from '../lib/shaders/palette'
 import type { ShaderControl, ShaderNumber, ShaderSettings, ShaderValue } from '../lib/shaders/types'
 import { cn } from '../lib/utils'
+import { ShaderColor } from './ShaderColor'
 import { Button } from './ui/button'
 import {
   ArrowDownIcon,
@@ -18,11 +19,12 @@ import {
   ChevronRightIcon,
   ImageIcon,
   MinusIcon,
+  PipetteIcon,
   PlusIcon,
   TrashIcon,
 } from './ui/icons'
 import { Input } from './ui/input'
-import { ColorField, NumberField, PropertyRow, PropertySection, SelectField } from './ui/property-field'
+import { NumberField, PropertyRow, PropertySection, SelectField } from './ui/property-field'
 import { Segmented, SegmentedItem } from './ui/segmented'
 import './ShaderProperties.css'
 
@@ -60,6 +62,8 @@ export function ShaderProperties({
   const [status, setStatus] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
   const [imageError, setImageError] = useState(false)
+  const [sampling, setSampling] = useState(false)
+  const [paletteError, setPaletteError] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
   const imageMode = entry.image
   const mask = imageMode?.endsWith('mask')
@@ -141,7 +145,9 @@ export function ShaderProperties({
   function editPalette(name: string, edit: (current: string[]) => string[]) {
     const initial = settings.values[name]
     if (locked || !Array.isArray(initial)) return
-    preview(name, edit(initial))
+    const updated = edit(initial)
+    if (updated === initial) return
+    preview(name, updated)
     void saveShaderEdit(frame, selector, (previous) => {
       const current = previous.settings.values[name]
       return {
@@ -149,6 +155,28 @@ export function ShaderProperties({
         settings: Array.isArray(current) ? editShaderValue(previous.settings, name, edit(current)) : previous.settings,
       }
     })
+  }
+
+  async function samplePalette(name: string, max: number) {
+    if (locked) return
+    setSampling(true)
+    setPaletteError(false)
+    try {
+      const colors = await shaderPalette(frame.id, selector)
+      if (!colors.length) {
+        setPaletteError(true)
+        return
+      }
+      editPalette(name, (current) => {
+        const newColors = colors.filter((color) => !current.some((entry) => entry.toLowerCase().slice(0, 7) === color))
+        if (!newColors.length || current.length >= max) return current
+        return [...current, ...newColors.slice(0, Math.max(0, max - current.length)).reverse()]
+      })
+    } catch {
+      setPaletteError(true)
+    } finally {
+      setSampling(false)
+    }
   }
 
   function setParameters(values: Record<string, ShaderValue>) {
@@ -234,6 +262,8 @@ export function ShaderProperties({
       )
     return null
   }
+
+  const resetPreview = () => previewShaderEdit(frame, selector, settings)
 
   function renderOptionalGroup({ group, title, strengths, initial }: (typeof parameterGroups)[number]) {
     const fields = ordered(group)
@@ -401,7 +431,13 @@ export function ShaderProperties({
             if (field.kind === 'color' && typeof value === 'string')
               return (
                 <PropertyRow key={field.name} label={label}>
-                  <ShaderColor label={label} color={value} onChange={(next) => void commit(field.name, next)} />
+                  <ShaderColor
+                    label={label}
+                    color={value}
+                    onPreview={(next) => preview(field.name, next)}
+                    onCancel={resetPreview}
+                    onChange={(next) => void commit(field.name, next)}
+                  />
                 </PropertyRow>
               )
             if (field.kind !== 'palette' || !Array.isArray(value)) return null
@@ -410,23 +446,43 @@ export function ShaderProperties({
               <div key={field.name} className="mb-2">
                 <div className="flex items-center justify-between text-caption text-ink-soft">
                   {label}
-                  <Button
-                    variant="bare"
-                    size="icon-sm"
-                    aria-label={tr('Add color')}
-                    disabled={value.length >= field.max}
-                    onClick={() =>
-                      editPalette(field.name, (colors) => (colors.length < field.max ? [...colors, '#ffffff'] : colors))
-                    }
-                  >
-                    <PlusIcon size="rail" />
-                  </Button>
+                  <div className="flex items-center">
+                    <Button
+                      variant="bare"
+                      size="icon-sm"
+                      aria-label={tr('Sample the shader palette')}
+                      disabled={sampling || value.length >= field.max}
+                      onClick={() => void samplePalette(field.name, field.max)}
+                    >
+                      <PipetteIcon size="rail" />
+                    </Button>
+                    <Button
+                      variant="bare"
+                      size="icon-sm"
+                      aria-label={tr('Add color')}
+                      disabled={value.length >= field.max}
+                      onClick={() =>
+                        editPalette(field.name, (colors) =>
+                          colors.length < field.max ? [...colors, colors.at(-1) ?? '#ffffff'] : colors,
+                        )
+                      }
+                    >
+                      <PlusIcon size="rail" />
+                    </Button>
+                  </div>
                 </div>
                 {positions.map((index, visualIndex) => (
                   <div key={index} className="mt-1 grid grid-cols-[1fr_auto] items-center gap-1">
                     <ShaderColor
                       label={`${label} ${visualIndex + 1}`}
                       color={value[index] ?? '#ffffff'}
+                      onPreview={(next) =>
+                        preview(
+                          field.name,
+                          value.map((color, i) => (i === index ? next : color)),
+                        )
+                      }
+                      onCancel={resetPreview}
                       onChange={(next) =>
                         editPalette(field.name, (colors) => colors.map((color, i) => (i === index ? next : color)))
                       }
@@ -472,6 +528,11 @@ export function ShaderProperties({
                     </div>
                   </div>
                 ))}
+                {paletteError && (
+                  <p role="status" className="mt-1 text-caption text-accent-ink">
+                    {tr('Could not sample this shader')}
+                  </p>
+                )}
               </div>
             )
           })}
@@ -546,29 +607,6 @@ function ShaderDisclosure({
         {open ? <ChevronDownIcon size="rail" /> : <ChevronRightIcon size="rail" />}
       </Button>
       {open && <div className="grid gap-1.5 pt-1.5 pb-2">{children}</div>}
-    </div>
-  )
-}
-
-function ShaderColor({ label, color, onChange }: { label: string; color: string; onChange: (value: string) => void }) {
-  const { locale } = useLocale()
-  const [r, g, b, a] = getShaderColorFromString(color)
-  const hex = (v: number) =>
-    Math.round(v * 255)
-      .toString(16)
-      .padStart(2, '0')
-  const rgb = `#${hex(r)}${hex(g)}${hex(b)}`
-  return (
-    <div className="grid min-w-0 flex-1 grid-cols-[1fr_56px] gap-1">
-      <ColorField label={label} value={rgb} onCommit={(next) => onChange((next ?? rgb) + hex(next ? a : 0))} />
-      <NumberField
-        label={`${label} · ${translateShader(locale, 'Color opacity')}`}
-        value={Math.round(a * 100)}
-        min={0}
-        max={100}
-        unit="%"
-        onCommit={(next) => onChange(rgb + hex(next / 100))}
-      />
     </div>
   )
 }

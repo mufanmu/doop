@@ -100,6 +100,7 @@ import {
   Pencil,
   PencilRuler,
   PenTool,
+  Pipette,
   Play,
   Plus,
   Puzzle,
@@ -360,6 +361,7 @@ export const CursorIcon = icon(MousePointer2)
 export const CommentIcon = icon(MessageCircle)
 export const CodeIcon = icon(CodeXml)
 export const EditIcon = icon(Pencil)
+export const PipetteIcon = icon(Pipette)
 export const EyeIcon = icon(Eye)
 export const EyeClosedIcon = icon(EyeOff)
 export const CircleIcon = icon(Circle)

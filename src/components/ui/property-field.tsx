@@ -521,6 +521,7 @@ export function ColorField({
   className,
   trailing,
   token,
+  swatch,
   onPickerPreview,
   onCommit,
 }: {
@@ -534,6 +535,8 @@ export function ColorField({
   /** a control after the hex: the token menu */
   trailing?: ReactNode
   token?: FieldToken
+  /** A caller with a custom color picker can supply its swatch trigger. */
+  swatch?: ReactNode
   /** live picker color in commit-on-change mode, or null when the preview ends */
   onPickerPreview?: (color: string | null) => void
   onCommit: (v: string | null) => void
@@ -565,42 +568,45 @@ export function ColorField({
       if (hex !== value) onCommit(hex)
     } else setDraft(shown)
   }
+  const Field = swatch ? 'div' : 'label'
   return (
-    <label data-property-field className={cn(fieldCls, 'gap-1.5', className)}>
-      <span className="relative size-3 flex-none overflow-hidden rounded-[3px] border border-line">
-        <span
-          className="absolute inset-0"
-          style={{ background: token ? (token.swatch ?? 'transparent') : (value ?? 'transparent') }}
-        />
-        {!token && (
-          <input
-            key={commitPickerOnChange ? shown : undefined}
-            type="color"
-            aria-label={label ? t('inspector.pickLabel', { label: label.toLowerCase() }) : t('inspector.pickColour')}
-            className="absolute -inset-1 cursor-pointer opacity-0"
-            defaultValue={commitPickerOnChange ? (value ?? '#ffffff') : undefined}
-            value={commitPickerOnChange ? undefined : (value ?? '#ffffff')}
-            onInput={onPickerPreview && ((e) => onPickerPreview(e.currentTarget.value))}
-            onBlur={
-              onPickerPreview &&
-              ((e) => {
-                // The native picker can fire change after the input has blurred.
-                if (e.currentTarget.value === (value ?? '#ffffff')) onPickerPreview(null)
-              })
-            }
-            onChange={commitPickerOnChange ? undefined : (e) => onCommit(e.currentTarget.value)}
-            ref={(el) => {
-              // A native change commits one pick after its stream of input events.
-              if (el && commitPickerOnChange) {
-                el.onchange = () => {
-                  onCommit(el.value)
-                  onPickerPreview?.(null)
-                }
-              }
-            }}
+    <Field data-property-field className={cn(fieldCls, 'gap-1.5', className)}>
+      {swatch ?? (
+        <span className="relative size-3 flex-none overflow-hidden rounded-[3px] border border-line">
+          <span
+            className="absolute inset-0"
+            style={{ background: token ? (token.swatch ?? 'transparent') : (value ?? 'transparent') }}
           />
-        )}
-      </span>
+          {!token && (
+            <input
+              key={commitPickerOnChange ? shown : undefined}
+              type="color"
+              aria-label={label ? t('inspector.pickLabel', { label: label.toLowerCase() }) : t('inspector.pickColour')}
+              className="absolute -inset-1 cursor-pointer opacity-0"
+              defaultValue={commitPickerOnChange ? (value ?? '#ffffff') : undefined}
+              value={commitPickerOnChange ? undefined : (value ?? '#ffffff')}
+              onInput={onPickerPreview && ((e) => onPickerPreview(e.currentTarget.value))}
+              onBlur={
+                onPickerPreview &&
+                ((e) => {
+                  // The native picker can fire change after the input has blurred.
+                  if (e.currentTarget.value === (value ?? '#ffffff')) onPickerPreview(null)
+                })
+              }
+              onChange={commitPickerOnChange ? undefined : (e) => onCommit(e.currentTarget.value)}
+              ref={(el) => {
+                // A native change commits one pick after its stream of input events.
+                if (el && commitPickerOnChange) {
+                  el.onchange = () => {
+                    onCommit(el.value)
+                    onPickerPreview?.(null)
+                  }
+                }
+              }}
+            />
+          )}
+        </span>
+      )}
       {token ? (
         <TokenChip token={token} />
       ) : (
@@ -629,6 +635,6 @@ export function ColorField({
       {trailing && (
         <span className={cn('absolute inset-y-0 flex items-center', token ? 'right-7' : 'right-1')}>{trailing}</span>
       )}
-    </label>
+    </Field>
   )
 }
