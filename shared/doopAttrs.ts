@@ -34,6 +34,18 @@ export const DOOP_ATTR = {
   /** the hidden `<svg>` that holds an imported file's gradients, clips and masks: no layer of its own */
   defs: 'data-doop-defs',
 
+  /* --- WebGL artboard effects --- */
+  /** a canvas's fragment source ID, stored in an inert text/x-glsl script element */
+  shader: 'data-doop-shader',
+  /** float and vector uniform values, as JSON keyed by GLSL name */
+  shaderUniforms: 'data-doop-shader-uniforms',
+  /** raster texture URLs, as JSON keyed by sampler2D name */
+  shaderTextures: 'data-doop-shader-textures',
+  /** the initial u_time value in seconds */
+  shaderTime: 'data-doop-shader-time',
+  /** elapsed seconds multiplier; zero holds the initial time */
+  shaderSpeed: 'data-doop-shader-speed',
+
   /* --- components (.context/specs/components.md) --- */
   /** a component's main */
   component: 'data-doop-component',

@@ -1,3 +1,4 @@
+import { shadersForDocument } from '../../shared/shaderRuntime'
 import { syncCropVisibility } from './images'
 import { syncPathVisibility } from './paths'
 import { replayScript } from './replay'
@@ -8,10 +9,12 @@ import { rebaseStyleEdits } from './styles'
    only changed elements are touched, so updates render in place with no
    white reload flash. */
 
+const shaders = shadersForDocument(document, URL.parse(document.referrer)?.origin)
+
 function syncAttrs(from: Element, to: Element): void {
   for (let i = from.attributes.length - 1; i >= 0; i--) {
     const name = from.attributes[i]!.name
-    if (name === 'data-v-ran') continue
+    if (name === 'data-v-ran' || name === 'data-v-shader-status') continue
     if (!to.hasAttribute(name)) from.removeAttribute(name)
   }
   for (const a of to.attributes) {
@@ -99,5 +102,6 @@ function morph(html: string): void {
   } catch {
     if (doc) document.documentElement.innerHTML = doc.documentElement.innerHTML
   }
+  void shaders.refresh()
   rebaseStyleEdits()
 }

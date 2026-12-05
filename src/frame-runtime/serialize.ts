@@ -21,6 +21,7 @@ function cleanClone(root: HTMLElement): HTMLElement {
   const es = root.querySelector('style[data-v-edit]')
   if (es && es.parentNode) es.parentNode.removeChild(es)
   for (const ran of root.querySelectorAll('[data-v-ran]')) ran.removeAttribute('data-v-ran')
+  for (const shader of root.querySelectorAll('[data-v-shader-status]')) shader.removeAttribute('data-v-shader-status')
   for (const marked of root.querySelectorAll('[data-v-active],[data-v-hover]')) {
     marked.removeAttribute('contenteditable')
     marked.removeAttribute('data-v-active')

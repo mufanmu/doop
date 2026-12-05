@@ -75,6 +75,38 @@ describe.skipIf(!findBrowserPath())('frame runtime body attributes', () => {
     expect(plain?.backgroundColor).toBe('rgba(0, 0, 0, 0)')
   })
 
+  it('compiles declarative GLSL and redraws on a real frame edit', async () => {
+    const source = (time: number) => `<!doctype html><html><body>
+      <script type="text/x-glsl" id="channel">float channel(float t) { return 0.2 + t * 0.6; }</script>
+      <script type="text/x-glsl" id="effect">
+        precision mediump float;
+        uniform float u_time;
+        #include <channel>
+        void main() { gl_FragColor = vec4(channel(u_time), 0.1, 0.0, 1.0); }
+      </script>
+      <canvas data-doop-shader="effect" data-doop-shader-time="${time}" width="16" height="8"></canvas>
+      </body></html>`
+    const child = page.frames().find((frame) => frame !== page.mainFrame())!
+    const pixel = async () => {
+      await child.waitForSelector('canvas[data-v-shader-status="ready"]')
+      return child.$eval('canvas', (canvas) => {
+        const gl = canvas.getContext('webgl')!
+        const bytes = new Uint8Array(4)
+        gl.readPixels(4, 4, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, bytes)
+        return [...bytes]
+      })
+    }
+    await render(source(0))
+    const initial = await pixel()
+    await render(source(1))
+    const edited = await pixel()
+    expect(initial[0]).toBeCloseTo(51, 0)
+    expect(edited[0]).toBeCloseTo(204, 0)
+    expect(edited.slice(2)).toEqual([0, 255])
+    await render(source(0).replace('#include <channel>', '#include <missing>'))
+    await child.waitForSelector('canvas[data-v-shader-status="missing-shader-source:missing"]')
+  })
+
   // A frame is an artboard: content taller than it still scrolls, but no
   // scrollbar ever eats into its width, even when the design asks for one.
   it('never shows a scrollbar on the frame', async () => {
