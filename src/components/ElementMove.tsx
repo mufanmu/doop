@@ -1003,6 +1003,7 @@ export function useElementMove(frame: Frame, layoutZoom: number) {
       if (press && cleanup.current === press) press()
     },
     moving: movingOwner !== null,
+    reorderingInParent: !!layoutDrop?.drop.styles.flexItem && !layoutDrop.drop.reparent,
     preview: (
       <>
         {layoutDrop &&

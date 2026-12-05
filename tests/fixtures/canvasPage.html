@@ -11,11 +11,16 @@
       import { createRoot } from 'react-dom/client'
       import { CanvasPage } from '/src/pages/CanvasPage.tsx'
       import { TooltipProvider } from '/src/components/ui/tooltip.tsx'
+      import { configurePersonalLocal } from '/src/lib/personalLocal.ts'
       import { useStore } from '/src/lib/store.ts'
       import '/src/styles.css'
 
       const query = new URLSearchParams(location.search)
       const canvasId = query.get('fixtureCanvasId') ?? 'c'
+      if (query.has('fixturePersonalLocal')) {
+        document.documentElement.setAttribute('data-doop-personal', '')
+        configurePersonalLocal({ personalLocal: true })
+      }
 
       /* the canvas page as an editor has it open, with all its chrome; the
          test hands it the canvas the room would have sent */

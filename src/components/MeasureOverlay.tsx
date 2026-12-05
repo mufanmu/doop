@@ -12,6 +12,7 @@ import {
   type MeasureRect,
 } from '@/lib/measure'
 import { measurePointer, useMeasureKey, type MeasurePointer } from '@/lib/measureKey'
+import { isPersonalLocal } from '@/lib/personalLocal'
 import { boundsOf } from '@/lib/rulers'
 import { pickedSelectors, useStore } from '@/lib/store'
 
@@ -22,11 +23,13 @@ const HAIRLINE = 'calc(1px / var(--zoom, 1))'
 const DASH = 'calc(2px / var(--zoom, 1))'
 const DASH_PERIOD = 'calc(4px / var(--zoom, 1))'
 const HALF_STROKE_OFFSET = 'calc(-0.5px / var(--zoom, 1))'
+const FLOW_PARENT_INK = '#4c94fc'
 
 interface Shown {
   /** the frame whose design px the measurement is in; the world's when null */
   within: Pick<Frame, 'x' | 'y' | 'width' | 'height' | 'rotation'> | null
   measurement: Measurement
+  flowParentTarget?: MeasureRect
 }
 
 function frameBounds(frame: Frame): MeasureRect {
@@ -48,7 +51,11 @@ async function measureElementAt(world: { x: number; y: number }): Promise<Shown 
   const reply = await measureElement(frame.id, picked.selector, at, pickedSelectors(s))
   const selection = reply && boundsOf(reply.rects)
   if (!reply || !selection) return null
-  return { within: frame, measurement: measureBetween(selection, reply.over ?? reply.parent) }
+  return {
+    within: frame,
+    measurement: measureBetween(selection, reply.over ?? reply.parent),
+    flowParentTarget: isPersonalLocal() ? reply.flowParentTarget : undefined,
+  }
 }
 
 /* selected frames are measured, as one box, to another frame under the pointer */
@@ -67,20 +74,25 @@ function measureAt(pointer: MeasurePointer | null): Promise<Shown | null> | Show
   return useStore.getState().selectedElement ? measureElementAt(world) : measureFramesAt(world)
 }
 
-function Line({ line, kind = 'distance' }: { line: MeasureLine; kind?: 'distance' | 'extension' | 'position' }) {
+type LineKind = 'distance' | 'extension' | 'position' | 'flow-parent' | 'measure-parent'
+
+function Line({ line, kind = 'distance' }: { line: MeasureLine; kind?: LineKind }) {
   const length = lineLength(line)
   const horizontal = line.axis === 'x'
   const bounds = horizontal
     ? { left: line.from, top: line.at, width: length }
     : { left: line.at, top: line.from, height: length }
   const stroke = kind === 'extension' ? 'dashed' : 'solid'
+  const ink = kind === 'position' ? '#3c82f6' : kind === 'flow-parent' ? FLOW_PARENT_INK : null
   const style: CSSProperties =
-    kind === 'position'
+    ink || kind === 'measure-parent'
       ? {
           ...bounds,
           ...(horizontal ? { height: HAIRLINE } : { width: HAIRLINE }),
           transform: horizontal ? `translateY(${HALF_STROKE_OFFSET})` : `translateX(${HALF_STROKE_OFFSET})`,
-          backgroundImage: `repeating-linear-gradient(to ${horizontal ? 'right' : 'bottom'}, #3c82f6 0 ${DASH}, transparent ${DASH} ${DASH_PERIOD})`,
+          background: ink
+            ? `repeating-linear-gradient(to ${horizontal ? 'right' : 'bottom'}, ${ink} 0 ${DASH}, transparent ${DASH} ${DASH_PERIOD})`
+            : 'var(--accent-ink)',
         }
       : {
           ...bounds,
@@ -96,6 +108,19 @@ function Line({ line, kind = 'distance' }: { line: MeasureLine; kind?: 'distance
       style={style}
     />
   )
+}
+
+function FlowParentEdges({ rect, measuring = false }: { rect: MeasureRect; measuring?: boolean }) {
+  const { x, y, width, height } = rect
+  const lines: MeasureLine[] = [
+    { axis: 'x', at: y, from: x, to: x + width },
+    { axis: 'x', at: y + height, from: x, to: x + width },
+    { axis: 'y', at: x, from: y, to: y + height },
+    { axis: 'y', at: x + width, from: y, to: y + height },
+  ]
+  return lines.map((line) => (
+    <Line key={`${line.axis}:${line.at}`} line={line} kind={measuring ? 'measure-parent' : 'flow-parent'} />
+  ))
 }
 
 function Label({ line, turned }: { line: MeasureLine; turned: number }) {
@@ -161,7 +186,7 @@ function Measuring() {
   }, [])
 
   if (!shown) return null
-  const { within, measurement } = shown
+  const { within, measurement, flowParentTarget } = shown
   return (
     <div
       data-measure=""
@@ -178,6 +203,11 @@ function Measuring() {
           : { left: 0, top: 0 }
       }
     >
+      {flowParentTarget && (
+        <div data-measured-flow-parent="" aria-hidden="true">
+          <FlowParentEdges rect={flowParentTarget} measuring />
+        </div>
+      )}
       {measurement.guides.map((line, i) => (
         <Line key={`guide-${i}`} line={line} kind="extension" />
       ))}
@@ -187,6 +217,15 @@ function Measuring() {
       {measurement.lines.map((line, i) => (
         <Label key={`label-${i}`} line={line} turned={within?.rotation ?? 0} />
       ))}
+    </div>
+  )
+}
+
+/** The common Flex container under a selection, behind its grips and distances. */
+export function FlowParentOutline({ rect }: { rect: MeasureRect }) {
+  return (
+    <div data-flow-parent-outline="" aria-hidden="true" className="pointer-events-none absolute inset-0 z-[2]">
+      <FlowParentEdges rect={rect} />
     </div>
   )
 }
