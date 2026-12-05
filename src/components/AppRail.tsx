@@ -8,6 +8,7 @@ import { timeAgo } from '../lib/time'
 import { openCanvasTab } from '../lib/desktop'
 import { useT } from '../lib/i18n'
 import { isPersonalLocal } from '../lib/personalLocal'
+import { MOBILE_QUERY, PERSONAL_MOBILE_QUERY, useIsMobile } from '../hooks/use-mobile'
 import { cn } from '@/lib/utils'
 import { AgentTile } from './AgentIcon'
 import { AccountMenu } from './DashShell'
@@ -15,6 +16,7 @@ import { offersUpgrade, useMe } from '../lib/me'
 import { openUpgrade } from '../lib/upgrade'
 import { offersFeedback, openFeedback } from '../lib/feedback'
 import { CanvasSearchModal } from './CanvasSearchModal'
+import { LocalFileSearch } from './LocalFileSearch'
 import { ConnectModal } from './ConnectModal'
 import { NativeAppCard } from './NativeAppPromo'
 import { DashNavItem, DashSectionLabel, DashSidebar, DashSidebarBrand } from './ui/dash'
@@ -109,6 +111,7 @@ export function AppRail({
   workspacePane,
   onWorkspacePane,
   searchShortcut = true,
+  fileSearch = false,
   children,
 }: {
   active: RailActive
@@ -125,6 +128,8 @@ export function AppRail({
   onWorkspacePane?: (pane: WorkspacePane) => void
   /** off on a page whose own search owns ⌘K (the community gallery) */
   searchShortcut?: boolean
+  /** Personal Files has a search field alongside navigation in the wide rail. */
+  fileSearch?: boolean
   children?: ReactNode
 }) {
   const t = useT()
@@ -147,6 +152,8 @@ export function AppRail({
   }, [canvases, workspaces, own, list, spaces])
 
   const [open, setOpen] = useState(readRailOpen)
+  const compactFiles = useIsMobile(PERSONAL_MOBILE_QUERY)
+  const inlineSearch = fileSearch && open && !compactFiles
   const drawer = useRailDrawer((s) => s.open)
   const setDrawer = useRailDrawer((s) => s.setOpen)
   const setMounted = useRailDrawer((s) => s.setMounted)
@@ -159,13 +166,13 @@ export function AppRail({
   /* widening past md hides the drawer panel but not its backdrop, so the
      drawer closes the moment the desktop rail takes over */
   useEffect(() => {
-    const desktop = window.matchMedia('(min-width: 56.25rem)')
+    const compact = window.matchMedia(fileSearch ? PERSONAL_MOBILE_QUERY : MOBILE_QUERY)
     function onChange(e: MediaQueryListEvent) {
-      if (e.matches) setDrawer(false)
+      if (!e.matches) setDrawer(false)
     }
-    desktop.addEventListener('change', onChange)
-    return () => desktop.removeEventListener('change', onChange)
-  }, [setDrawer])
+    compact.addEventListener('change', onChange)
+    return () => compact.removeEventListener('change', onChange)
+  }, [fileSearch, setDrawer])
   const [searching, setSearching] = useState(false)
   const [connecting, setConnecting] = useState(false)
   /* a clock the render can read: an agent that just worked shows as live */
@@ -181,7 +188,7 @@ export function AppRail({
 
   /* ⌘K opens the search palette from anywhere in the shell */
   useEffect(() => {
-    if (!searchShortcut) return
+    if (!searchShortcut || (fileSearch && (inlineSearch || compactFiles))) return
     function onKey(e: KeyboardEvent) {
       if (e.key === 'k' && (e.metaKey || e.ctrlKey)) {
         e.preventDefault()
@@ -190,7 +197,7 @@ export function AppRail({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [searchShortcut])
+  }, [searchShortcut, fileSearch, inlineSearch, compactFiles])
 
   /* the fade belongs to the collapse toggle, not to arriving on a page */
   const [toggled, setToggled] = useState(false)
@@ -408,9 +415,11 @@ export function AppRail({
     >
       <DashSidebarBrand onHome={() => go('/')}>
         <span className="ml-auto flex items-center gap-2.5 text-ink-soft">
-          <IconButton size="sm" aria-label={t('rail.searchCanvasesShortcut')} onClick={openSearch}>
-            <SearchIcon width={15} height={15} />
-          </IconButton>
+          {(!inlineSearch || inDrawer) && (
+            <IconButton size="sm" aria-label={t('rail.searchCanvasesShortcut')} onClick={openSearch}>
+              <SearchIcon width={15} height={15} />
+            </IconButton>
+          )}
           <IconButton
             size="sm"
             aria-label={t('rail.hideSidebar')}
@@ -421,6 +430,7 @@ export function AppRail({
         </span>
       </DashSidebarBrand>
 
+      {inlineSearch && !inDrawer && <LocalFileSearch files={list} onOpen={openCanvas} />}
       <nav className="flex flex-col gap-0.5">
         <DashNavItem
           density="rail"
@@ -597,6 +607,7 @@ export function AppRail({
           column follows it (railLayout), and each state fades in over it */}
       <DashSidebar
         variant="rail"
+        data-collapsed={open ? undefined : ''}
         className={cn(
           'transition-[width] duration-normal ease-out-quad motion-reduce:transition-none',
           !open && 'px-2 md:w-14',

@@ -44,7 +44,7 @@ export function ZoomControls({
   onFitSelection: () => void
 }) {
   const t = useT()
-  const isMobile = useIsMobile()
+  const isMobile = useIsMobile() && !inInspector
   const hasSelection = useStore((s) => s.selectedIds.length > 0)
   const drawing = useStore((s) => isDrawingTool(s.tool))
   const rulers = useStore((s) => s.rulers)
