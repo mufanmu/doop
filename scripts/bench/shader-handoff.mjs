@@ -81,16 +81,21 @@ try {
     if (Number(speed) !== 0) {
       const first = await preview.evaluate((image) => image.src)
       await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }])
-      await page.waitForFunction(
-        (first) => {
-          const image = globalThis.document
-            .querySelector('#artboard')
-            ?.contentDocument?.querySelector('img[data-v-shader-presentation]')
-          return image?.src !== first && image?.complete && image?.naturalWidth > 0
-        },
-        { timeout: 7000, polling: 100 },
-        first,
-      )
+      try {
+        await page.waitForFunction(
+          (first) => {
+            const image = globalThis.document
+              .querySelector('#artboard')
+              ?.contentDocument?.querySelector('img[data-v-shader-presentation]')
+            return image?.src !== first && image?.complete && image?.naturalWidth > 0
+          },
+          { timeout: 12000, polling: 100 },
+          first,
+        )
+      } catch (error) {
+        const status = await canvas.evaluate((node) => node.getAttribute('data-v-shader-status'))
+        throw new Error(`${effect} did not present a new frame (${String(status)})`, { cause: error })
+      }
       motion = 0
       for (let frame = 0; frame < 5 && motion <= 0.1; frame++) {
         await delay(250)

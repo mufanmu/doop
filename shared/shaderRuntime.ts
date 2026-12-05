@@ -83,6 +83,7 @@ function createShaderRenderer(
       let published = ''
       let publishing = false
       let lastPublish = 0
+      let pendingPresentation = false
       if (presentation) {
         surface.width = canvas.width
         surface.height = canvas.height
@@ -95,7 +96,11 @@ function createShaderRenderer(
         })
       }
       async function present(now: number, force = false) {
-        if (!presentation || publishing || (!force && lastPublish && now - lastPublish < 1000 / 24)) return
+        if (!presentation) return
+        if (publishing) {
+          pendingPresentation ||= force
+          return
+        }
         publishing = true
         try {
           const blob = await new Promise<Blob | null>((resolve) => surface.toBlob(resolve))
@@ -111,6 +116,10 @@ function createShaderRenderer(
           lastPublish = now
         } finally {
           publishing = false
+        }
+        if (pendingPresentation && !disposed) {
+          pendingPresentation = false
+          draw(clock.performance.now())
         }
       }
       const options = {
@@ -287,6 +296,11 @@ function createShaderRenderer(
         animation = 0
         if (disposed || !canvas.isConnected || gl.isContextLost()) return
         const moving = Boolean(time && definition.speed && visible && !motion.matches && !clock.document.hidden)
+        if (moving) {
+          animation = clock.requestAnimationFrame(draw)
+          // Do not queue GPU frames while the offline preview is encoding its previous image.
+          if (presentation && (publishing || (lastPublish && now - lastPublish < 1000 / 24))) return
+        }
         if (moving) phase += ((now - last) / 1000) * definition.speed
         last = now
         setUniforms(gl)
@@ -301,7 +315,6 @@ function createShaderRenderer(
             }
           })
         }
-        if (moving) animation = clock.requestAnimationFrame(draw)
       }
       setVisible = (next) => {
         if (visible === next) return !suspended
