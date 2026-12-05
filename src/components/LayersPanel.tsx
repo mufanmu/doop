@@ -254,6 +254,7 @@ export function LayersPanel({
 }) {
   /* a row's pointerleave never fires if the panel goes away under it */
   useEffect(() => () => useStore.getState().setHoveredLayer(null), [])
+  const personalDocked = isPersonalLocal() && surface === 'docked'
   /* which of the panel's two faces shows: the layer tree, or the design
      tokens; in the store so the collapsed rail can open straight onto one */
   const tab = useStore((s) => s.layersTab)
@@ -763,6 +764,35 @@ export function LayersPanel({
     e.stopPropagation()
   }
 
+  const layerActions = (
+    <span className="flex shrink-0 gap-1">
+      <Tooltip label={t('panels.layersCollapseAll')} side="bottom">
+        <Button
+          variant="bare"
+          size="icon-sm"
+          className={sectionBtn}
+          aria-label={t('panels.layersCollapseAll')}
+          onClick={() => setExpanded(new Set())}
+        >
+          <CollapseAllIcon className="size-3.5" />
+        </Button>
+      </Tooltip>
+      {!readOnly && (
+        <Tooltip label={t('panels.layersNewFrame')} side="bottom" align="end">
+          <Button
+            variant="bare"
+            size="icon-sm"
+            className={sectionBtn}
+            aria-label={t('panels.layersNewFrame')}
+            onClick={onAddFrame}
+          >
+            <PlusIcon className="size-3.5" />
+          </Button>
+        </Tooltip>
+      )}
+    </span>
+  )
+
   return (
     <Panel
       surface={surface}
@@ -828,40 +858,18 @@ export function LayersPanel({
           {/* Figma's order: the pages at the top, the frames of the active page
           under them, the search at the bottom within thumb's reach */}
           {pageCanvas && <PagesPanel key={pageCanvas.id} canvasId={pageCanvas.id} />}
-          <div className={cn('mt-1.5 flex h-6 flex-none items-center justify-between pr-2.5 pl-3.5', sectionHeading)}>
-            <span data-slot="frame-section-heading" className={sectionHeading}>
-              {t('panels.layersTitle')}
-            </span>
-            <span className="flex gap-1">
-              <Tooltip label={t('panels.layersCollapseAll')} side="bottom">
-                <Button
-                  variant="bare"
-                  size="icon-sm"
-                  className={sectionBtn}
-                  aria-label={t('panels.layersCollapseAll')}
-                  onClick={() => setExpanded(new Set())}
-                >
-                  <CollapseAllIcon className="size-3.5" />
-                </Button>
-              </Tooltip>
-              {!readOnly && (
-                <Tooltip label={t('panels.layersNewFrame')} side="bottom" align="end">
-                  <Button
-                    variant="bare"
-                    size="icon-sm"
-                    className={sectionBtn}
-                    aria-label={t('panels.layersNewFrame')}
-                    onClick={onAddFrame}
-                  >
-                    <PlusIcon className="size-3.5" />
-                  </Button>
-                </Tooltip>
-              )}
-            </span>
-          </div>
+          {!personalDocked && (
+            <div className={cn('mt-1.5 flex h-6 flex-none items-center justify-between pr-2.5 pl-3.5', sectionHeading)}>
+              <span data-slot="frame-section-heading" className={sectionHeading}>
+                {t('panels.layersTitle')}
+              </span>
+              {layerActions}
+            </div>
+          )}
           <PanelBody
             className={cn('px-2 pb-2 outline-none', drag && 'cursor-grabbing')}
             role="tree"
+            aria-label={t('panels.layersTitle')}
             tabIndex={0}
             onKeyDown={onKeyDown}
             onClickCapture={(e) => {
@@ -913,7 +921,12 @@ export function LayersPanel({
               <div aria-hidden className="pointer-events-none mx-1.5 h-0.5 rounded-full bg-brand" />
             )}
           </PanelBody>
-          <PanelSearch value={query} placeholder={t('panels.layersSearch')} onChange={setQuery} />
+          <PanelSearch
+            value={query}
+            placeholder={t('panels.layersSearch')}
+            onChange={setQuery}
+            actions={personalDocked ? layerActions : undefined}
+          />
         </>
       )}
     </Panel>

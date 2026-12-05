@@ -310,14 +310,16 @@ function PanelSearch({
   value,
   placeholder,
   onChange,
+  actions,
 }: {
   value: string
   placeholder: string
   onChange: (value: string) => void
+  actions?: React.ReactNode
 }) {
   return (
-    <footer data-slot="panel-search" className="flex-none px-2.5 pt-1 pb-2.5">
-      <label className="flex h-[30px] items-center gap-2 rounded-[8px] px-2.5 text-ink-faint shadow-ring focus-within:shadow-elevation-1-focus">
+    <footer data-slot="panel-search" className="flex flex-none items-center gap-2 px-2.5 pt-1 pb-2.5">
+      <label className="flex h-[30px] min-w-0 flex-1 items-center gap-2 rounded-[8px] px-2.5 text-ink-faint shadow-ring focus-within:shadow-elevation-1-focus">
         <SearchIcon className="size-3.5 flex-none" />
         <Input
           variant="bare"
@@ -328,6 +330,7 @@ function PanelSearch({
           onChange={(e) => onChange(e.target.value)}
         />
       </label>
+      {actions}
     </footer>
   )
 }
