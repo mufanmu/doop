@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { pickedSelectors, roleOf, toolAllowed, useStore, type Viewport } from '../lib/store'
+import { canEditOpenCanvas, pickedSelectors, roleOf, toolAllowed, useStore, type Viewport } from '../lib/store'
 import { PERSONAL_PAGE_DEFAULT, usePaper } from '../lib/paper'
 import { isPersonalLocal } from '../lib/personalLocal'
 import { roleAllows } from '../../shared/canvasRole'
@@ -11,6 +11,7 @@ import { sendWs } from '../lib/ws'
 import { wheelScrollUnder } from '../lib/wheelScroll'
 import { throttle } from '../lib/throttle'
 import { FrameFailed, FrameView, HiddenFrameView, type ArtboardMarquee, type MarqueePress } from './FrameView'
+import type { MarqueeLayer } from '../frame-runtime/hit'
 import type { Rect } from '../frame-runtime/types'
 import { ErrorBoundary } from './ui/error-boundary'
 import { CanvasComments, type CanvasComposeAt } from './CanvasComments'
@@ -69,6 +70,7 @@ import {
   ZoomInIcon,
 } from './ui/icons'
 import { TOOLS, isDrawingTool, resolvePointerAction, toolForKey, type Tool } from '../lib/tools'
+import { isCanvasElement } from '../lib/drawing'
 import { useCanvasDrawing } from './CanvasDrawing'
 import { CommentThreadLayer, FrameLabelLayer } from './FrameLabelLayer'
 import { pixelGridLines } from './PixelGrid'
@@ -115,6 +117,19 @@ const PEN_CURSOR = {
    100%. The element's own zoom also scales its translate, hence the /k. */
 function worldTransform(vp: Viewport, k: number): string {
   return `translate(${vp.x / k}px, ${vp.y / k}px) scale(${vp.zoom / k})`
+}
+
+function intersects(a: Rect, b: Rect): boolean {
+  return b.x < a.x + a.width && b.x + b.width > a.x && b.y < a.y + a.height && b.y + b.height > a.y
+}
+
+function contains(a: Rect, b: Rect): boolean {
+  return b.x >= a.x && b.y >= a.y && b.x + b.width <= a.x + a.width && b.y + b.height <= a.y + a.height
+}
+
+function layerBounds(rect: Rect, frame: Frame): Rect {
+  const center = frameWorldPoint({ x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }, frame)
+  return rotatedBounds({ ...rect, x: center.x - rect.width / 2, y: center.y - rect.height / 2 }, frame.rotation ?? 0)
 }
 
 /* The pixel grid, as Figma draws it zoomed in: a hairline on every design-px
@@ -676,11 +691,20 @@ export function Stage({
      labels. A standalone shape is fitted as its shell. */
   const fitSelection = useCallback(() => {
     const start = useStore.getState()
-    const frames = currentPageCanvas()?.frames.filter((f) => start.selectedIds.includes(f.id)) ?? []
+    const pageFrames = currentPageCanvas()?.frames ?? []
+    const stage = ref.current
+    if (stage && start.pageLayerPicks) {
+      const picks = pageFrames.flatMap((frame) => {
+        const selectors = start.pageLayerPicks?.[frame.id]
+        return selectors ? [{ frame, selectors }] : []
+      })
+      void fitLayers(picks, stage)
+      return
+    }
+    const frames = pageFrames.filter((f) => start.selectedIds.includes(f.id))
     const [frame] = frames
     if (!frame) return
     const selectors = pickedSelectors(start)
-    const stage = ref.current
     if (
       !stage ||
       frames.length !== 1 ||
@@ -690,11 +714,20 @@ export function Stage({
       fitFrames(frames)
       return
     }
-    void fitLayers(frame, stage)
-    async function fitLayers(frame: Frame, stage: HTMLDivElement) {
-      const replies = (await frameShows(frame.id, frame.html))
-        ? await Promise.all(selectors.map((selector) => requestFrame(frame.id, 'doop:locate', { selector })))
-        : []
+    void fitLayers([{ frame, selectors }], stage)
+    async function fitLayers(picks: { frame: Frame; selectors: string[] }[], stage: HTMLDivElement) {
+      const rects = await Promise.all(
+        picks.map(async ({ frame, selectors }) => {
+          if (!(await frameShows(frame.id, frame.html))) return []
+          const replies = await Promise.all(
+            selectors.map((selector) => requestFrame(frame.id, 'doop:locate', { selector })),
+          )
+          return replies.flatMap((reply) => {
+            const rect = reply?.rect
+            return rect && rect.width > 0 && rect.height > 0 ? [layerBounds(rect, frame)] : []
+          })
+        }),
+      )
       const now = useStore.getState()
       /* A later pan, selection, page or frame edit wins over geometry from the iframe. */
       if (
@@ -704,24 +737,13 @@ export function Stage({
         now.selectedIds !== start.selectedIds ||
         now.selectedElement !== start.selectedElement ||
         now.selectedElements !== start.selectedElements ||
-        now.canvas?.frames.find((f) => f.id === frame.id) !== frame
+        now.pageLayerPicks !== start.pageLayerPicks ||
+        picks.some(({ frame }) => now.canvas?.frames.find((f) => f.id === frame.id) !== frame)
       )
         return
-      const box = boundsOf(
-        replies.flatMap((reply) => {
-          const rect = reply?.rect
-          if (!rect || rect.width <= 0 || rect.height <= 0) return []
-          const center = frameWorldPoint({ x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }, frame)
-          return [
-            rotatedBounds(
-              { ...rect, x: center.x - rect.width / 2, y: center.y - rect.height / 2 },
-              frame.rotation ?? 0,
-            ),
-          ]
-        }),
-      )
+      const box = boundsOf(rects.flat())
       if (box) setViewport(fitView(stage, box, MAX_ZOOM))
-      else fitFrames(frames)
+      else fitFrames(picks.map(({ frame }) => frame))
     }
   }, [fitFrames, fitView, setViewport])
 
@@ -1098,7 +1120,18 @@ export function Stage({
     /* a press on a frame only reaches the stage when the frame let it through
        (Hand, space held) — anything but a pan on it is the frame's own business */
     if (action === 'pan') return startPan(e, isBackground)
-    if (action === 'marquee') startMarquee(e)
+    if (action === 'marquee') {
+      const pageLayers =
+        isPersonalLocal() &&
+        canEditOpenCanvas(s) &&
+        e.isPrimary &&
+        e.pointerType !== 'touch' &&
+        !e.shiftKey &&
+        !e.altKey &&
+        !e.metaKey &&
+        !e.ctrlKey
+      startMarquee(e, undefined, pageLayers)
+    }
     if (action === 'zoom') startZoom(e)
     if (action === 'comment-canvas') {
       /* a finger that moves is a pan, a finger that lifts in place is a
@@ -1241,27 +1274,81 @@ export function Stage({
   }
 
   const startMarquee = useCallback(
-    (e: MarqueePress, artboard?: ArtboardMarquee) => {
+    (e: MarqueePress, artboard?: ArtboardMarquee, pageLayers = false) => {
       const stage = ref.current
       if (!stage) return
       if (!artboard) stage.setPointerCapture(e.pointerId)
       const origin = toWorld(e.clientX, e.clientY)
       const keep = e.shiftKey ? useStore.getState().selectedIds : []
       const pageId = useStore.getState().activePageId
-      const layers = artboard?.layers.map(({ selector, rect }) => {
-        const frame = artboard.frame
-        const center = frameWorldPoint({ x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }, frame)
-        return {
-          selector,
-          bounds: rotatedBounds(
-            { ...rect, x: center.x - rect.width / 2, y: center.y - rect.height / 2 },
-            frame.rotation ?? 0,
-          ),
-        }
-      })
+      const layers = artboard?.layers.map(({ selector, rect }) => ({
+        selector,
+        bounds: layerBounds(rect, artboard.frame),
+      }))
       const unlockSelection = lockTextSelection()
       let moved = false
       let closed = false
+      let latestRect: Rect | null = null
+      const pointerPress = gesture.pointerPress
+      const measured = new Map<Frame, MarqueeLayer[] | null>()
+      let released: ReturnType<typeof useStore.getState> | null = null
+
+      function selectPage(rect: Rect) {
+        const s = useStore.getState()
+        if (
+          gesture.pointerPress !== pointerPress ||
+          s.activePageId !== pageId ||
+          s.tool !== 'select' ||
+          s.panMode ||
+          ref.current !== stage ||
+          (closed &&
+            (!released ||
+              s.selectedIds !== released.selectedIds ||
+              s.selectedElement !== released.selectedElement ||
+              s.pageLayerPicks !== released.pageLayerPicks))
+        )
+          return
+        const frames = (currentPageCanvas()?.frames ?? [])
+          .filter((frame) => !frame.hidden && !frame.locked)
+          .map((frame) => ({ frame, bounds: rotatedBounds(frame, frame.rotation ?? 0) }))
+          .filter(({ bounds }) => intersects(rect, bounds))
+        const whole = frames.some(({ frame, bounds }) => !isCanvasElement(frame.html) && contains(rect, bounds))
+        const roots = frames.filter(({ frame }) => whole || isCanvasElement(frame.html))
+        if (roots.length) {
+          s.selectMany(roots.map(({ frame }) => frame.id))
+          s.pickElement(null)
+          return
+        }
+        const picks: [string, string[]][] = []
+        let pending = false
+        for (const { frame } of frames) {
+          if (!frame.html) continue
+          const snapshot = measured.get(frame)
+          if (!snapshot) {
+            pending = true
+            if (!measured.has(frame)) {
+              measured.set(frame, null)
+              void frameShows(frame.id, frame.html)
+                .then((ready) => (ready ? requestFrame(frame.id, 'doop:marquee-layers', {}) : null))
+                .then((reply) => {
+                  measured.set(frame, reply?.layers ?? [])
+                  if (latestRect) selectPage(latestRect)
+                })
+            }
+            continue
+          }
+          const selectors = snapshot
+            .filter((layer) => intersects(rect, layerBounds(layer.rect, frame)))
+            .map((layer) => layer.selector)
+          if (selectors.length) picks.push([frame.id, selectors])
+        }
+        if (pending) return
+        if (picks.length > 1) s.pickPageLayers(Object.fromEntries(picks))
+        else if (picks[0]) {
+          s.select(picks[0][0])
+          s.pickElements(...picks[0])
+        } else s.select(null)
+      }
 
       function onMove(ev: PointerEvent) {
         if (closed || ev.pointerId !== e.pointerId) return
@@ -1285,18 +1372,21 @@ export function Stage({
           height: Math.abs(cur.y - origin.y),
         }
         setMarquee(rect)
-        const intersects = (r: Rect) =>
-          r.x < rect.x + rect.width && r.x + r.width > rect.x && r.y < rect.y + rect.height && r.y + r.height > rect.y
         if (artboard && layers) {
-          const hits = layers.filter(({ bounds }) => intersects(bounds)).map(({ selector }) => selector)
+          const hits = layers.filter(({ bounds }) => intersects(rect, bounds)).map(({ selector }) => selector)
           if (hits.length) {
             s.select(artboard.frame.id)
             s.pickElements(artboard.frame.id, hits)
           } else s.select(null)
           return
         }
+        if (pageLayers) {
+          latestRect = rect
+          selectPage(rect)
+          return
+        }
         const frames = currentPageCanvas()?.frames ?? []
-        const hits = frames.filter((f) => !f.hidden && !f.locked && intersects(f)).map((f) => f.id)
+        const hits = frames.filter((f) => !f.hidden && !f.locked && intersects(rect, f)).map((f) => f.id)
         s.selectMany([...keep, ...hits.filter((id) => !keep.includes(id))])
       }
       function onCancel(ev: PointerEvent) {
@@ -1313,8 +1403,9 @@ export function Stage({
       }
       function onUp(ev: PointerEvent) {
         if (closed || ev.pointerId !== e.pointerId) return
-        if (artboard) onMove(ev)
+        if (artboard || pageLayers) onMove(ev)
         if (closed) return
+        released = useStore.getState()
         end()
         if (!moved && !e.shiftKey) select(null)
       }

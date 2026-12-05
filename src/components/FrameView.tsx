@@ -502,9 +502,9 @@ export const FrameView = memo(function FrameView({
     style: Record<string, string>
     until?: string
   } | null>(null)
-  /* a standalone shape on its way across the canvas shows as itself alone:
+  /* a frame or standalone shape on its way across the canvas shows as itself alone:
      no ring, grips or size badge until it is let go */
-  const [shapeMoving, setShapeMoving] = useState(false)
+  const [movingSelection, setMovingSelection] = useState(false)
   /* a standalone element dragged over a frame: the frame it would go into,
      highlighted in the world the way a drawing's drop target is */
   const [dropTarget, setDropTarget] = useState<{ frame: Frame; world: Element } | null>(null)
@@ -741,6 +741,7 @@ export const FrameView = memo(function FrameView({
     /* a standalone element is one thing on the canvas: a drag of it alone
        can land in a frame, and can be called off */
     const standaloneMove = mode === 'move' && isCanvasElement(frame.html) && group.length === 1 && !!stage
+    const artboardMove = mode === 'move' && personalSelectHover && !isCanvasElement(frame.html)
     const toWorld = (clientX: number, clientY: number) => {
       const box = stage!.getBoundingClientRect()
       const vp = useStore.getState().viewport
@@ -815,7 +816,7 @@ export const FrameView = memo(function FrameView({
       /* nothing was ever written for the copies: the local stand-ins just go */
       removeTempCopies()
       setDragging(false)
-      setShapeMoving(false)
+      setMovingSelection(false)
       if (altHeld) setDuping(false)
       useStore.getState().setSnapGuides([])
       setDropTarget(null)
@@ -830,7 +831,13 @@ export const FrameView = memo(function FrameView({
       /* ⌥ resizes from the centre: its release is heard here, not by the menu bar */
       if (mode === 'resize' && ev.key === 'Alt') ev.preventDefault()
       if (mode !== 'move') return
-      if (ev.key === 'Escape') cancel()
+      if (ev.key === 'Escape') {
+        if (artboardMove && moved) {
+          ev.preventDefault()
+          ev.stopImmediatePropagation()
+        }
+        cancel()
+      }
       if (ev.key === 'Alt') {
         /* a release heard for itself: without this the menu bar takes it */
         ev.preventDefault()
@@ -856,8 +863,12 @@ export const FrameView = memo(function FrameView({
         base = { x: ev.clientX, y: ev.clientY, rect: cur ? { ...cur } : base.rect }
         return
       }
-      if (Math.abs(ev.clientX - start.x) + Math.abs(ev.clientY - start.y) > 4) moved = true
-      if (standaloneMove && moved) setShapeMoving(true)
+      if (!moved && Math.abs(ev.clientX - start.x) + Math.abs(ev.clientY - start.y) > 4) {
+        moved = true
+        if (standaloneMove || artboardMove) setMovingSelection(true)
+      }
+      // A small pointer drift still counts as a click on a personal artboard.
+      if (artboardMove && !moved) return
       last = { x: ev.clientX, y: ev.clientY }
       if (mode === 'move') {
         setAlt(ev.altKey)
@@ -947,7 +958,7 @@ export const FrameView = memo(function FrameView({
       unsubscribe()
       setDropTarget(null)
       setDragging(false)
-      setShapeMoving(false)
+      setMovingSelection(false)
       if (altHeld) setDuping(false)
       useStore.getState().setSnapGuides([])
       if (altSeen) swallowAltKeyupOnce()
@@ -2012,13 +2023,15 @@ export const FrameView = memo(function FrameView({
      re-located whenever the document changes. A string key keeps the
      selection identity-stable, so memo holds. */
   const pickedKey = useStore((s) =>
-    s.selectedElement?.frameId === frame.id ? JSON.stringify(pickedSelectors(s)) : '[]',
+    JSON.stringify(s.selectedElement?.frameId === frame.id ? pickedSelectors(s) : (s.pageLayerPicks?.[frame.id] ?? [])),
   )
+  const pagePicked = useStore((s) => !!s.pageLayerPicks?.[frame.id])
   const picked = JSON.parse(pickedKey) as string[]
   const multiPick = picked.length > 1
+  const inspectPick = multiPick || pagePicked
   const [inspectedPick, setInspectedPick] = useState<{ key: string; layers: InspectedLayer[] } | null>(null)
   useEffect(() => {
-    if (!runtimeReady || !multiPick || !isPersonalLocal()) return
+    if (!runtimeReady || !inspectPick || !isPersonalLocal()) return
     let current = true
     const targets = (JSON.parse(pickedKey) as string[]).map((selector) => ({ selector }))
     void editPickedLayers(frame.id, targets, 'read').then((layers) => {
@@ -2027,12 +2040,12 @@ export const FrameView = memo(function FrameView({
     return () => {
       current = false
     }
-  }, [runtimeReady, multiPick, pickedKey, html, frame.id, frame.width, frame.height])
+  }, [runtimeReady, inspectPick, pickedKey, html, frame.id, frame.width, frame.height])
   const inspectedLayers =
     inspectedPick?.key === pickedKey && inspectedPick.layers.length === picked.length ? inspectedPick.layers : null
-  const selectionGroups = multiPick && inspectedLayers ? layerSelectionGroups(inspectedLayers) : null
+  const selectionGroups = inspectPick && inspectedLayers ? layerSelectionGroups(inspectedLayers) : null
   const selectionOverlay =
-    selected &&
+    (selected || pagePicked) &&
     !editing &&
     !pathEdit &&
     !cropEdit &&
@@ -2720,7 +2733,7 @@ export const FrameView = memo(function FrameView({
         >
           {labelLayer &&
             selected &&
-            !shapeMoving &&
+            !movingSelection &&
             !editing &&
             !pathEdit &&
             !cropEdit &&
@@ -3108,7 +3121,7 @@ export const FrameView = memo(function FrameView({
               grid it runs down the middle of the edge's line */}
             {/* a picked element inside the frame is the selection: the frame
               keeps no ring of its own then, as its grips go too */}
-            {selected && (!wantedSel || shellPicked) && !pathEdit && !cropEdit && !stream && !shapeMoving && (
+            {selected && (!wantedSel || shellPicked) && !pathEdit && !cropEdit && !stream && !movingSelection && (
               <div
                 data-frame-selection=""
                 className="pointer-events-none absolute inset-0 outline-solid outline-brand"
@@ -3274,7 +3287,7 @@ export const FrameView = memo(function FrameView({
                   key={pickedKey}
                   frame={frame}
                   groups={selectionOverlay}
-                  editable={!frame.locked && !readOnly}
+                  editable={!frame.locked && !readOnly && !pagePicked}
                   onGeometry={(layers) =>
                     setInspectedPick((current) => (current?.key === pickedKey ? { key: pickedKey, layers } : current))
                   }
@@ -3469,7 +3482,7 @@ export const FrameView = memo(function FrameView({
               tool === 'select' &&
               (!wantedSel || shellPicked) &&
               !elementMove.moving &&
-              !shapeMoving &&
+              !movingSelection &&
               !frame.locked &&
               !shellLocked &&
               !readOnly &&

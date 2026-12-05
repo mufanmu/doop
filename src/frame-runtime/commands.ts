@@ -35,6 +35,7 @@ import {
   hitInfo,
   hoverProbe,
   linkHrefAt,
+  marqueeLayers,
   measure,
   moveHit,
   positionGuides,
@@ -403,6 +404,7 @@ const handlers: { [T in CommandType]: (d: EditorMessageOf<T>, ev: MessageEvent) 
   'doop:drawing-hit': (d) =>
     answer('doop:drawing-hit-result', d.reqId, { hit: drawingHit(d.x, d.y, d.standalone, d.selected) }),
   'doop:move-hit': (d) => answer('doop:move-hit-result', d.reqId, moveHit(d.x, d.y, d.selected, d.marquee)),
+  'doop:marquee-layers': (d) => answer('doop:marquee-layers-result', d.reqId, { layers: marqueeLayers() }),
   // where the body's absolute layers are placed from, for new drawings
   'doop:placement-origin': (d) =>
     answer('doop:placement-origin-result', d.reqId, { origin: placementOrigin(document.body) }),

@@ -352,17 +352,7 @@ export function moveHit(
   marquee?: boolean,
 ): { hit: HitInfo | null; layers?: MarqueeLayer[] } {
   let el = elementAt(x, y, selected)
-  if (!el && marquee) {
-    const layers: MarqueeLayer[] = []
-    for (const child of document.body.children) {
-      if (isLocked(child) || child.hasAttribute(DOOP_ATTR.defs)) continue
-      const css = getComputedStyle(child)
-      if (css.visibility !== 'visible' || css.pointerEvents === 'none') continue
-      const rect = designRect(child)
-      if (rect.width > 0 && rect.height > 0) layers.push({ selector: cssPath(child), rect })
-    }
-    return { hit: null, layers }
-  }
+  if (!el && marquee) return { hit: null, layers: marqueeLayers() }
   // A selected group moves as a whole even when the press hits a child.
   const picked = el && pickedAround(selected, el)
   if (picked) el = picked
@@ -377,6 +367,19 @@ export function moveHit(
     el = el.parentElement
   }
   return { hit: null }
+}
+
+/** Each direct child is a layer at artboard level, and carries its descendants. */
+export function marqueeLayers(): MarqueeLayer[] {
+  const layers: MarqueeLayer[] = []
+  for (const child of document.body.children) {
+    if (isLocked(child) || child.hasAttribute(DOOP_ATTR.defs)) continue
+    const css = getComputedStyle(child)
+    if (css.visibility !== 'visible' || css.pointerEvents === 'none') continue
+    const rect = designRect(child)
+    if (rect.width > 0 && rect.height > 0) layers.push({ selector: cssPath(child), rect })
+  }
+  return layers
 }
 
 /* the Layers panel selects by selector rather than by point */
