@@ -77,17 +77,19 @@ export function FieldUnit({ children }: { children: ReactNode }) {
 export function PropertySection({
   title,
   action,
+  headerClassName,
   bodyClassName,
   children,
 }: {
   title: string
   action?: ReactNode
+  headerClassName?: string
   bodyClassName?: string
   children?: ReactNode
 }) {
   return (
     <section data-property-section className="border-b border-line-soft px-3 pt-[7px] pb-2.5 last:border-b-0">
-      <div className="mb-[5px] flex min-h-5 items-center justify-between">
+      <div className={cn('mb-[5px] flex min-h-5 items-center justify-between', headerClassName)}>
         <h3 className="text-[12px] font-normal text-ink-soft">{title}</h3>
         {action}
       </div>
@@ -561,6 +563,7 @@ export function ColorField({
   fallbackValue,
   label,
   mixed = false,
+  selectOnFocus = false,
   commitPickerOnChange = false,
   placeholder,
   className,
@@ -576,6 +579,7 @@ export function ColorField({
   fallbackValue?: string
   label?: string
   mixed?: boolean
+  selectOnFocus?: boolean
   commitPickerOnChange?: boolean
   /** shown for a null value in place of "none" (a mixed colour) */
   placeholder?: string
@@ -671,6 +675,7 @@ export function ColorField({
           )}
           value={draft}
           placeholder={placeholder ?? t('inspector.colorNone')}
+          onFocus={selectOnFocus ? (e) => e.currentTarget.select() : undefined}
           onSelect={selection.onSelect}
           onChange={(e) => {
             selection.onChange()
