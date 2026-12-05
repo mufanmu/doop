@@ -102,13 +102,21 @@ export function PropertySection({
   )
 }
 
-export function PropertyRow({ label, children }: { label: string; children: ReactNode }) {
+export function PropertyRow({
+  label,
+  children,
+  fullWidth = false,
+}: {
+  label: string
+  children: ReactNode
+  fullWidth?: boolean
+}) {
   return (
     <div data-property-row className="mt-1.5 grid min-h-[26px] grid-cols-[58px_1fr] items-center gap-1.5">
-      <span className="truncate text-[11.5px] text-ink-faint" title={label}>
+      <span className={fullWidth ? 'sr-only' : 'truncate text-[11.5px] text-ink-faint'} title={label}>
         {label}
       </span>
-      <div className="flex min-w-0 gap-1.5">{children}</div>
+      <div className={cn('flex min-w-0 gap-1.5', fullWidth && 'col-span-full')}>{children}</div>
     </div>
   )
 }
@@ -369,6 +377,8 @@ export function NumberField({
   )
 }
 
+const numericFieldValue = /^(-?(?:\d+\.?\d*|\.\d+))([a-z%]+)?$/
+
 export function TextField({
   label,
   prefix,
@@ -380,6 +390,8 @@ export function TextField({
   onCommit,
   scrub: scrubbable = false,
   min,
+  step,
+  selectOnFocus = false,
   disabled,
 }: {
   label?: string
@@ -393,6 +405,8 @@ export function TextField({
   onCommit: (v: string) => unknown
   scrub?: boolean
   min?: number
+  step?: number
+  selectOnFocus?: boolean
   disabled?: boolean
 }) {
   const t = useT()
@@ -444,6 +458,7 @@ export function TextField({
         value={draft}
         disabled={disabled}
         placeholder={placeholder}
+        onFocus={selectOnFocus ? (e) => e.currentTarget.select() : undefined}
         onSelect={selection.onSelect}
         onChange={(e) => {
           selection.onChange()
@@ -459,6 +474,19 @@ export function TextField({
           }
           if (mixed && !draft && (e.key === 'Backspace' || e.key === 'Delete')) setTyped(true)
           if (e.key === 'Enter') e.currentTarget.blur()
+          if (step !== undefined && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+            const match = numericFieldValue.exec(draft.trim())
+            if (!match) return
+            e.preventDefault()
+            e.stopPropagation()
+            const delta = (e.key === 'ArrowUp' ? step : -step) * (e.shiftKey ? 10 : 1)
+            const value = Math.max(min ?? -Infinity, Number(match[1]) + delta)
+            const next = `${Number(value.toFixed(10))}${match[2] ?? ''}`
+            if (next !== draft && onCommit(next) !== false) {
+              setTyped(false)
+              setDraft(next)
+            }
+          }
         }}
       />
       {u && (
@@ -491,7 +519,7 @@ export function LengthField({
   placeholder?: string
   min?: number
 }) {
-  const length = /^(-?(?:\d+\.?\d*|\.\d+))([a-z%]+)?$/.exec(value ?? '')
+  const length = numericFieldValue.exec(value ?? '')
   const unit = length?.[2] ?? 'px'
   return (
     <TextField
@@ -514,6 +542,8 @@ export function SelectField<T extends string>({
   placeholder,
   className,
   disabled,
+  prefix,
+  trailing,
   onChange,
 }: {
   disabled?: boolean
@@ -524,6 +554,8 @@ export function SelectField<T extends string>({
   label?: string
   placeholder?: string
   className?: string
+  prefix?: ReactNode
+  trailing?: ReactNode
   onChange: (v: T) => void
 }) {
   const runs: { group?: string; options: typeof options }[] = []
@@ -540,9 +572,17 @@ export function SelectField<T extends string>({
     ))
   return (
     <span data-property-field className={cn(fieldCls, 'relative font-sans text-[11.5px]', className)}>
+      {prefix && (
+        <span className="grid w-3.5 flex-none place-items-center text-ink-faint" aria-hidden>
+          {prefix}
+        </span>
+      )}
       <select
         aria-label={label}
-        className="w-full min-w-0 appearance-none bg-transparent pr-3 text-ink outline-none disabled:opacity-50"
+        className={cn(
+          'w-full min-w-0 appearance-none bg-transparent pr-3 text-ink outline-none disabled:opacity-50',
+          trailing && 'pr-8',
+        )}
         value={value ?? ''}
         disabled={disabled}
         /* a native select only ever reports one of the options it was given */
@@ -564,6 +604,7 @@ export function SelectField<T extends string>({
         )}
       </select>
       <ChevronDownIcon width={10} height={10} className="pointer-events-none absolute right-[7px] text-ink-faint" />
+      {trailing && <span className="absolute inset-y-0 right-5 flex items-center">{trailing}</span>}
     </span>
   )
 }

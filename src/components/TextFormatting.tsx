@@ -52,6 +52,9 @@ export function TextSpacing({ selection, apply, children }: Controls & { childre
             value={value ?? ''}
             mixed={value === null}
             placeholder={value === null ? t('inspector.mixed') : t(label)}
+            step={1}
+            min={key === 'lineHeight' ? 0 : undefined}
+            selectOnFocus
             onCommit={(input) => {
               let draft = input.trim()
               if (key === 'letterSpacing' && /^-?(?:\d+\.?\d*|\.\d+)%$/.test(draft)) {
