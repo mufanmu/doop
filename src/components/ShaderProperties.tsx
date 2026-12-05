@@ -8,7 +8,7 @@ import { uploadShaderImage } from '../lib/shaders/assets'
 import { editShaderValue, findShader, shaderPreset } from '../lib/shaders/document'
 import { previewShaderEdit, saveShaderEdit } from '../lib/shaders/edits'
 import { translateShader } from '../lib/shaders/labels'
-import type { ShaderControl, ShaderNumber, ShaderValue } from '../lib/shaders/types'
+import type { ShaderControl, ShaderNumber, ShaderSettings, ShaderValue } from '../lib/shaders/types'
 import { cn } from '../lib/utils'
 import { Button } from './ui/button'
 import {
@@ -17,14 +17,32 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
   ImageIcon,
+  MinusIcon,
   PlusIcon,
   TrashIcon,
 } from './ui/icons'
 import { Input } from './ui/input'
 import { ColorField, NumberField, PropertyRow, PropertySection, SelectField } from './ui/property-field'
 import { Segmented, SegmentedItem } from './ui/segmented'
-import { Switch } from './ui/switch'
 import './ShaderProperties.css'
+
+const parameterGroups = [
+  { group: 'folds', title: 'Folds', strengths: ['folds'], initial: { folds: 0.4 } },
+  { group: 'wrinkles', title: 'Wrinkles', strengths: ['wrinkles'], initial: { wrinkles: 0.4 } },
+  { group: 'crumples', title: 'Crumples', strengths: ['crumples'], initial: { crumples: 0.4 } },
+  {
+    group: 'distortion',
+    title: 'Distortion',
+    strengths: ['distortion'],
+    initial: { distortion: 0.5, distortionShift: 0, distortionFreq: 12 },
+  },
+  {
+    group: 'grain',
+    title: 'Grain',
+    strengths: ['grainMixer', 'grainOverlay'],
+    initial: { grainMixer: 0.1, grainOverlay: 0.1, grainSize: 0.1 },
+  },
+] as const
 
 export function ShaderProperties({
   frame,
@@ -45,8 +63,8 @@ export function ShaderProperties({
   const fileInput = useRef<HTMLInputElement>(null)
   const imageMode = entry.image
   const mask = imageMode?.endsWith('mask')
+  const shapeInImage = entry.controls.find(({ name, group }) => name === 'shape' && group === 'image')
   const imageFit = entry.controls.find(({ name, group }) => name === 'fit' && group === 'image')
-  const builtInMaskFit = mask && !settings.image ? imageFit : undefined
   const title = tr(entry.name)
   useEffect(() => {
     let stopped = false
@@ -133,6 +151,17 @@ export function ShaderProperties({
     })
   }
 
+  function setParameters(values: Record<string, ShaderValue>) {
+    if (locked) return
+    const apply = (current: ShaderSettings): ShaderSettings => ({
+      ...current,
+      preset: null,
+      values: { ...current.values, ...values },
+    })
+    previewShaderEdit(frame, selector, apply(settings))
+    void saveShaderEdit(frame, selector, (previous) => ({ ...previous, settings: apply(previous.settings) }))
+  }
+
   const fieldLabel = (field: ShaderControl) =>
     tr(
       field.name === 'angle' && id === 'liquid-metal'
@@ -141,7 +170,7 @@ export function ShaderProperties({
           ? 'Flute angle'
           : field.name === 'edges' && id === 'fluted-glass'
             ? 'Soft edges'
-            : field.name,
+            : (field.label ?? field.name),
     )
   const ordered = (group: ShaderControl['group']) =>
     entry.controls
@@ -172,25 +201,21 @@ export function ShaderProperties({
     if (kind === 'choice') {
       const values = Object.keys(field.options)
       const active = typeof value === 'string' && values.includes(value) ? value : (values[0] ?? '')
-      const customMask = name === 'shape' && mask && !!settings.image
-      return name === 'fit' && field.group === 'image' ? (
-        <div key={name} className="mt-2 space-y-1 text-caption text-ink-soft">
-          <span>{label}</span>
-          <Segmented value={active} aria-label={label} onValueChange={(next) => void commit(name, next)}>
-            {['contain', 'cover'].map((option) => (
-              <SegmentedItem className="flex-1 sm:flex-1" key={option} value={option}>
-                {tr(option)}
-              </SegmentedItem>
-            ))}
-          </Segmented>
-        </div>
+      const fit = name === 'fit' && field.group === 'image'
+      return fit || field.segmented ? (
+        <ShaderSegments
+          key={name}
+          label={label}
+          value={active}
+          options={(fit ? ['contain', 'cover'] : values).map((option) => ({ value: option, label: tr(option) }))}
+          onChange={(next) => void commit(name, next)}
+        />
       ) : (
         <div key={name} className="space-y-1 text-caption text-ink-soft">
           {!(name === 'shape' && field.group === 'image') && <span>{label}</span>}
           <SelectField
             label={label}
-            value={customMask ? null : active}
-            placeholder={customMask ? tr('Custom mask') : undefined}
+            value={active}
             options={values.map((option) => ({ value: option, label: tr(option) }))}
             onChange={(next) => void commit(name, next)}
           />
@@ -199,17 +224,51 @@ export function ShaderProperties({
     }
     if (kind === 'boolean' && typeof value === 'boolean')
       return (
-        <PropertyRow label={label} key={name}>
-          <Switch
-            className="ml-auto"
-            aria-label={label}
-            size="sm"
-            checked={value}
-            onCheckedChange={(next) => void commit(name, next)}
-          />
-        </PropertyRow>
+        <ShaderSegments
+          key={name}
+          label={label}
+          value={value ? 'on' : 'off'}
+          options={['off', 'on'].map((option) => ({ value: option, label: tr(option) }))}
+          onChange={(next) => void commit(name, next === 'on')}
+        />
       )
     return null
+  }
+
+  function renderOptionalGroup({ group, title, strengths, initial }: (typeof parameterGroups)[number]) {
+    const fields = ordered(group)
+    if (!fields.length) return null
+    const enabled = strengths.some((name) => Number(settings.values[name]) > 0)
+    const activation =
+      id === 'halftone-dots' && group === 'grain' ? { grainMixer: 0.2, grainOverlay: 0.2, grainSize: 0.5 } : initial
+    return (
+      <PropertySection
+        key={group}
+        title={tr(title)}
+        action={
+          <Button
+            variant="bare"
+            size="icon-sm"
+            aria-label={`${tr(enabled ? 'Disable' : 'Enable')} ${tr(title)}`}
+            aria-expanded={enabled}
+            className="size-6"
+            onClick={() =>
+              setParameters(
+                enabled
+                  ? Object.fromEntries(strengths.map((name) => [name, 0]))
+                  : Object.fromEntries(
+                      Object.entries(activation).filter(([name]) => fields.some((field) => field.name === name)),
+                    ),
+              )
+            }
+          >
+            {enabled ? <MinusIcon size="rail" /> : <PlusIcon size="rail" />}
+          </Button>
+        }
+      >
+        {enabled && <div className="grid gap-1.5">{fields.map(control)}</div>}
+      </PropertySection>
+    )
   }
 
   return (
@@ -241,9 +300,7 @@ export function ShaderProperties({
       </PropertySection>
       {entry.image && (
         <PropertySection title={tr(mask ? 'Shape' : 'Image')}>
-          {ordered('image')
-            .filter(({ name }) => name !== 'fit')
-            .map(control)}
+          {shapeInImage && !settings.image && control(shapeInImage)}
           <Input
             ref={fileInput}
             aria-label={tr(mask ? 'Choose mask' : 'Choose image')}
@@ -309,26 +366,28 @@ export function ShaderProperties({
               {tr('Could not load this image')}
             </p>
           )}
-          {imageFit && !builtInMaskFit && control(imageFit)}
+          {!mask && (
+            <div className="mt-2 grid gap-1.5">
+              {imageFit && control(imageFit)}
+              {ordered('image')
+                .filter(({ name }) => name !== 'fit' && name !== 'shape')
+                .map(control)}
+            </div>
+          )}
         </PropertySection>
       )}
       <PropertySection title={tr('Parameters')}>
         <div className="grid gap-1.5">{ordered('parameters').map(control)}</div>
       </PropertySection>
-      {(['grain', 'margin'] as const).map((group) => {
-        const controls = ordered(group)
-        return (
-          controls.length > 0 && (
-            <ShaderDisclosure
-              key={group}
-              initiallyOpen={controls.some((field) => Number(settings.values[field.name]) > 0)}
-              title={tr(group === 'grain' ? 'Grain' : 'Margins')}
-            >
-              {controls.map(control)}
-            </ShaderDisclosure>
-          )
-        )
-      })}
+      {id !== 'halftone-cmyk' && parameterGroups.map(renderOptionalGroup)}
+      {ordered('margin').length > 0 && (
+        <ShaderDisclosure
+          initiallyOpen={ordered('margin').some(({ name }) => Number(settings.values[name]) > 0)}
+          title={tr('Margins')}
+        >
+          {ordered('margin').map(control)}
+        </ShaderDisclosure>
+      )}
       {ordered('transform').length > 0 && (
         <PropertySection title={tr('Transform')}>
           <div className="grid gap-1.5">{ordered('transform').map(control)}</div>
@@ -346,8 +405,7 @@ export function ShaderProperties({
                 </PropertyRow>
               )
             if (field.kind !== 'palette' || !Array.isArray(value)) return null
-            const positions = value.map((_, index) => index)
-            if (id === 'mesh-gradient') positions.reverse()
+            const positions = value.map((_, index) => index).reverse()
             return (
               <div key={field.name} className="mb-2">
                 <div className="flex items-center justify-between text-caption text-ink-soft">
@@ -419,13 +477,49 @@ export function ShaderProperties({
           })}
         </PropertySection>
       )}
-      {(advanced.length > 0 || builtInMaskFit) && (
+      {(['gain', 'flood'] as const).map((group) => {
+        const fields = ordered(group)
+        return (
+          fields.length > 0 && (
+            <PropertySection title={tr(group === 'gain' ? 'Gain' : 'Flood')} key={group}>
+              <div className="grid gap-1.5">{fields.map(control)}</div>
+            </PropertySection>
+          )
+        )
+      })}
+      {id === 'halftone-cmyk' && parameterGroups.map(renderOptionalGroup)}
+      {(advanced.length > 0 || (mask && imageFit)) && (
         <ShaderDisclosure title={tr('Advanced settings')}>
-          {builtInMaskFit && control({ ...builtInMaskFit, group: 'advanced' })}
+          {mask && imageFit && control({ ...imageFit, group: 'advanced' })}
           {advanced.map(control)}
         </ShaderDisclosure>
       )}
     </fieldset>
+  )
+}
+
+function ShaderSegments({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string
+  value: string
+  options: { value: string; label: string }[]
+  onChange: (value: string) => void
+}) {
+  return (
+    <div className="space-y-1 text-caption text-ink-soft">
+      <span>{label}</span>
+      <Segmented value={value} aria-label={label} onValueChange={onChange}>
+        {options.map((option) => (
+          <SegmentedItem className="min-w-0 flex-1 px-1 sm:flex-1" key={option.value} value={option.value}>
+            {option.label}
+          </SegmentedItem>
+        ))}
+      </Segmented>
+    </div>
   )
 }
 
@@ -522,7 +616,7 @@ function ShaderNumberField({
             aria-valuetext={`${shown}${field.unit ?? ''}`}
             min={range[0] * factor}
             max={range[1] * factor}
-            step={field.step === 1 || field.unit === '°' ? 1 : factor === 100 ? 1 : 0.01}
+            step={(field.step ?? (field.unit === '°' ? 1 : 0.01)) * factor}
             value={shown}
             className="shader-range h-4 cursor-ew-resize"
             style={

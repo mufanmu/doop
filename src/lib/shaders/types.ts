@@ -1,8 +1,21 @@
 export type ShaderValue = number | boolean | string | string[]
 export type ShaderValues = Record<string, ShaderValue>
 
-type Section = 'parameters' | 'image' | 'transform' | 'grain' | 'margin' | 'advanced' | 'colors'
-type Field = { name: string; group: Section; uniform?: string }
+type Section =
+  | 'parameters'
+  | 'image'
+  | 'transform'
+  | 'grain'
+  | 'margin'
+  | 'folds'
+  | 'wrinkles'
+  | 'crumples'
+  | 'gain'
+  | 'flood'
+  | 'distortion'
+  | 'advanced'
+  | 'colors'
+type Field = { name: string; group: Section; uniform?: string; label?: string }
 
 export type ShaderNumber = Field & {
   kind: 'number'
@@ -19,7 +32,7 @@ export type ShaderControl =
       (
         | { kind: 'color' | 'boolean' }
         | { kind: 'palette'; max: number }
-        | { kind: 'choice'; options: Record<string, number> }
+        | { kind: 'choice'; options: Record<string, number>; segmented?: boolean }
       ))
 
 export type ShaderImageMode = 'required' | 'optional' | 'required-mask' | 'optional-mask'
