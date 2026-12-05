@@ -193,15 +193,20 @@ try {
       await image(frame, id, `${id}-default.png`)
       if (key) await page.screenshot({ path: path.join(output, `${id}-editor.png`) })
       if (id === 'mesh-gradient') {
+        const inspector = '[data-shader-inspector="mesh-gradient"]'
+        const scale = await page.$(`${inspector} [data-shader-range="scale"] + label input`)
         const slider = await page.$('[data-shader-inspector="mesh-gradient"] [data-shader-range="distortion"]')
-        assert(slider)
+        assert(scale && slider)
+        await scale.focus()
         await page.keyboard.press('Tab')
-        await slider.focus()
         assert(
           await slider.evaluate(
             (element) =>
-              element.matches(':focus-visible') && globalThis.getComputedStyle(element).outlineStyle === 'solid',
+              element === globalThis.document.activeElement &&
+              element.matches(':focus-visible') &&
+              globalThis.getComputedStyle(element).outlineStyle === 'solid',
           ),
+          'Tab from the scale value did not show keyboard focus on the distortion slider',
         )
         await page.screenshot({ path: path.join(output, 'mesh-gradient-focus-editor.png') })
         await page.keyboard.press('Tab')
@@ -214,6 +219,7 @@ try {
               globalThis.getComputedStyle(field).outlineStyle === 'solid'
             )
           }),
+          'Tab from the distortion slider did not focus its numeric value',
         )
         evidence.operations.keyboardFocus = { slider: true, number: true }
       }
