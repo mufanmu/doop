@@ -909,6 +909,47 @@ describe.skipIf(!findBrowserPath())('element design controls', () => {
     await frame.waitForFunction(() => getComputedStyle(document.querySelector('#spacing')!).lineHeight === 'normal')
   })
 
+  it('keeps authored wrapping when truncation is disabled again', async () => {
+    const frame = await seedPanel(
+      '<body><p id="format" style="width:120px;height:80px;overflow-wrap:anywhere">A full example of wrapping</p></body>',
+      '#format',
+    )
+    await page.click('[aria-label="Formatting"]')
+    await page.waitForSelector('[aria-label="Case"]')
+    await page.select('[aria-label="Case"]', 'uppercase')
+    await page.select('[aria-label="Text wrap"]', 'balance')
+    await page.click('[aria-label="Keep words"]')
+    await frame.waitForFunction(() => {
+      const css = getComputedStyle(document.querySelector('#format')!)
+      return css.wordBreak === 'keep-all' && css.overflowWrap === 'normal'
+    })
+    await page.click('[aria-label="Truncation"]')
+    await frame.waitForFunction(() => {
+      const css = getComputedStyle(document.querySelector('#format')!)
+      return css.textOverflow === 'ellipsis' && css.overflowX === 'hidden' && css.textWrapMode === 'nowrap'
+    })
+    await page.click('[aria-label="Truncation"]')
+    await page.click('[aria-label="Keep words"]')
+    await frame.waitForFunction(() => {
+      const css = getComputedStyle(document.querySelector('#format')!)
+      return (
+        css.textOverflow === 'clip' &&
+        css.overflowWrap === 'anywhere' &&
+        css.textWrap === 'balance' &&
+        css.textTransform === 'uppercase'
+      )
+    })
+    await page.click('[aria-label="Formatting"]')
+    await selectLayer('#format')
+    await page.waitForSelector('[aria-label="Underline"]')
+    await page.click('[aria-label="Underline"]')
+    await page.click('[aria-label="Align text to bottom"]')
+    await frame.waitForFunction(() => {
+      const css = getComputedStyle(document.querySelector('#format')!)
+      return css.textDecorationLine === 'underline' && css.alignContent === 'end'
+    })
+  })
+
   it('edits and clears one corner; reorders background layers together with their sizes', async () => {
     const frame = await seedPanel(
       '<body><div id="stack" style="width:93px;height:139px;background-color:#ddd;background-image:linear-gradient(red,blue),radial-gradient(yellow,green);background-size:20px 30px,cover"></div></body>',
