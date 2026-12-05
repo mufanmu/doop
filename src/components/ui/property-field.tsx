@@ -77,20 +77,24 @@ export function FieldUnit({ children }: { children: ReactNode }) {
 export function PropertySection({
   title,
   action,
-  headerClassName,
+  alignRows = false,
   bodyClassName,
   children,
 }: {
   title: string
   action?: ReactNode
-  headerClassName?: string
+  alignRows?: boolean
   bodyClassName?: string
   children?: ReactNode
 }) {
   return (
-    <section data-property-section className="border-b border-line-soft px-3 pt-[7px] pb-2.5 last:border-b-0">
-      <div className={cn('mb-[5px] flex min-h-5 items-center justify-between', headerClassName)}>
-        <h3 className="text-[12px] font-normal text-ink-soft">{title}</h3>
+    <section
+      data-property-section
+      data-aligned-rows={alignRows || undefined}
+      className="border-b border-line-soft px-3 pt-[7px] pb-2.5 last:border-b-0"
+    >
+      <div className={cn('flex items-center justify-between', alignRows ? 'mb-1 min-h-8' : 'mb-[5px] min-h-5')}>
+        <h3 className={cn('text-[12px] font-normal text-ink-soft', alignRows && 'leading-4')}>{title}</h3>
         {action}
       </div>
       {bodyClassName ? <div className={bodyClassName}>{children}</div> : children}
