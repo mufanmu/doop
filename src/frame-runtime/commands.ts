@@ -17,6 +17,7 @@ import { activate, activeEl, candidate, deactivate, editing, editsSent, selectAl
 import { designRect, elementGeometry, ownRotation, renderedBox, sizable } from './geometry'
 import {
   contextHit,
+  deepProbe,
   describe,
   drawingHit,
   hitInfo,
@@ -331,7 +332,10 @@ const handlers: { [T in CommandType]: (d: EditorMessageOf<T>, ev: MessageEvent) 
   'doop:visibility': (d) => answer('doop:visibility-result', d.reqId, { ok: setVisibility(d.selector, d.hidden) }),
   'doop:lock': (d) => answer('doop:lock-result', d.reqId, { ok: setLock(d.selector, d.locked) }),
   'doop:probe': (d) => answer('doop:probe-result', d.reqId, { hit: probe(d.x, d.y, d.grouped === true, d.selected) }),
-  'doop:link-hit': (d) => answer('doop:link-hit-result', d.reqId, { href: linkHrefAt(d.x, d.y) }),
+  'doop:link-hit': (d) => {
+    const href = linkHrefAt(d.x, d.y)
+    answer('doop:link-hit-result', d.reqId, { href, ...(href === null && d.pick ? { hit: deepProbe(d.x, d.y) } : {}) })
+  },
   'doop:enter-group': (d) => {
     /* a double-click: the layer one level into a picked group, or null
        when the point is on no picked group (the double-click edits instead) */

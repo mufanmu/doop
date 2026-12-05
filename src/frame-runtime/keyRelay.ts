@@ -15,7 +15,7 @@ import {
   sendToEditor,
   type KeyField,
 } from './channel'
-import { dropPendingTextSave, editing, editTimer, endEditFromFrame } from './edit'
+import { dropPendingTextSave, editing, editTimer, endEditFromFrame, isTextCompositionKey } from './edit'
 import { protoOn } from './proto'
 import { setTimeout } from './timers'
 import { serialize } from './serialize'
@@ -44,7 +44,7 @@ function relayKey(ev: KeyboardEvent): void {
   /* a playing screen's port carries its side buttons alone: the player takes
      its keys from its own window and `doop:proto-key` */
   if (!runtimePort || protoOn) return
-  if (!isTrusted(ev)) return
+  if (!isTrusted(ev) || isTextCompositionKey(ev)) return
   const read = {} as Record<KeyField, unknown>
   /* indexed, not for…of: the array iterator is the design's to patch */
   for (let f = 0; f < KEY_FIELDS.length; f++) read[KEY_FIELDS[f]!] = apply(keyGetters[KEY_FIELDS[f]!], ev, [])
@@ -106,7 +106,7 @@ export function installKeyRelay(): void {
   /* Escape pressed with focus inside the frame: the parent never sees the
      key event itself, so relay it (present mode closes on it) */
   document.addEventListener('keydown', (ev) => {
-    if (ev.key !== 'Escape') return
+    if (ev.key !== 'Escape' || isTextCompositionKey(ev)) return
     if (editing) return endEditFromFrame()
     if (!protoOn) return postToEditor({ type: 'doop:esc' })
     /* a playing prototype gives the design's own scripts the key first, as

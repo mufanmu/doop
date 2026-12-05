@@ -144,16 +144,16 @@ The bottom toolbar holds the tools; every one has a single-key shortcut. Shapes 
 canvas become standalone elements, and shapes drawn inside a frame become positioned HTML/SVG
 layers of that frame, so agents read and edit them like any other markup.
 
-| Tool        | Key | What it does                                                                          |
-| ----------- | --- | ------------------------------------------------------------------------------------- |
-| Select      | V   | Click to select, drag the background for a marquee, ⇧/⌘-click to add to the selection |
-| Hand        | H   | Pan (Space or the middle button pans from any tool)                                   |
-| Frame       | F   | Draw an empty frame                                                                   |
-| Rectangle   | R   | Draw a rectangle                                                                      |
-| Circle      | O   | Draw a circle or ellipse                                                              |
-| Vector path | P   | Bézier pen: snaps to its own anchors, previews closing the path; Alt skips snapping   |
-| Text        | T   | Place a text layer                                                                    |
-| Comment     | C   | Pin a comment to an element or to the canvas                                          |
+| Tool        | Key | What it does                                                                           |
+| ----------- | --- | -------------------------------------------------------------------------------------- |
+| Select      | V   | Click to select, drag the background for a marquee, or ⇧-click to add to the selection |
+| Hand        | H   | Pan (Space or the middle button pans from any tool)                                    |
+| Frame       | F   | Draw an empty frame                                                                    |
+| Rectangle   | R   | Draw a rectangle                                                                       |
+| Circle      | O   | Draw a circle or ellipse                                                               |
+| Vector path | P   | Bézier pen: snaps to its own anchors, previews closing the path; Alt skips snapping    |
+| Text        | T   | Place a text layer                                                                     |
+| Comment     | C   | Pin a comment to an element or to the canvas                                           |
 
 - **Frames** — drag to move, pull the corner handle to resize, snap to neighbours and guides.
   The Inspector edits name,
@@ -165,6 +165,7 @@ layers of that frame, so agents read and edit them like any other markup.
   alignment), opacity, corner radius, rotation, position, flex layout (direction, gap, padding,
   wrap, alignment) and image fills; **HTML** shows its source; **Prototype** wires interactions. The
   floating toolbar adds Comment, **Ask AI** (pre-fills an `@mention`), Code, Edit text and Copy link.
+  ⌘/Ctrl-click reaches a layer inside a group. On a link it opens the link.
 - **Rich text** — double-click text to edit it. Select words and use the formatting toolbar for
   bold, italic, underline, strikethrough, bulleted lists or numbered lists. ⌘/Ctrl+B, I and U toggle
   inline formatting; ⌘/Ctrl+⇧+7 or 8 toggles numbered or bulleted lists. Enter continues a list;
@@ -181,7 +182,8 @@ layers of that frame, so agents read and edit them like any other markup.
 - **Rulers and guides** — ⇧R shows rulers; drag out of one to add a guide. Guides belong to the page,
   undo like any edit, and everything snaps to them within 8 screen pixels.
 - **Zoom** — 8% to 1600%. Wheel pans, ⌘/Ctrl + wheel or a pinch zooms; a 1px pixel grid fades in from
-  300%. The zoom menu has 50/100/200% presets and the rulers toggle.
+  300%. The zoom menu has 50/100/200% presets and the rulers toggle. Zoom to selection fits picked
+  layers or artboards.
 - **Panels** — the right side panel has **Agents**, **Comments**, **Activity** and **Memory** tabs;
   Layers and the side panel can be resized. Drag the divider between Pages and Layers to change
   their split; arrow keys move it, Home and End reach its limits, and Doop remembers it per canvas.
