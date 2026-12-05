@@ -1,0 +1,30 @@
+<script type="text/x-glsl" id="tide-ripple">
+  float crest(vec2 uv, float time) {
+    return 0.5 + 0.5 * sin(uv.x * 7.0 + uv.y * 3.0 + time * 1.5708);
+  }
+</script>
+<script type="text/x-glsl" id="tide-effect">
+  precision mediump float;
+  uniform sampler2D u_surface;
+  uniform vec3 u_tint;
+  uniform vec2 u_resolution;
+  uniform float u_time;
+  #include <tide-ripple>
+  void main() {
+    vec2 uv = gl_FragCoord.xy / u_resolution;
+    vec3 texel = texture2D(u_surface, vec2(uv.x, 1.0 - uv.y)).rgb;
+    gl_FragColor = vec4(mix(texel, u_tint, 0.15 + 0.65 * crest(uv, u_time)), 1.0);
+  }
+</script>
+<canvas
+  id="tide-surface"
+  data-doop-id="tidesf"
+  data-doop-shader="tide-effect"
+  data-doop-shader-uniforms='{"u_tint":[0.17,0.82,0.68]}'
+  data-doop-shader-textures='{"u_surface":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAGklEQVQImWMQsIj8L55R/p/BoHbmf82Ilv8APhgH3xNaSZAAAAAASUVORK5CYII="}'
+  data-doop-shader-time="0.25"
+  data-doop-shader-speed="0.8"
+  width="480"
+  height="176"
+  aria-label="实时潮汐纹理"
+></canvas>
