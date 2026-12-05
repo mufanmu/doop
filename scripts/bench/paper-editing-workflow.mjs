@@ -489,6 +489,18 @@ try {
   await waitFor(async () => (await readCanvas()).components?.length === 1, 'component creation did not save')
   const [def] = (await readCanvas()).components
   assert.ok(def.props.some(({ name }) => name === 'title'))
+  const mainRow = `[data-row-key="${authored.id}|#checklist-card"]`
+  const mapping = '[data-component-code-mapping]'
+  const mappingDetails = `details:has(${mapping})`
+  const code = { path: 'developer/ChecklistCard.tsx', name: 'ChecklistCard', snippet: 'title and taskStatus slot' }
+  await page.click(mainRow)
+  await page.click(`${mappingDetails} > summary`)
+  for (const [field, value] of Object.entries(code)) {
+    await fill(`${mapping} [name="${field}"]`, value)
+  }
+  await page.click(`${mapping} button[type="submit"]`)
+  await waitFor(async () => (await readCanvas()).components[0].code?.path === code.path, 'code mapping did not save')
+  assert.deepEqual((await readCanvas()).components[0].code, code)
 
   await pickLayer('#task-status', { deep: true })
   const slotRow = await page.$(`[data-row-key="${authored.id}|#task-status"]`)
@@ -640,6 +652,13 @@ try {
   await page.screenshot({ path: join(output, 'component-after-reopen.png') })
 
   const mainRuntime = await (await focusBoard(authored)).contentFrame()
+  await page.click(mainRow)
+  const reopenedMapping = await page.waitForSelector(mappingDetails)
+  if (!(await reopenedMapping.evaluate((details) => details.open))) await page.click(`${mappingDetails} > summary`)
+  for (const [field, value] of Object.entries(code)) {
+    assert.equal(await page.$eval(`${mapping} [name="${field}"]`, (input) => input.value), value)
+  }
+  await page.screenshot({ path: join(output, 'code-mapping-after-reopen.png') })
   await shortcut('Slash')
   await page.waitForSelector(dockWidth)
   const client = new Client({ name: 'Isolated editor workflow', version: '1.0.0' })
@@ -693,8 +712,6 @@ try {
     )
     assert.match((await getInstanceFrame(instanceA.id)).html, /图标归档 · 已完成/)
 
-    const code = { path: 'developer/ChecklistCard.tsx', name: 'ChecklistCard', snippet: 'title and taskStatus slot' }
-    await api(`/api/canvases/${editingCanvas}/components/${def.id}`, { code }, 'PATCH')
     for (const frame of (await readCanvas()).frames) {
       await api(
         `/api/frames/${frame.id}/approval`,
@@ -884,6 +901,7 @@ try {
       'responsive card with gradient and a bound color token',
       'native artboard grip reflows the card at 375 px; undo restores 640 px',
       'native main, two instances, title and slot overrides, detach, undo and reopen',
+      'component code mapping saved in the inspector, reopened and included in the developer package',
       'two real external MCP calls, running canvas animation and finish',
       'verified developer package and offline previews at 375, 520, 521 and 800 px',
       'Shift+F wraps two loose shapes into one artboard with undo and redo',
