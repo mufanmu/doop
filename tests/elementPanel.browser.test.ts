@@ -921,6 +921,33 @@ describe.skipIf(!findBrowserPath())('element design controls', () => {
     await frame.waitForFunction(() => getComputedStyle(document.querySelector('#spacing')!).lineHeight === 'normal')
   })
 
+  it('rounds a personal inspector percentage while retaining the value and the original HTML on undo', async () => {
+    await page.evaluateOnNewDocument(() => Object.defineProperty(window, '__DOOP_PERSONAL_DESKTOP__', { value: true }))
+    await page.reload()
+    await page.waitForFunction(() => !!window.elementPanelHarness)
+    const input = 'input[aria-label="Line height"]'
+    const frame = await seedPanel(
+      '<body><p id="spacing" style="width:280px;font:600 23px/133% Arial">One<br>Two<br>Three<br>Four</p></body>',
+      '#spacing',
+      '280',
+    )
+    await frame.waitForFunction(() => getComputedStyle(document.querySelector('#spacing')!).lineHeight === '30.59px')
+    expect(await page.$eval(input, (el) => (el as HTMLInputElement).value)).toBe('133%')
+    await number('Line height', '131.5%')
+    await frame.waitForFunction(() => getComputedStyle(document.querySelector('#spacing')!).lineHeight === '31px')
+    await expect.poll(() => saved.html).toContain('round(up, 131.5%, 1px)')
+    await page.waitForFunction(
+      (selector) => document.querySelector<HTMLInputElement>(selector)?.value === '131.5%',
+      {},
+      input,
+    )
+    await page.evaluate(() => window.elementPanelHarness.undo())
+    await frame.waitForFunction(() => getComputedStyle(document.querySelector('#spacing')!).lineHeight === '30.59px')
+    await expect.poll(() => saved.html).toContain('/133% Arial')
+    await number('Line height', '30.2px')
+    await frame.waitForFunction(() => getComputedStyle(document.querySelector('#spacing')!).lineHeight === '30.2px')
+  })
+
   it('keeps authored wrapping when truncation is disabled again', async () => {
     const frame = await seedPanel(
       '<body><p id="format" style="width:120px;height:80px;overflow-wrap:anywhere">A full example of wrapping</p></body>',

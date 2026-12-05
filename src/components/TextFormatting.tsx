@@ -3,6 +3,7 @@ import { commonValue } from '../lib/cssValues'
 import type { ElementInfo, StylePatch } from '../lib/frameBridge'
 import { useT, type PlainMessageKey } from '../lib/i18n'
 import { cssInput } from '../lib/objectProperties'
+import { isPersonalLocal } from '../lib/personalLocal'
 import type { LayerStyles } from './ObjectAppearance'
 import { Button } from './ui/button'
 import {
@@ -26,6 +27,24 @@ function percentSpacing(value: string) {
   return value
 }
 
+const percentageLineHeight = /^\+?(?:\d*\.)?\d+(?:e[+-]?\d+)?%$/i
+
+function readableLineHeight(value: string) {
+  const rounded = /^round\(\s*up\s*,\s*([^,]+),\s*1px\s*\)$/i.exec(value)?.[1]?.trim()
+  if (rounded && percentageLineHeight.test(rounded)) return rounded
+  return /^\d*\.?\d+$/.test(value) ? `${Math.round(Number(value) * 10000) / 100}%` : value
+}
+
+function lineHeightInput(input: string) {
+  const value = cssInput('line-height', input, '')
+  if (!value || !isPersonalLocal() || !percentageLineHeight.test(value)) return value
+
+  // Keep the percentage responsive to the font size. Only an inspector edit
+  // writes this rule, so authored HTML keeps its original line-height semantics.
+  const rounded = `round(up, ${value}, 1px)`
+  return CSS.supports('line-height', rounded) ? rounded : value
+}
+
 export function TextSpacing({ selection, apply, children }: Controls & { children: ReactNode }) {
   const t = useT()
   return (
@@ -41,8 +60,7 @@ export function TextSpacing({ selection, apply, children }: Controls & { childre
           ? null
           : commonValue(selection, (el) => {
               const text = el.inline[property] || el.properties[property] || 'normal'
-              if (key === 'letterSpacing') return percentSpacing(text)
-              return /^\d*\.?\d+$/.test(text) ? `${Math.round(Number(text) * 10000) / 100}%` : text
+              return key === 'letterSpacing' ? percentSpacing(text) : readableLineHeight(text)
             })
         return (
           <TextField
@@ -60,7 +78,7 @@ export function TextSpacing({ selection, apply, children }: Controls & { childre
               if (key === 'letterSpacing' && /^-?(?:\d+\.?\d*|\.\d+)%$/.test(draft)) {
                 draft = `${parseFloat(draft) / 100}em`
               }
-              const css = cssInput(property, draft, key === 'lineHeight' ? '' : 'px')
+              const css = key === 'lineHeight' ? lineHeightInput(draft) : cssInput(property, draft)
               if (css === undefined) return false
               apply({ [property]: css })
               return true
