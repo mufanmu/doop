@@ -2014,6 +2014,7 @@ function DesignTab({
         <PropertySection
           title={t('inspector.sectionText')}
           action={<TextFormatting selection={selection} apply={apply} />}
+          bodyClassName={plainText && isPersonalLocal() ? 'md:grid md:gap-y-0.5 md:pt-[9px]' : undefined}
         >
           <PropertyRow label={t('inspector.rowFont')}>
             <span className="group flex min-w-0 flex-1 items-center gap-1.5">

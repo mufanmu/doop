@@ -83,6 +83,7 @@ export function Inspector({
   style?: CSSProperties
 }) {
   const personal = isPersonalLocal()
+  const dockedPersonal = personal && surface === 'docked'
   const t = useT()
   const [draft, setDraft] = useState(frame.html)
   const [saveState, setSaveState] = useState<'idle' | 'dirty' | 'saved'>('idle')
@@ -257,6 +258,15 @@ export function Inspector({
       <FrameApprovalControl key={frame.id} frame={frame} hasUnsavedChanges={saveState === 'dirty'} />
     </InspectorGroup>
   )
+  const header = (
+    <PanelHeader className={cn('pl-2.5', dockedPersonal && 'border-t border-b-0')}>
+      <span className="flex min-w-0 flex-1 items-center gap-1.5">
+        <FrameIcon className="size-3.5 flex-none text-ink-faint" />
+        <NameInput key={frame.id} value={frame.name} onCommit={(v) => v.trim() && commitMeta({ name: v.trim() })} />
+      </span>
+      <PanelClose onClick={() => useStore.getState().closeProperties()} />
+    </PanelHeader>
+  )
 
   return (
     <Panel
@@ -269,15 +279,7 @@ export function Inspector({
       )}
       style={style}
     >
-      <PanelHeader className="pl-2.5">
-        <span className="flex min-w-0 flex-1 items-center gap-1.5">
-          <FrameIcon className="size-3.5 flex-none text-ink-faint" />
-          <NameInput key={frame.id} value={frame.name} onCommit={(v) => v.trim() && commitMeta({ name: v.trim() })} />
-        </span>
-        {/* closing keeps the frame selected and the slot shut: the next
-            frame's name does not bring it back until the rail opens it */}
-        <PanelClose onClick={() => useStore.getState().closeProperties()} />
-      </PanelHeader>
+      {!dockedPersonal && header}
       {frame.locked && (
         <div className="flex items-center justify-between gap-2 border-b border-line-soft bg-sub py-1.5 pr-2 pl-3">
           <span
@@ -301,7 +303,7 @@ export function Inspector({
         <PropertyScrubContext.Provider value={boxScrub}>
           {/* keyed by frame: a value typed for one frame is never committed to the next */}
           <InspectorGroup title={t('inspector.sectionLayout')}>
-            <div key={frame.id} className="grid grid-cols-3 gap-2">
+            <div key={frame.id} className={cn('grid grid-cols-3 gap-2', dockedPersonal && 'pt-px')}>
               <NumberField
                 label={t('inspector.xPosition')}
                 prefix="X"
@@ -461,6 +463,7 @@ export function Inspector({
           </div>
         </details>
       </div>
+      {dockedPersonal && header}
       <footer className="flex flex-none items-center justify-between gap-2 border-t border-line-soft py-2 pr-2 pl-3">
         <span className="min-w-0 truncate text-caption text-ink-faint">
           {saveState === 'dirty'

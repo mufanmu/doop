@@ -77,10 +77,12 @@ export function FieldUnit({ children }: { children: ReactNode }) {
 export function PropertySection({
   title,
   action,
+  bodyClassName,
   children,
 }: {
   title: string
   action?: ReactNode
+  bodyClassName?: string
   children?: ReactNode
 }) {
   return (
@@ -89,7 +91,7 @@ export function PropertySection({
         <h3 className="text-[12px] font-normal text-ink-soft">{title}</h3>
         {action}
       </div>
-      {children}
+      {bodyClassName ? <div className={bodyClassName}>{children}</div> : children}
     </section>
   )
 }
