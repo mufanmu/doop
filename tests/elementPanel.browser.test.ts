@@ -944,8 +944,50 @@ describe.skipIf(!findBrowserPath())('element design controls', () => {
     await page.evaluate(() => window.elementPanelHarness.undo())
     await frame.waitForFunction(() => getComputedStyle(document.querySelector('#spacing')!).lineHeight === '30.59px')
     await expect.poll(() => saved.html).toContain('/133% Arial')
-    await number('Line height', '30.2px')
-    await frame.waitForFunction(() => getComputedStyle(document.querySelector('#spacing')!).lineHeight === '30.2px')
+  })
+
+  it('retains authored pixels until an inspector edit and reopens fractional and automatic line height', async () => {
+    await page.evaluateOnNewDocument(() => Object.defineProperty(window, '__DOOP_PERSONAL_DESKTOP__', { value: true }))
+    await page.reload()
+    await page.waitForFunction(() => !!window.elementPanelHarness)
+    const input = 'input[aria-label="Line height"]'
+    const frame = await seedPanel(
+      '<body><p id="spacing" style="width:280px;font-size:23px;line-height:30.2px">One<br>Two<br>Three</p></body>',
+      '#spacing',
+      '280',
+    )
+    const shown = () => page.$eval(input, (el) => (el as HTMLInputElement).value)
+    const placeholder = () => page.$eval(input, (el) => (el as HTMLInputElement).placeholder)
+    const computed = () => frame.$eval('#spacing', (el) => getComputedStyle(el).lineHeight)
+
+    expect(await computed()).toBe('30.2px')
+    expect(await shown()).toBe('30.2px')
+    await page.focus(input)
+    await page.keyboard.press('Tab')
+    await number('Line height', '37.2px')
+    await expect.poll(() => saved.html).toContain('round(up, 0% + 37.2px, 1px)')
+    expect(framePatches).toHaveLength(1)
+    expect(await computed()).toBe('38px')
+    await seedPanel(saved.html, '#spacing', '280')
+    expect(await shown()).toBe('37.2px')
+
+    await number('Line height', '')
+    await expect.poll(() => saved.html).toContain('round(up, 1.2em, 2px)')
+    expect(await computed()).toBe('28px')
+    await expect.poll(placeholder).toBe('28')
+    expect(await shown()).toBe('')
+    await page.evaluate(() => window.elementPanelHarness.undo())
+    await expect.poll(() => saved.html).toContain('round(up, 0% + 37.2px, 1px)')
+    await expect.poll(shown).toBe('37.2px')
+
+    await number('Line height', '')
+    await expect.poll(() => saved.html).toContain('round(up, 1.2em, 2px)')
+    await number('Font size', '27.5')
+    await expect.poll(computed).toBe('34px')
+    await expect.poll(() => saved.html).toContain('font-size: 27.5px')
+    await seedPanel(saved.html, '#spacing', '280')
+    expect(await shown()).toBe('')
+    expect(await placeholder()).toBe('34')
   })
 
   it('keeps authored wrapping when truncation is disabled again', async () => {
