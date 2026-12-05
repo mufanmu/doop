@@ -12,7 +12,8 @@ if (process.platform !== 'darwin' || process.versions.node !== nodeVersion) {
   throw new Error(`Run this build on macOS with a standalone Node ${nodeVersion} distribution.`)
 }
 const nodeLicense = resolve(dirname(node), '../LICENSE')
-const origin = 'http://127.0.0.1:14960'
+const integration = process.argv.includes('--integration')
+const origin = integration ? 'http://127.0.0.1:14963' : 'http://127.0.0.1:14960'
 const env = { ...process.env, PATH: `${dirname(node)}:${process.env.PATH ?? ''}` }
 const runBun = (args, cwd, changes = {}) =>
   execFileSync('bun', args, { cwd, env: { ...env, ...changes }, stdio: 'inherit' })
@@ -28,11 +29,11 @@ cpSync(nodeLicense, join(staging, 'NODE-LICENSE'))
 runBun(['install', '--production', '--frozen-lockfile', '--ignore-scripts'], staging)
 
 const config = JSON.parse(readFileSync(join(shell, 'tauri.personal.conf.json'), 'utf8'))
-config.identifier = 'design.doop.desktop.personal-trial'
-config.productName = 'Doop 个人试用版'
+config.identifier = integration ? 'design.doop.desktop.personal-integration' : 'design.doop.desktop.personal-trial'
+config.productName = integration ? 'Doop 个人联调版' : 'Doop 个人试用版'
 config.build.devUrl = origin
 config.app.security.capabilities[0].remote.urls = [origin]
-config.plugins['deep-link'].desktop.schemes = ['doop-personal-trial']
+config.plugins['deep-link'].desktop.schemes = [integration ? 'doop-personal-integration' : 'doop-personal-trial']
 config.bundle = { resources: { 'target/personal-service/': 'personal-service/' } }
 
 runBun(
