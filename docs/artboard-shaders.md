@@ -13,4 +13,6 @@
 
 着色器属性可直接输入 `color(display-p3 0 1 0 / 0.65)`，也可在色彩弹窗中切换到 Display P3 输入分量。查看另一色彩空间时保留存储的色样。实际编辑后，Doop 保存带色彩空间及透明度的色样、Display P3 渲染参数和转换后的 sRGB 参数。画布提色使用点击对象的色组，单色弹窗的吸管使用系统或浏览器的单点取色能力。
 
+着色器库中的网格渐变在网页画板及离线预览中均使用 sRGB 输出，对齐实测的 Paper 合成效果。其原始 Display P3 色样及透明度仍保存在图层中，可继续编辑。
+
 本地桌面工作区的着色器库使用 Paper Shaders 0.0.84，包含 7 项图像滤镜、3 项标志动画和 20 项特效。预设取自同版本 React 包的公开参数，参数范围取自同一版本的公开文档。属性区保存可编辑参数和采样图，同时写入可独立重绘的 GLSL 与纹理声明。上传的 SVG 遮罩在设备上栅格化，Heatmap、Liquid Metal 和 Gem Smoke 使用各自的官方遮罩预处理器。正式交付包附带 Apache 2.0 许可和素材出处。 [上游源码版本](https://github.com/paper-design/shaders/tree/0b37965274993bdc37217cdb70bbbed6360a3b40) [许可证](../public/shaders/LICENSE) [素材与署名](../public/shaders/NOTICE)
