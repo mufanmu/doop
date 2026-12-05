@@ -3036,7 +3036,8 @@ export const shaderCatalog: Record<ShaderId, ShaderCatalogEntry> = {
         name: 'Opening',
         values: {
           scale: 2.32,
-          rotation: 360,
+          // Paper's editor displays this opening pose at the equivalent 0°.
+          rotation: 0,
           offsetX: -0.3,
           offsetY: 0.6,
           speed: 2,
