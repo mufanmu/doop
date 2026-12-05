@@ -1,5 +1,9 @@
 export const personal = {
   workspace: '个人工作区',
+  files: '本地文件',
+  searchFiles: '搜索文件',
+  noMatchingFiles: '没有找到符合条件的文件。',
+  commentHistory: '历史评论',
   emptyCanvas: '创建一张画布，开始设计。作品会保存在这台电脑上。',
   localDescription: '画布和偏好设置保存在这台电脑上。',
   reopenWorkspace: '重新打开个人工作区',

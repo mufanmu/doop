@@ -125,6 +125,8 @@ export function TopBarTitle({
       <Input
         variant="title"
         inputSize="sm"
+        aria-label={t('canvas.name')}
+        title={value || undefined}
         className={cn(fieldCls, 'col-start-1 row-start-1 truncate')}
         value={shown}
         placeholder={shownPlaceholder}

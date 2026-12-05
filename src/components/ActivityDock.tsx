@@ -15,11 +15,12 @@ type Axis = keyof Size | 'both'
 
 const SIZE_KEY = 'doop:canvas-activity-size'
 const DEFAULT_SIZE = { width: 352, height: 448 }
+const PERSONAL_DEFAULT_SIZE = { width: 380, height: 320 }
 const MIN_SIZE = { width: 272, height: 284 }
 const MAX_WIDTH = 640
 const KEY_STEP = 16
 
-function readSize(): Size {
+function readSize(personal: boolean): Size {
   try {
     const saved: Partial<Size> | null = JSON.parse(localStorage.getItem(SIZE_KEY) ?? 'null')
     if (saved && Number.isFinite(saved.width) && Number.isFinite(saved.height)) {
@@ -28,7 +29,7 @@ function readSize(): Size {
   } catch {
     /* The panel can still be resized without saved preferences. */
   }
-  return DEFAULT_SIZE
+  return personal ? PERSONAL_DEFAULT_SIZE : DEFAULT_SIZE
 }
 
 function fit(size: Size, min: Size, max: Size): Size {
@@ -53,9 +54,10 @@ export function ActivityDock({
   right: number
 }) {
   const t = useT()
+  const personal = isPersonalLocal()
   const bounds = useRef<HTMLDivElement>(null)
   const [available, setAvailable] = useState<Size | null>(null)
-  const [saved, setSaved] = useState(readSize)
+  const [saved, setSaved] = useState(() => readSize(personal))
   const drag = useRef<{ pointer: number; x: number; y: number; initial: Size; latest: Size } | null>(null)
   const max = { width: Math.min(MAX_WIDTH, available?.width ?? saved.width), height: available?.height ?? saved.height }
   const min = { width: Math.min(MIN_SIZE.width, max.width), height: Math.min(MIN_SIZE.height, max.height) }
@@ -141,6 +143,7 @@ export function ActivityDock({
   return (
     <div
       ref={bounds}
+      data-activity-dock
       className="pointer-events-none absolute top-3.5 bottom-[calc(60px+env(safe-area-inset-bottom))]"
       style={{ left, right }}
     >
@@ -215,7 +218,11 @@ function ActivityLauncher({ canvasId, onOpen }: { canvasId: string; onOpen: () =
   }
 
   return (
-    <Toolbar aria-label={t('panels.activityPanelAria')} className="pointer-events-auto absolute bottom-0 left-0 z-[37]">
+    <Toolbar
+      aria-label={t('panels.activityPanelAria')}
+      data-personal-activity-launcher={personal ? '' : undefined}
+      className="pointer-events-auto absolute bottom-0 left-0 z-[37]"
+    >
       {canEdit && (
         <ToolbarControl
           side="top"
@@ -225,21 +232,28 @@ function ActivityLauncher({ canvasId, onOpen }: { canvasId: string; onOpen: () =
           onClick={() => openTab('tasks')}
         >
           <SparkIcon />
+          {personal && <span>{t('personal.agent')}</span>}
           {working > 0 && <ToolbarDot className="bg-success" />}
         </ToolbarControl>
       )}
       <ToolbarControl
         side="top"
-        label={openThreads ? t('canvas.commentsOpen', { open: openThreads }) : t('panels.activityComments')}
+        label={
+          openThreads
+            ? t('canvas.commentsOpen', { open: openThreads })
+            : t(personal ? 'personal.commentHistory' : 'panels.activityComments')
+        }
         onClick={() => openTab('comments')}
       >
         <CommentIcon />
+        {personal && <span>{t('personal.commentHistory')}</span>}
         {openThreads > 0 && <ToolbarDot className="bg-brand" />}
       </ToolbarControl>
       {canEdit && (
         <>
           <ToolbarControl side="top" label={t('panels.activityActivity')} onClick={() => openTab('activity')}>
             <PulseIcon />
+            {personal && <span>{t('panels.activityActivity')}</span>}
           </ToolbarControl>
           <ToolbarControl
             side="top"
@@ -247,6 +261,7 @@ function ActivityLauncher({ canvasId, onOpen }: { canvasId: string; onOpen: () =
             onClick={() => openTab('memory')}
           >
             <BookOpenIcon />
+            {personal && <span>{t('panels.activityMemory')}</span>}
             {proposalPending && <ToolbarDot className="bg-brand" />}
           </ToolbarControl>
         </>

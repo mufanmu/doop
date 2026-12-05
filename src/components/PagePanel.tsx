@@ -16,10 +16,12 @@ export function PagePanel({
   surface = 'floating',
   className,
   style,
+  persistent = false,
 }: {
   surface?: PanelSurface
   className?: string
   style?: CSSProperties
+  persistent?: boolean
 }) {
   const t = useT()
   const canvas = useStore((s) => s.canvas)
@@ -57,9 +59,9 @@ export function PagePanel({
           <PageIcon size="rail" className="flex-none text-ink-faint" />
           <span className="truncate">{page.name}</span>
         </span>
-        <PanelClose onClick={() => setOpen(false)} />
+        {!persistent && <PanelClose onClick={() => setOpen(false)} />}
       </PanelHeader>
-      <section className="border-b border-line-soft px-3 py-2">
+      <section data-property-section className="border-b border-line-soft px-3 py-2">
         <h3 className="mb-1.5 flex h-5 items-center text-label font-normal text-ink-soft">
           {t('inspector.pageBackground')}
         </h3>

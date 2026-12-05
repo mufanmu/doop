@@ -1,4 +1,14 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react'
 import { pickedSelectors, roleOf, toolAllowed, useStore, type Viewport } from '../lib/store'
 import { usePaper, type Paper } from '../lib/paper'
 import { roleAllows } from '../../shared/canvasRole'
@@ -215,7 +225,9 @@ export function Stage({
   insets = NO_INSETS,
   bounds,
   docked = false,
+  personalDesktop = false,
   hideTools = false,
+  extraTools,
 }: {
   onAddFrame: () => void
   /** px the top bar, floating panels and islands cover at each of the
@@ -227,7 +239,9 @@ export function Stage({
   bounds?: StageInsets
   /** the panels are docked, so the tool rail is a full-height column too */
   docked?: boolean
+  personalDesktop?: boolean
   hideTools?: boolean
+  extraTools?: ReactNode
 }) {
   const ref = useRef<HTMLDivElement>(null)
   /* read by the fit callbacks, which outlive a render */
@@ -1381,6 +1395,7 @@ export function Stage({
             8px off the bottom on phones and tablets: the zoom pill, the
             working-now line and the access banner stack from its 44px top */}
         <div
+          data-canvas-tool-rail
           className={cn(
             'absolute bottom-[calc(8px+env(safe-area-inset-bottom))] left-1/2 z-[35] -translate-x-1/2',
             'md:top-[calc(var(--chrome-top,0px)+10px)] md:bottom-auto md:left-[var(--rail-left,14px)] md:translate-x-0 md:transition-[left] md:duration-150',
@@ -1422,6 +1437,7 @@ export function Stage({
           )}
           <Toolbar
             aria-label={t('stage.canvasTools')}
+            orientation={isMobile ? 'horizontal' : 'vertical'}
             className={cn(
               'md:w-10 md:flex-col',
               docked && 'md:h-full md:rounded-none md:border-r md:border-line-soft md:shadow-none',
@@ -1430,31 +1446,34 @@ export function Stage({
             {/* one fill slides between tools; the buttons themselves stay
                 transparent so the pill is the only thing that moves */}
             <ToolbarHighlight activeKey={tool} />
-            {TOOLS.filter((entry) => entry.id !== 'comment' && entry.id !== 'zoom' && toolAllowed(entry.id, role)).map(
-              (entry) => (
-                <Tooltip
-                  key={entry.id}
-                  label={t('stage.toolTooltip', { label: t(entry.label), key: entry.key })}
-                  side="right"
-                >
+            {TOOLS.filter(
+              (entry) =>
+                entry.id !== 'zoom' && (personalDesktop || entry.id !== 'comment') && toolAllowed(entry.id, role),
+            ).map((entry) => (
+              <Fragment key={entry.id}>
+                {personalDesktop && entry.id === 'frame' && <ToolbarDivider className="personal-tool-divider" />}
+                <Tooltip label={t('stage.toolTooltip', { label: t(entry.label), key: entry.key })} side="right">
                   <ToolbarButton
                     aria-label={t(entry.label)}
                     aria-pressed={tool === entry.id}
+                    data-tool={entry.id}
                     className="relative z-[1] hover:bg-transparent aria-pressed:text-ink"
                     onClick={() => setTool(entry.id)}
                   >
                     {TOOL_ICONS[entry.id]}
                   </ToolbarButton>
                 </Tooltip>
-              ),
-            )}
+              </Fragment>
+            ))}
             <ToolbarDivider className="md:mx-0 md:my-1 md:h-px md:w-[18px]" />
-            <ModeSwitch canComment={toolAllowed('comment', role)} />
+            {extraTools}
+            <ModeSwitch canComment={!personalDesktop && toolAllowed('comment', role)} />
           </Toolbar>
         </div>
 
         <ZoomControls
           labelRef={zoomLabelRef}
+          inInspector={personalDesktop}
           hidden={uiHidden || hideTools}
           onZoomIn={() => ref.current && zoomCentered(ref.current, useStore.getState().viewport.zoom * 1.25)}
           onZoomOut={() => ref.current && zoomCentered(ref.current, useStore.getState().viewport.zoom / 1.25)}

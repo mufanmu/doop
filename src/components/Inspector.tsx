@@ -39,6 +39,7 @@ import {
   type StylePatch,
 } from '../lib/frameBridge'
 import { isCanvasElement } from '../lib/drawing'
+import { isPersonalLocal } from '../lib/personalLocal'
 import { FillSection } from './ElementPanel'
 
 /* the rail's filled buttons: a grey well, 28px, tall enough to hit on a phone */
@@ -277,9 +278,11 @@ export function Inspector({
         </div>
       )}
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <InspectorGroup title={t('inspector.groupDevelopment')}>
-          <FrameApprovalControl key={frame.id} frame={frame} hasUnsavedChanges={saveState === 'dirty'} />
-        </InspectorGroup>
+        {!isPersonalLocal() && (
+          <InspectorGroup title={t('inspector.groupDevelopment')}>
+            <FrameApprovalControl key={frame.id} frame={frame} hasUnsavedChanges={saveState === 'dirty'} />
+          </InspectorGroup>
+        )}
         <PropertyScrubContext.Provider value={boxScrub}>
           {/* keyed by frame: a value typed for one frame is never committed to the next */}
           <InspectorGroup title={t('inspector.sectionPosition')}>
@@ -342,6 +345,11 @@ export function Inspector({
           </InspectorGroup>
         </PropertyScrubContext.Provider>
         {!frame.locked && !isCanvasElement(frame.html) && <FrameFillSection frame={frame} />}
+        {isPersonalLocal() && (
+          <InspectorGroup title={t('inspector.groupDevelopment')}>
+            <FrameApprovalControl key={frame.id} frame={frame} hasUnsavedChanges={saveState === 'dirty'} />
+          </InspectorGroup>
+        )}
         <InspectorGroup title={t('inspector.groupExport')}>
           <div className="grid grid-cols-2 gap-1.5">
             <div className="col-span-2">
@@ -555,7 +563,7 @@ function FrameFillSection({ frame }: { frame: Frame }) {
 /** One titled block of the rail: a 12px grey heading over its controls. */
 function InspectorGroup({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="border-b border-line-soft px-3 py-2">
+    <section data-property-section className="border-b border-line-soft px-3 py-2">
       <h3 className="mb-1.5 flex h-5 items-center text-label font-normal text-ink-soft">{title}</h3>
       {children}
     </section>
