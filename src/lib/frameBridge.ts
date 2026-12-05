@@ -460,6 +460,7 @@ export interface ElementMeasure {
   rects: ElementInfo['rect'][]
   parent: ElementInfo['rect']
   over: ElementInfo['rect'] | null
+  flowParentTarget?: ElementInfo['rect']
 }
 
 /** Null when the selector no longer resolves or the frame is not mounted. */

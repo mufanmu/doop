@@ -32,6 +32,12 @@ export interface HitInfo {
   locked: boolean
   snapRects?: Rect[]
   positionGuides?: MeasureLine[]
+  flowParent?: FlowParent
+}
+
+export interface FlowParent {
+  selector: string
+  rect: Rect
 }
 
 export interface DrawingHit {
@@ -75,6 +81,23 @@ export function positionGuides(el: Element, rect: Rect): MeasureLine[] | undefin
   return positionGuideLines(rect, parentBounds(el, el.offsetParent), edges)
 }
 
+function flexParentOf(el: Element): Element | undefined {
+  const { position, display } = getComputedStyle(el)
+  if (position === 'absolute' || position === 'fixed' || display === 'contents' || display === 'none') return
+  for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+    const { display } = getComputedStyle(parent)
+    if (display === 'contents') continue
+    return display === 'flex' || display === 'inline-flex' ? parent : undefined
+  }
+}
+
+export function flowParentBounds(el: Element): FlowParent | undefined {
+  const parent = flexParentOf(el)
+  if (!parent) return
+  const rect = parentBounds(el, parent)
+  if (rect.width > 0 && rect.height > 0) return { selector: cssPath(parent), rect }
+}
+
 export function hitInfo(el: Element): HitInfo {
   let snippet = el.outerHTML || ''
   if (snippet.length > 400) snippet = snippet.slice(0, 397) + '...'
@@ -92,6 +115,7 @@ export function hitInfo(el: Element): HitInfo {
     box: renderedBox(el, rect),
     locked: isLocked(el),
     positionGuides: canSize ? positionGuides(el, rect) : undefined,
+    flowParent: canSize ? flowParentBounds(el) : undefined,
   }
 }
 
@@ -357,9 +381,16 @@ export function measure(selector: unknown, x: number, y: number, selected: Selec
   const el = picked[0]
   if (!el || !el.matches(selector as string)) return null
   const over = probeTarget(x, y, true, selected, false)
+  const target = over && picked.indexOf(over) === -1 ? over : null
+  const parent = flexParentOf(el)
+  const measuresFlexParent =
+    parent &&
+    (target ?? el.parentElement) === parent &&
+    picked.every((item) => item === el || flexParentOf(item) === parent)
   return {
     rects: picked.map((p) => designRect(p)),
     parent: parentBounds(el),
-    over: over && picked.indexOf(over) === -1 ? designRect(over) : null,
+    over: target ? designRect(target) : null,
+    flowParentTarget: measuresFlexParent ? parentBounds(el, parent) : undefined,
   }
 }

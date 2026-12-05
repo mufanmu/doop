@@ -30,6 +30,7 @@ import {
   deepProbe,
   describe,
   drawingHit,
+  flowParentBounds,
   hitInfo,
   hoverProbe,
   linkHrefAt,
@@ -212,7 +213,8 @@ function locate(d: EditorMessageOf<'doop:locate'>): void {
     sizable: canSize,
     rotation: canSize ? ownRotation(target!) || 0 : 0,
     box: target && found ? renderedBox(target, found) : null,
-    positionGuides: d.includePositionGuides && target && found ? positionGuides(target, found) : undefined,
+    positionGuides: d.includeParentGuides && target && found ? positionGuides(target, found) : undefined,
+    flowParent: d.includeParentGuides && target && canSize ? flowParentBounds(target) : undefined,
   })
 }
 

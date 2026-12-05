@@ -36,7 +36,7 @@ import type { DropTarget, FlowPlacement } from '../lib/layers'
 import type { MeasureLine } from '../lib/measure'
 import type { TextFormatCommand, TextFormatState } from '../lib/richText'
 import type { SelectionColor, SelectionColorEdit } from './selectionColors'
-import type { DrawingHit, HitInfo, HoverHit } from './hit'
+import type { DrawingHit, FlowParent, HitInfo, HoverHit } from './hit'
 import type { ImageCropQuery, ImageCropTarget } from './images'
 import type { PathInfo, PathQuery } from './paths'
 import type { Rect, Size } from './types'
@@ -153,7 +153,7 @@ export interface FrameRequests {
   'doop:select': { send: { selector: string }; reply: { hit: HitInfo | null } }
   /** where a selector's element is now: comment pins, outlines of a pick */
   'doop:locate': {
-    send: { selector: string; includePositionGuides?: boolean }
+    send: { selector: string; includeParentGuides?: boolean }
     reply: {
       selector: string
       rect: Rect | null
@@ -161,6 +161,7 @@ export interface FrameRequests {
       rotation: number
       box: Size | null
       positionGuides?: MeasureLine[]
+      flowParent?: FlowParent
     }
   }
   /** the live document with what an image export needs captured in; null when it could not be read */

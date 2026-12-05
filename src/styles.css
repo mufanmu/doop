@@ -494,6 +494,11 @@ body[data-panel-resizing] * {
   transition-duration: 0s !important;
 }
 
+/* The measurement overlay owns the Flex parent's edge while it is the target. */
+.world:has([data-measured-flow-parent]) :is([data-flow-parent-outline], [data-flow-parent-hover]) {
+  display: none;
+}
+
 /* Keyframes: the one thing utilities cannot express. Components reference
    these by name (`animate-[chip-in_0.18s_ease]`), so the names are API —
    renaming one means updating its callers. */

@@ -9,7 +9,12 @@ const BOXES = `<!doctype html><html><head><style>
   div { position: absolute; background: #ddd }
   #a { left: 30px; top: 40px; width: 100px; height: 50px }
   #b { left: 190px; top: 40px; width: 60px; height: 50px }
-</style></head><body><div id="a"></div><div id="b"></div></body></html>`
+  #flow { display: flex; align-items: center; gap: 20px; padding: 0 10px;
+    left: 50px; top: 110px; width: 140px; height: 60px }
+  #flow > div { position: static; width: 30px; height: 24px; background: #777 }
+</style></head><body><div id="a"></div><div id="b"></div>
+  <div id="flow"><div id="first"></div><div id="second"></div></div>
+</body></html>`
 
 /* ⌥ held with something selected shows the distances to what the pointer is over */
 describe.skipIf(!findBrowserPath())('⌥ distances', () => {
@@ -22,8 +27,17 @@ describe.skipIf(!findBrowserPath())('⌥ distances', () => {
     page = await pages.open()
     page.setDefaultTimeout(10_000)
     await page.setViewport({ width: 1600, height: 1000 })
-    await openCanvasPage(page, [LEFT, RIGHT])
   })
+
+  async function openCanvas(personalLocal = false) {
+    await openCanvasPage(page, [LEFT, RIGHT], personalLocal ? '?fixturePersonalLocal' : '')
+    // The default activity panel overlaps the point used to pick the left layer.
+    const close = '[data-activity-dock] button[aria-label="Close panel"]'
+    if (await page.$(close)) {
+      await page.click(close)
+      await page.waitForSelector(close, { hidden: true })
+    }
+  }
 
   /** a design point of a frame, on screen */
   async function pointIn(frame: 0 | 1, x: number, y: number) {
@@ -50,6 +64,7 @@ describe.skipIf(!findBrowserPath())('⌥ distances', () => {
   }
 
   it('measures the gap from the selected frame to the one under the pointer', async () => {
+    await openCanvas()
     await page.click('[data-frame-title]')
     await moveTo(1, 100, 50)
     expect(await distances()).toEqual([])
@@ -65,7 +80,11 @@ describe.skipIf(!findBrowserPath())('⌥ distances', () => {
   })
 
   it('measures a picked element to its sibling, and to the frame from the element itself', async () => {
+    await openCanvas()
     const a = await pointIn(0, 80, 65)
+    expect(
+      await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('[data-frame-surface]'), a),
+    ).toBe(true)
     await page.mouse.click(a.x, a.y)
     await page.waitForSelector('[data-element-outline]')
     await page.keyboard.down('Alt')
@@ -92,5 +111,35 @@ describe.skipIf(!findBrowserPath())('⌥ distances', () => {
     await expect.poll(distances).toEqual([])
     await page.mouse.up()
     await page.keyboard.up('Alt')
+  })
+
+  it('outlines the common Flex parent and lets Option highlight it as a measurement target', async () => {
+    await openCanvas(true)
+    const outline = '[data-flow-parent-outline]'
+    const target = '[data-measured-flow-parent]'
+    const first = await pointIn(0, 75, 140)
+    const second = await pointIn(0, 125, 140)
+    const absolute = await pointIn(0, 80, 65)
+    await page.mouse.click(first.x, first.y)
+    await page.waitForSelector(outline, { visible: true })
+
+    await page.keyboard.down('Alt')
+    await moveTo(0, 125, 140)
+    await expect.poll(distances).toEqual(['x:20'])
+    await page.waitForSelector(outline, { visible: true })
+    expect(await page.$(target)).toBeNull()
+    await moveTo(0, 75, 140)
+    await page.waitForSelector(target)
+    await page.waitForSelector(outline, { hidden: true })
+    await page.keyboard.up('Alt')
+    await page.waitForSelector(target, { hidden: true })
+
+    await page.keyboard.down('Shift')
+    await page.mouse.click(second.x, second.y)
+    await page.waitForSelector('[data-picked-element]')
+    await page.waitForSelector(outline)
+    await page.mouse.click(absolute.x, absolute.y)
+    await page.keyboard.up('Shift')
+    await page.waitForSelector(outline, { hidden: true })
   })
 })

@@ -107,8 +107,9 @@ import { composeFrame, frameSource, useComposedFrame } from '@/lib/frameCompose'
 import { canvasFonts } from '../lib/customFonts'
 import { t as translate, useT } from '../lib/i18n'
 import { isPersonalLocal } from '../lib/personalLocal'
+import type { FlowParent } from '../frame-runtime/hit'
 import type { MeasureLine } from '../lib/measure'
-import { ParentPositionGuides } from './MeasureOverlay'
+import { FlowParentOutline, ParentPositionGuides } from './MeasureOverlay'
 import { McpFrameActivity } from './McpFrameActivity'
 import { GradientCanvasHandles } from './GradientCanvasHandles'
 import { useCanvasGradientTarget } from '../lib/canvasGradientTarget'
@@ -345,6 +346,7 @@ interface ProbeHit {
   /** inside a locked layer: selectable, but it takes no edits */
   locked?: boolean
   positionGuides?: MeasureLine[]
+  flowParent?: FlowParent
 }
 
 /* what a surface click's probe is for; see `probeIntent` */
@@ -356,11 +358,11 @@ function locate(
   iframe: HTMLIFrameElement | null,
   selector: string,
   then: (found: FrameRequests['doop:locate']['reply']) => void,
-  includePositionGuides?: boolean,
+  includeParentGuides?: boolean,
 ) {
   const win = iframe?.contentWindow
   if (!win) return
-  void askFrameWindow(win, 'doop:locate', { selector, includePositionGuides }).then((reply) => {
+  void askFrameWindow(win, 'doop:locate', { selector, includeParentGuides }).then((reply) => {
     if (reply) then(reply)
   })
 }
@@ -1772,11 +1774,12 @@ export const FrameView = memo(function FrameView({
             rotation: typeof found.rotation === 'number' ? found.rotation : 0,
             ...(found.box ? { box: found.box } : {}),
             positionGuides: found.positionGuides,
+            flowParent: found.flowParent,
           }
         }),
       isPersonalLocal(),
     )
-  }, [runtimeReady, html, probeSel])
+  }, [runtimeReady, html, probeSel, frame.width, frame.height])
   useEffect(() => {
     if (!runtimeReady || !layerHover) return
     locate(iframeRef.current, layerHover, ({ rect }) => {
@@ -1955,13 +1958,47 @@ export const FrameView = memo(function FrameView({
      cut away instead of what shows */
   const hoverRect =
     hover && hover.selector === shellSel ? { x: 0, y: 0, width: frame.width, height: frame.height } : hover?.rect
-  const [pickRects, setPickRects] = useState<Record<string, ProbeHit['rect'] | null>>({})
+  const [pickLocations, setPickLocations] = useState<
+    Record<string, Pick<FrameRequests['doop:locate']['reply'], 'rect' | 'flowParent'>>
+  >({})
   useEffect(() => {
     if (!runtimeReady) return
+    let current = true
     for (const selector of JSON.parse(pickedKey) as string[]) {
-      locate(iframeRef.current, selector, ({ rect }) => setPickRects((m) => ({ ...m, [selector]: rect })))
+      locate(
+        iframeRef.current,
+        selector,
+        ({ rect, flowParent }) => {
+          if (current) setPickLocations((m) => ({ ...m, [selector]: { rect, flowParent } }))
+        },
+        isPersonalLocal() && multiPick,
+      )
     }
-  }, [runtimeReady, html, pickedKey])
+    return () => {
+      current = false
+    }
+  }, [runtimeReady, html, pickedKey, multiPick, frame.width, frame.height])
+  /* During a reorder the insertion preview keeps its container marked. A
+     different drop target or a selection across parents has no common box. */
+  const flowParent = probe?.selector === wantedSel ? probe?.flowParent : undefined
+  const flowParentShown =
+    !!flowParent &&
+    isPersonalLocal() &&
+    selected &&
+    !shellPicked &&
+    !editing &&
+    !pathEdit &&
+    !cropEdit &&
+    !gradientShown &&
+    !dragging &&
+    !resizing &&
+    !stream &&
+    tool === 'select' &&
+    (!elementMove.moving || elementMove.reorderingInParent) &&
+    picked.every(
+      (selector) => selector === wantedSel || pickLocations[selector]?.flowParent?.selector === flowParent.selector,
+    )
+  const flowParentHover = flowParentShown && hover?.selector === flowParent.selector ? '' : undefined
   const selectReq = useRef(0)
   const selectSel = useRef<string | null>(null)
   /* a frame that is gone (a page switch) takes no answer still on its way:
@@ -2899,6 +2936,7 @@ export const FrameView = memo(function FrameView({
                   className="pointer-events-none absolute inset-0 z-[4] bg-[rgba(60,130,246,0.06)] shadow-[inset_0_0_0_calc(1px/var(--zoom,1))_#3c82f6]"
                 />
               )}
+              {flowParentShown && <FlowParentOutline rect={flowParent.rect} />}
               {/* above the selection outline (z-[3]), or that outline covers the
               hovered element's tag */}
               {/* a followable link under the held chord: the link's own box in
@@ -2931,7 +2969,10 @@ export const FrameView = memo(function FrameView({
                     artboard) would otherwise tint the canvas around it, which
                     reads as the whole canvas being selected. The hairline and
                     tag below stay unclipped like the selection outline */}
-                    <div className="pointer-events-none absolute inset-0 z-[4] overflow-hidden">
+                    <div
+                      data-flow-parent-hover={flowParentHover}
+                      className="pointer-events-none absolute inset-0 z-[4] overflow-hidden"
+                    >
                       <div
                         data-hover-wash=""
                         className="absolute bg-[rgba(60,130,246,0.06)]"
@@ -2945,6 +2986,7 @@ export const FrameView = memo(function FrameView({
                     </div>
                     <div
                       data-hover-outline=""
+                      data-flow-parent-hover={flowParentHover}
                       className="pointer-events-none absolute z-[4] shadow-[inset_0_0_0_calc(1px/var(--zoom,1))_#3c82f6]"
                       style={{
                         left: hoverRect.x,
@@ -3008,7 +3050,7 @@ export const FrameView = memo(function FrameView({
                 picked
                   .filter((selector) => selector !== probe?.selector)
                   .map((selector) => {
-                    const rect = pickRects[selector]
+                    const rect = pickLocations[selector]?.rect
                     return (
                       rect && (
                         <div
