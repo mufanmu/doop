@@ -45,6 +45,9 @@ const pick = () =>
     rows.map((row) => ({ key: row.dataset.rowKey, name: row.innerText.trim() })),
   )
 try {
+  await page.evaluateOnNewDocument(() => {
+    if (globalThis.top === globalThis.self) globalThis.localStorage.setItem('doop-locale', 'zh-CN')
+  })
   await page.goto(url)
   await page.waitForSelector('.stage')
   const dismiss = await page.$('button[aria-label="关闭面板"], button[aria-label="Close panel"]')
@@ -172,8 +175,80 @@ try {
   }
   assert.equal((await deep(reopened[1])).key, right.key)
   assert.equal((await content()).frames[0].html, frame.html)
+
+  const paint = () =>
+    drawing.$$eval(`${vectors} > path`, (paths) =>
+      paths.map((path) => {
+        const style = globalThis.getComputedStyle(path)
+        return { fill: style.fill, stroke: style.stroke, width: style.strokeWidth }
+      }),
+    )
+  const waitPaint = (property, value) =>
+    drawing.waitForFunction(
+      (key, expected) =>
+        globalThis.getComputedStyle(globalThis.document.querySelector('svg[data-name="sample-right"] > path'))[key] ===
+        expected,
+      {},
+      property,
+      value,
+    )
+  async function commit(label, value) {
+    const input = `input[aria-label="${label}"]`
+    await page.waitForSelector(input)
+    await page.click(input, { count: 3 })
+    await page.keyboard.press('Backspace')
+    await page.keyboard.sendCharacter(value)
+    await page.keyboard.press('Enter')
+  }
+  async function writePaint() {
+    await page.waitForFunction(() => globalThis.document.querySelector('input[aria-label="填充颜色"]')?.value === '')
+    await commit('填充颜色', '#cc0033')
+    await waitPaint('fill', 'rgb(204, 0, 51)')
+    await commit('边框宽度', '6')
+    await waitPaint('strokeWidth', '6px')
+    await waitForSource((html) => html.includes('stroke-width: 6px'), 'Stroke edit did not save')
+  }
+  async function undo() {
+    await page.keyboard.down(modifier)
+    await page.keyboard.press('z')
+    await page.keyboard.up(modifier)
+  }
+  const paintBefore = await paint()
+  await writePaint()
+  const paintEdited = await paint()
+  assert.deepEqual(paintEdited[0], paintBefore[0])
+  await page.screenshot({ path: join(output, 'svg-paint-edited.png') })
+  await undo()
+  await waitPaint('strokeWidth', '4px')
+  await waitPaint('fill', 'rgb(204, 0, 51)')
+  await undo()
+  await waitPaint('fill', paintBefore[1].fill)
+  assert.deepEqual(await paint(), paintBefore)
+  await writePaint()
+  await page.reload()
+  const activity = await page.$('button[aria-label="关闭面板"], button[aria-label="Close panel"]')
+  if (activity) await activity.click()
+  canvas = await page.waitForSelector('iframe[title="multi-path"]')
+  drawing = await canvas.contentFrame()
+  await drawing.waitForSelector(`${vectors} > path`)
+  assert.equal((await deep((await samples())[1])).key, right.key)
+  const paintReopened = await paint()
+  assert.deepEqual(paintReopened, paintEdited)
+  await page.screenshot({ path: join(output, 'svg-paint-reopened.png') })
   assert.equal(await checksum(), hash)
-  const report = { url, frame: frame.id, doubleClick, left, right, sourceSha256: hash, paths: initial, reopened: true }
+  const report = {
+    url,
+    frame: frame.id,
+    doubleClick,
+    left,
+    right,
+    sourceSha256: hash,
+    paths: initial,
+    reopened: true,
+    paintBefore,
+    paintEdited,
+    paintReopened,
+  }
   await writeFile(join(output, 'svg-results.json'), JSON.stringify(report, null, 2) + '\n')
   console.log(JSON.stringify(report))
 } finally {
