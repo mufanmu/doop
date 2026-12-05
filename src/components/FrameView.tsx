@@ -99,7 +99,8 @@ import {
 } from '../../shared/frameRotation'
 import { framePageId } from '../../shared/pages'
 import { frontOf } from '../../shared/frameStack'
-import { sizeLabel, type ResizeHandle } from '../lib/elementResize'
+import type { ResizeHandle } from '../lib/elementResize'
+import { boundsOf } from '../lib/rulers'
 import { withFontFaces } from '../../shared/fonts'
 import { withWebFontLinks } from '../../shared/webFonts'
 import { DOOP_ATTR } from '../../shared/doopAttrs'
@@ -114,6 +115,7 @@ import { McpFrameActivity } from './McpFrameActivity'
 import { GradientCanvasHandles } from './GradientCanvasHandles'
 import { useCanvasGradientTarget } from '../lib/canvasGradientTarget'
 import { FlexCanvasHandles } from './FlexCanvasHandles'
+import { SelectionSizeBadge } from './SelectionSizeBadge'
 
 /** ?comment=<rootId> — the link in a comment email. The thread opens once
  *  Stage has selected the linked frame (deselection closes popovers, and on
@@ -1999,6 +2001,15 @@ export const FrameView = memo(function FrameView({
       (selector) => selector === wantedSel || pickLocations[selector]?.flowParent?.selector === flowParent.selector,
     )
   const flowParentHover = flowParentShown && hover?.selector === flowParent.selector ? '' : undefined
+  const flowSelectionBounds =
+    flowParentShown && multiPick && !elementMove.moving
+      ? boundsOf(
+          picked.flatMap((selector) => {
+            const rect = selector === probe?.selector ? probe.rect : pickLocations[selector]?.rect
+            return rect ? [rect] : []
+          }),
+        )
+      : null
   const selectReq = useRef(0)
   const selectSel = useRef<string | null>(null)
   /* a frame that is gone (a page switch) takes no answer still on its way:
@@ -2517,21 +2528,12 @@ export const FrameView = memo(function FrameView({
             !composing &&
             (!wantedSel || shellPicked) &&
             createPortal(
-              <div
-                data-frame-size=""
-                /* screen px, under the frame's bottom edge and centred on it,
-                   the way an element's size badge sits */
-                className="pointer-events-none absolute whitespace-nowrap rounded-tag bg-[rgb(60,130,246)] px-2 py-1 text-label font-medium text-white tabular-nums"
-                style={{
-                  left: `calc(var(--vx, 0px) + ${frame.x + frame.width / 2}px * var(--zoom, 1))`,
-                  /* under the box the turned frame covers, so a turn never
-                     leaves the badge across the frame */
-                  top: `calc(var(--vy, 0px) + ${badgeBottom(frame)}px * var(--zoom, 1))`,
-                  transform: `translate(-50%, ${LABEL_GAP + 4}px)`,
-                }}
-              >
-                {sizeLabel(frame)}
-              </div>,
+              <SelectionSizeBadge
+                kind="frame"
+                size={frame}
+                x={`calc(var(--vx, 0px) + ${frame.x + frame.width / 2}px * var(--zoom, 1))`}
+                y={`calc(var(--vy, 0px) + ${badgeBottom(frame)}px * var(--zoom, 1))`}
+              />,
               labelLayer,
             )}
           {/* a standalone element wears no name on the canvas, as a shape in
@@ -3062,6 +3064,14 @@ export const FrameView = memo(function FrameView({
                       )
                     )
                   })}
+              {flowSelectionBounds && (
+                <SelectionSizeBadge
+                  size={flowSelectionBounds}
+                  x={flowSelectionBounds.x + flowSelectionBounds.width / 2}
+                  y={flowSelectionBounds.y + flowSelectionBounds.height}
+                  className="z-[3]"
+                />
+              )}
               {/* the grips: only where a drag can change the box, and never on
               a locked layer or frame, or under the Comment tool — nor on a
               multi-element pick, where a drag would size only one */}
