@@ -1,4 +1,5 @@
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { parseColor, toHexDigits } from '@orshot/colorshot'
 import type { ElementInfo, StylePatch } from '../lib/frameBridge'
 import { colorAlpha, colorWithAlpha, commonValue, rgbToHex } from '../lib/cssValues'
 import { authoredList, CORNERS, cssInput, cssList, moveListItem, splitCssWords } from '../lib/objectProperties'
@@ -410,6 +411,7 @@ export function ShadowControls({
           return shadowParts(computed ? fallback : (layers(el)[index] ?? '')) ?? shadowParts(fallback)
         }
         const color = commonValue(selection, (el) => read(el, true)?.color ?? '')
+        const shadowColor = color ? parseColor(color)?.color : null
         const alpha = commonValue(
           selection,
           (el) => Math.round(colorAlpha(read(el, true)?.color ?? 'transparent') * 1000) / 10,
@@ -461,7 +463,7 @@ export function ShadowControls({
             <div className="grid grid-cols-[minmax(0,1fr)_62px] gap-1.5">
               <ColorField
                 label={t('inspector.shadowColor')}
-                value={rgbToHex(color ?? '', true)}
+                value={shadowColor ? `#${toHexDigits(shadowColor).toLowerCase()}` : null}
                 mixed={color === null}
                 commitPickerOnChange
                 onCommit={(value) =>
