@@ -76,4 +76,27 @@ describe.skipIf(!findBrowserPath())('typing into text opened by a double-click',
     expect(await doc.$eval('#copy', (p) => p.textContent)).toBe('rect')
     expect(await page.evaluate(() => window.canvasPageHarness.tool())).toBe('select')
   })
+
+  it('keeps IME candidates out of saved HTML and lets Escape dismiss a candidate inside the edit', async () => {
+    const text = await doubleClickAndType('Card', 'Edit me', await textPoint('Card', 70, 62), 'Keep')
+    const keyboard = await page.createCDPSession()
+    await keyboard.send('Input.imeSetComposition', { text: 'zhongwen', selectionStart: 8, selectionEnd: 8 })
+    await text.waitForFunction(() => document.querySelector('#copy')?.textContent === 'Keepzhongwen')
+    /* The editor would save after 400 ms of ordinary typing. */
+    await new Promise((resolve) => setTimeout(resolve, 550))
+    const saved = () => page.evaluate(() => window.canvasPageHarness.frameHtml('frame'))
+    expect(await saved()).toContain('Keep')
+    expect(await saved()).not.toContain('zhongwen')
+
+    await page.keyboard.press('Escape')
+    expect(await text.$('#copy[contenteditable=true]')).not.toBeNull()
+    await keyboard.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 })
+    await keyboard.send('Input.imeSetComposition', { text: 'huanxing', selectionStart: 8, selectionEnd: 8 })
+    await keyboard.send('Input.insertText', { text: '焕型时刻' })
+    await page.waitForFunction(() => window.canvasPageHarness.frameHtml('frame').includes('Keep焕型时刻'))
+    expect(await saved()).not.toMatch(/zhongwen|huanxing/)
+
+    await page.keyboard.press('Escape')
+    await text.waitForFunction(() => !document.querySelector('#copy[contenteditable=true]'))
+  })
 })

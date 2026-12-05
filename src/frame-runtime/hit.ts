@@ -197,9 +197,9 @@ function enteredStandalone(selected: Selected): boolean {
 
 /* the topmost unlocked element under a design-space point: a click on a
    locked element falls through to whatever sits beneath it, as in Figma */
-function elementAt(x: number, y: number, selected: Selected): Element | null {
+function elementAt(x: number, y: number, selected: Selected, deep = false): Element | null {
   const stack = document.elementsFromPoint(viewX(x), viewX(y))
-  const root = enteredStandalone(selected) ? null : standaloneRoot()
+  const root = deep || enteredStandalone(selected) ? null : standaloneRoot()
   for (let el of stack) {
     if (el === document.documentElement || el === document.body) return null
     if (root && root.contains(el)) el = root
@@ -246,6 +246,14 @@ export function probeTarget(
 export function probe(x: number, y: number, grouped: boolean, selected: Selected): HitInfo | null {
   const el = probeTarget(x, y, grouped, selected, false)
   return el ? hitInfo(el) : null
+}
+
+/** Modifier-click reaches inside groups, including groups on the canvas. */
+export function deepProbe(x: number, y: number): HitInfo | null {
+  const el = elementAt(x, y, undefined, true)
+  if (!el) return null
+  const layer = el.closest(`[${DOOP_ATTR.drawing}]:not([${DOOP_ATTR.drawing}="group"]), svg`) ?? el
+  return hitInfo(layer)
 }
 
 function linkAt(x: number, y: number): Element | null {

@@ -95,7 +95,11 @@ export interface FrameRequests {
   'doop:lock': { send: { selector: string; locked: boolean }; reply: { ok: boolean } }
   /** what a click at (x, y) picks; `grouped` picks a group as a whole */
   'doop:probe': { send: { x: number; y: number; grouped?: boolean } & Picked; reply: { hit: HitInfo | null } }
-  'doop:link-hit': { send: { x: number; y: number }; reply: { href: string | null } }
+  /** A modifier-click follows a link or, in the editor, picks through groups. */
+  'doop:link-hit': {
+    send: { x: number; y: number; pick?: boolean }
+    reply: { href: string | null; hit?: HitInfo | null }
+  }
   /** a double-click: the layer one level into a picked group */
   'doop:enter-group': { send: { x: number; y: number } & Picked; reply: { hit: HitInfo | null } }
   'doop:context-hit': { send: { x: number; y: number } & Picked; reply: { hit: HitInfo | null } }

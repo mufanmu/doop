@@ -1,5 +1,5 @@
 import { bleed, viewX } from './bleed'
-import { postToEditor, sendToEditor, runtimePort } from './channel'
+import { apply, getter, postToEditor, sendToEditor, runtimePort } from './channel'
 import { isLocked, LOCKED } from './dom'
 import { hitInfo, type HitInfo } from './hit'
 import { serialize } from './serialize'
@@ -20,6 +20,18 @@ export let editing = false
 export let activeEl: HTMLElement | null = null
 /** a typed edit's save, waiting for the typing to pause */
 export let editTimer: number | null = null
+/* The active text's markup before the input method inserted its candidate. */
+let compositionStartHtml: string | null = null
+const readComposing = getter(KeyboardEvent.prototype, 'isComposing')
+const readKeyCode = getter(KeyboardEvent.prototype, 'keyCode')
+
+export function isTextCompositionKey(ev: KeyboardEvent): boolean {
+  return (
+    compositionStartHtml !== null ||
+    (!!readComposing && apply(readComposing, ev, []) === true) ||
+    (!!readKeyCode && apply(readKeyCode, ev, []) === 229)
+  )
+}
 
 /* a typed edit's save still waiting: dropped, for a save that covers it */
 export function dropPendingTextSave(): boolean {
@@ -83,6 +95,14 @@ function clearHover(): void {
 
 export function deactivate(): void {
   if (!activeEl) return
+  if (compositionStartHtml !== null) {
+    /* An editor action ended the edit before the input method did. Dismiss
+       the native composition and keep the text from before its candidate. */
+    const before = compositionStartHtml
+    compositionStartHtml = null
+    activeEl.blur()
+    activeEl.innerHTML = before
+  }
   const normalized = normalizeTextParagraph(activeEl, paragraphStyleDiff(activeEl))
   if (normalized !== activeEl) {
     activeEl = normalized
@@ -167,12 +187,23 @@ export let editsSent = 0
 
 /** the document goes to the editor's save path; discrete marks one undo step */
 export function postEdited(discrete?: boolean): void {
+  if (compositionStartHtml !== null) return
   if (runtimePort) {
     editsSent++
     sendToEditor({ event: 'edited', html: serialize(), discrete: discrete === true, edit: editsSent })
   }
   /* typing can move/grow the element — keep the parent's toolbar anchored */
   if (editing && activeEl) postActive()
+}
+
+function scheduleTextSave(el: HTMLElement): void {
+  el.setAttribute(DOOP_ATTR.text, '')
+  postTextState()
+  dropPendingTextSave()
+  editTimer = setTimeout(() => {
+    editTimer = null
+    postEdited()
+  }, 400)
 }
 
 export function setEdit(on: boolean): void {
@@ -248,12 +279,23 @@ export function installEdit(): void {
     true,
   )
 
-  document.addEventListener('input', () => {
-    if (!editing || !activeEl) return
-    activeEl.setAttribute(DOOP_ATTR.text, '')
-    postTextState()
-    if (editTimer) clearTimeout(editTimer)
-    editTimer = setTimeout(postEdited, 400)
+  document.addEventListener('compositionstart', (ev) => {
+    if (!editing || !activeEl?.contains(ev.target as Node) || compositionStartHtml !== null) return
+    /* This event precedes the candidate's insertion. Save ordinary typing
+       that was still on its debounce before the composition changes the DOM. */
+    if (dropPendingTextSave()) postEdited()
+    compositionStartHtml = activeEl.innerHTML
+  })
+
+  document.addEventListener('compositionend', () => {
+    const before = compositionStartHtml
+    compositionStartHtml = null
+    if (editing && activeEl && before !== null && activeEl.innerHTML !== before) scheduleTextSave(activeEl)
+  })
+
+  document.addEventListener('input', (ev) => {
+    if (!editing || !activeEl || compositionStartHtml !== null || (ev as InputEvent).isComposing) return
+    scheduleTextSave(activeEl)
   })
 
   document.addEventListener(

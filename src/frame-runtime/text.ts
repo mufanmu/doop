@@ -7,7 +7,7 @@ import {
 import { postToEditor } from './channel'
 import { isLocked, LOCKED, styleTarget } from './dom'
 import { cssPath } from './geometry'
-import { activeEl, dropPendingTextSave, editing, hasOwnText, postEdited } from './edit'
+import { activeEl, dropPendingTextSave, editing, hasOwnText, isTextCompositionKey, postEdited } from './edit'
 import { patchStyle } from './styles'
 import type { StylePatch } from './types'
 import { DOOP_ATTR } from '../../shared/doopAttrs'
@@ -663,7 +663,15 @@ export function installText(): void {
 
   document.addEventListener('input', (ev) => {
     const input = ev as InputEvent
-    if (input.inputType !== 'insertText' || input.data !== ' ' || !editing || !activeEl || isLocked(activeEl)) return
+    if (
+      input.inputType !== 'insertText' ||
+      input.isComposing ||
+      input.data !== ' ' ||
+      !editing ||
+      !activeEl ||
+      isLocked(activeEl)
+    )
+      return
     const selection = getSelection()!
     if (!selection.rangeCount || !selection.isCollapsed) return
     const node = selection.anchorNode
@@ -684,7 +692,7 @@ export function installText(): void {
 
   document.addEventListener('selectionchange', postTextState)
   document.addEventListener('keydown', (ev) => {
-    if (!editing || !activeEl || !(ev.metaKey || ev.ctrlKey) || ev.altKey) return
+    if (!editing || !activeEl || !(ev.metaKey || ev.ctrlKey) || ev.altKey || isTextCompositionKey(ev)) return
     const key = (ev.key || '').toLowerCase()
     const shortcuts: Record<string, TextFormatCommand> = { b: 'bold', i: 'italic', u: 'underline' }
     const command = !ev.shiftKey

@@ -138,7 +138,7 @@ interface ModifierState {
   shiftKey: boolean
 }
 
-/** ⌘ alone on a Mac, Ctrl alone elsewhere: the chord that follows a link. */
+/** ⌘ alone on a Mac, Ctrl alone elsewhere: follow a link or pick deep. */
 function linkModifier(e: ModifierState): boolean {
   return (MOD_KEY === '⌘' ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && !e.altKey && !e.shiftKey
 }
@@ -2513,6 +2513,8 @@ export const FrameView = memo(function FrameView({
               ) {
                 e.preventDefault()
                 e.stopPropagation()
+                cancelProbe()
+                elementMove.cancel(elementMove.press())
                 linkPress.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY }
                 return
               }
@@ -2545,10 +2547,43 @@ export const FrameView = memo(function FrameView({
                 followLink(hover.href)
                 return
               }
-              void requestFrame(frame.id, 'doop:link-hit', at).then((reply) => {
+              const before = useStore.getState()
+              const pick =
+                !frame.locked &&
+                canEditOpenCanvas(before) &&
+                runtimeDocument?.html === frame.html &&
+                runtimeDocument.request === htmlRequest.current
+              void requestFrame(frame.id, 'doop:link-hit', { ...at, pick }).then((reply) => {
                 if (linkPress.current !== press) return
                 linkPress.current = null
-                if (typeof reply?.href === 'string') followLink(reply.href)
+                if (typeof reply?.href === 'string') {
+                  followLink(reply.href)
+                  return
+                }
+                const hit = reply?.hit
+                const now = useStore.getState()
+                const live = now.canvas?.frames.find((f) => f.id === frame.id)
+                if (
+                  !pick ||
+                  !hit ||
+                  typeof hit.selector !== 'string' ||
+                  now.canvas?.id !== frame.canvasId ||
+                  now.activePageId !== before.activePageId ||
+                  now.selectedIds !== before.selectedIds ||
+                  now.selectedElement !== before.selectedElement ||
+                  now.selectedElements !== before.selectedElements ||
+                  now.tool !== 'select' ||
+                  !canEditOpenCanvas(now) ||
+                  live?.html !== frame.html ||
+                  live.locked ||
+                  live.hidden
+                )
+                  return
+                select(frame.id)
+                closeElementPopovers()
+                clearHover()
+                now.pickElement({ frameId: frame.id, selector: hit.selector }, true)
+                setProbe({ ...hit, point: at })
               })
             }}
             onDoubleClick={(e) => {

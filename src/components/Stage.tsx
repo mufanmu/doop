@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { roleOf, toolAllowed, useStore, type Viewport } from '../lib/store'
+import { pickedSelectors, roleOf, toolAllowed, useStore, type Viewport } from '../lib/store'
 import { usePaper, type Paper } from '../lib/paper'
 import { roleAllows } from '../../shared/canvasRole'
 import { onViewCommand } from '../lib/viewMenu'
 import type { Frame } from '../../shared/types'
+import { frameWorldPoint, rotatedBounds } from '../../shared/frameRotation'
 import { usePageCanvas, currentPageCanvas, usePageLoading } from '../lib/pages'
 import { sendWs } from '../lib/ws'
 import { wheelScrollUnder } from '../lib/wheelScroll'
@@ -66,6 +67,9 @@ import { pixelGridLines } from './PixelGrid'
 import { layoutZoomFor } from '../lib/layoutZoom'
 import { useT, type PlainMessageKey } from '../lib/i18n'
 import { NO_INSETS, fitBox, fitColumnStart, type StageInsets } from '../lib/viewFit'
+import { boundsOf } from '../lib/rulers'
+import { frameShows, requestFrame } from '../lib/frameBridge'
+import { standaloneSelector } from '../lib/layerEdits'
 import { spaceWouldScroll } from '../lib/spaceScroll'
 import { ZOOM_DRAG_MIN, ZOOM_TOOL_STEP, zoomAtPoint, zoomToBox } from '../lib/zoomTool'
 
@@ -650,13 +654,58 @@ export function Stage({
     if (c) fitFrames(c.frames)
   }, [fitFrames])
 
-  /* zoom to the selected frames — with nothing selected there is nothing to
-     fit, so the view stays put */
+  /* Fit the actual layer selection, or the selected artboards with their
+     labels. A standalone shape is fitted as its shell. */
   const fitSelection = useCallback(() => {
-    const { selectedIds } = useStore.getState()
-    const frames = currentPageCanvas()?.frames.filter((f) => selectedIds.includes(f.id)) ?? []
-    if (frames.length) fitFrames(frames)
-  }, [fitFrames])
+    const start = useStore.getState()
+    const frames = currentPageCanvas()?.frames.filter((f) => start.selectedIds.includes(f.id)) ?? []
+    const [frame] = frames
+    if (!frame) return
+    const selectors = pickedSelectors(start)
+    const stage = ref.current
+    if (
+      !stage ||
+      frames.length !== 1 ||
+      start.selectedElement?.frameId !== frame.id ||
+      (selectors.length === 1 && standaloneSelector(frame) === selectors[0])
+    ) {
+      fitFrames(frames)
+      return
+    }
+    void fitLayers(frame, stage)
+    async function fitLayers(frame: Frame, stage: HTMLDivElement) {
+      const replies = (await frameShows(frame.id, frame.html))
+        ? await Promise.all(selectors.map((selector) => requestFrame(frame.id, 'doop:locate', { selector })))
+        : []
+      const now = useStore.getState()
+      /* A later pan, selection, page or frame edit wins over geometry from the iframe. */
+      if (
+        stage !== ref.current ||
+        now.viewport !== start.viewport ||
+        now.activePageId !== start.activePageId ||
+        now.selectedIds !== start.selectedIds ||
+        now.selectedElement !== start.selectedElement ||
+        now.selectedElements !== start.selectedElements ||
+        now.canvas?.frames.find((f) => f.id === frame.id) !== frame
+      )
+        return
+      const box = boundsOf(
+        replies.flatMap((reply) => {
+          const rect = reply?.rect
+          if (!rect || rect.width <= 0 || rect.height <= 0) return []
+          const center = frameWorldPoint({ x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }, frame)
+          return [
+            rotatedBounds(
+              { ...rect, x: center.x - rect.width / 2, y: center.y - rect.height / 2 },
+              frame.rotation ?? 0,
+            ),
+          ]
+        }),
+      )
+      if (box) setViewport(fitView(stage, box, MAX_ZOOM))
+      else fitFrames(frames)
+    }
+  }, [fitFrames, fitView, setViewport])
 
   /* On page entry a link wins over the saved camera, which wins over the
      first-visit view. Lay it out before the new page paints, and not before
