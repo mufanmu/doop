@@ -23,6 +23,7 @@ import {
   endEditFromFrame,
   selectAllIn,
   setEdit,
+  setEditSource,
 } from './edit'
 import { designRect, elementGeometry, ownRotation, renderedBox, sizable } from './geometry'
 import {
@@ -333,6 +334,9 @@ const handlers: { [T in CommandType]: (d: EditorMessageOf<T>, ev: MessageEvent) 
       if (d.reqId) answer('doop:html-result', d.reqId, { outdated: true })
       return
     }
+    // A pending edit still belongs to the document it was made on.
+    flushStyleSave()
+    if (typeof d.sourceDocument === 'number') setEditSource(d.sourceDocument)
     render(d.html)
     notifyFrameUpdated()
     protoHtmlChanged()

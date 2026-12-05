@@ -15,10 +15,9 @@ import {
   sendToEditor,
   type KeyField,
 } from './channel'
-import { dropPendingTextSave, editing, editTimer, endEditFromFrame, isTextCompositionKey } from './edit'
+import { dropPendingTextSave, editing, editTimer, endEditFromFrame, isTextCompositionKey, postEdited } from './edit'
 import { protoOn } from './proto'
 import { setTimeout } from './timers'
-import { serialize } from './serialize'
 
 /* Focus stays in the frame after text editing ends, and the canvas page
    never sees a key pressed in here: relay every key, so its shortcuts
@@ -61,7 +60,7 @@ function relayKey(ev: KeyboardEvent): void {
      400ms goes first, down the key's own port so it arrives ahead of it */
   if (shellChord && editing && editTimer && apply(readType, ev, []) === 'keydown') {
     dropPendingTextSave()
-    sendToEditor({ event: 'edited', html: serialize() })
+    postEdited()
   }
   if (!shellChord) {
     if (editing) return

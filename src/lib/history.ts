@@ -3,6 +3,7 @@ import { applyPageChanges, canvasPages, samePages } from '../../shared/pages'
 import { pageBackground } from '../../shared/pageBackground'
 import type { ClientCanvas, CanvasGuide, CanvasPageInfo, Frame } from '../../shared/types'
 import { api } from './api'
+import { acceptFrameHtmlReply, writeFrameHtmlEdit } from './frameHtmlEdit'
 import { requestFrame, settleFrames } from './frameBridge'
 import { clearElementId, elementIdAt, elementName, setElementName } from './layers'
 import { elementIdSelector } from '../../shared/elementId'
@@ -11,6 +12,7 @@ import { frameHtmlReady } from './pages'
 import { loadFramePages } from './ws'
 import { savedByOthersSince } from './theirSaves'
 import { posthog } from './posthog'
+import { t } from './i18n'
 
 /** Local undo/redo for this client's own frame edits. Undo re-issues the
  *  inverse through the normal API, so every collaborator sees it live —
@@ -38,7 +40,16 @@ type Entry =
     }
   /* `version`: the frame's `updatedAt` as this history last saved it, what a
      guarded transfer checks before writing over the frame again */
-  | { type: 'update'; frameId: string; before: Patch; after: Patch; at: number; discrete?: boolean; version?: number }
+  | {
+      type: 'update'
+      frameId: string
+      before: Patch
+      after: Patch
+      at: number
+      discrete?: boolean
+      version?: number
+      runtimeHtml?: boolean
+    }
   /* a layer's caption: `elementId` is the `data-doop-id` the rename stamped,
      what undo and redo find the element by once a sibling moves it */
   | {
@@ -77,6 +88,7 @@ const COALESCE_MS = 1500
 let undoStack: Entry[] = []
 let redoStack: Entry[] = []
 let busy = false
+let activeStep: Promise<void> | null = null
 /* saves still in flight from a drag: undo/redo wait for them so the inverse
    write never lands before (and gets overwritten by) the original */
 let inflight: Promise<unknown> = Promise.resolve()
@@ -138,16 +150,19 @@ function updateEntry(frameId: string, before: Patch, after: Patch): UpdateEntry 
   return { type: 'update', frameId, before: b, after: a, at: Date.now() }
 }
 
-export function recordUpdate(frameId: string, before: Patch, after: Patch, discrete = false) {
+export function recordUpdate(frameId: string, before: Patch, after: Patch, discrete = false, runtimeHtml = false) {
   const entry = updateEntry(frameId, before, after)
   if (!entry) return
   entry.discrete = discrete
+  entry.runtimeHtml = runtimeHtml
   const keys = Object.keys(entry.after) as (keyof Patch)[]
   const top = undoStack[undoStack.length - 1]
   if (
     top?.type === 'update' &&
     !discrete &&
     !top.discrete &&
+    !!top.runtimeHtml === runtimeHtml &&
+    (!runtimeHtml || top.after.html === before.html) &&
     top.frameId === frameId &&
     Date.now() - top.at < COALESCE_MS &&
     keys.every((k) => k in top.after)
@@ -238,34 +253,62 @@ export async function saveStack(canvasId: string, before: StackWrite[], after: S
 }
 
 /** Several frames moved together (a group drag): one undo step. */
-export function recordUpdates(items: { frameId: string; before: Patch; after: Patch }[]) {
-  const entries = items.map((i) => updateEntry(i.frameId, i.before, i.after)).filter((e): e is UpdateEntry => !!e)
+type FrameUpdate = { frameId: string; before: Patch; after: Patch; runtimeHtml?: boolean }
+
+export function recordUpdates(items: FrameUpdate[]) {
+  const entries = items
+    .map((item) => {
+      const entry = updateEntry(item.frameId, item.before, item.after)
+      if (entry && item.runtimeHtml) entry.runtimeHtml = true
+      return entry
+    })
+    .filter((e): e is UpdateEntry => !!e)
   const [first, ...rest] = entries
   if (!first) return
   push(rest.length ? { type: 'group', entries } : first)
 }
 
-const canvasStyleBatches = new Map<string, { frameId: string; before: Patch; after: Patch }[]>()
+const canvasStyleBatches = new Map<string, Promise<FrameUpdate | undefined>[]>()
 
 /** The edited HTML still uses each frame's normal save path. Collect only
  * the replies carrying this batch so unrelated edits keep their own step. */
 export async function recordCanvasStyleBatch(apply: (batch: string) => Promise<unknown>) {
   const id = crypto.randomUUID()
-  const edits: { frameId: string; before: Patch; after: Patch }[] = []
+  const edits: Promise<FrameUpdate | undefined>[] = []
   const started = historyEpoch()
   canvasStyleBatches.set(id, edits)
-  try {
-    await apply(id)
-  } finally {
-    canvasStyleBatches.delete(id)
-    if (historyEpoch() === started) recordUpdates(edits)
-  }
+  const saved = (async () => {
+    try {
+      await apply(id)
+    } finally {
+      canvasStyleBatches.delete(id)
+      const updates = (await Promise.all(edits)).filter((item): item is FrameUpdate => !!item)
+      if (historyEpoch() === started) recordUpdates(updates)
+    }
+  })()
+  trackSave(saved)
+  await saved
 }
 
-export function recordFrameStyle(frameId: string, before: string, after: string, discrete: boolean, batch?: string) {
+export function recordFrameStyle(
+  frameId: string,
+  save: Promise<{ before: Frame; frame: Frame } | undefined>,
+  discrete: boolean,
+  batch?: string,
+) {
+  const started = historyEpoch()
+  const update = save.then((result): FrameUpdate | undefined => {
+    if (!result || started !== historyEpoch()) return undefined
+    return { frameId, before: { html: result.before.html }, after: { html: result.frame.html }, runtimeHtml: true }
+  })
   const edits = batch ? canvasStyleBatches.get(batch) : undefined
-  if (edits) edits.push({ frameId, before: { html: before }, after: { html: after } })
-  else recordUpdate(frameId, { html: before }, { html: after }, discrete)
+  if (edits) edits.push(update)
+  else
+    trackSave(
+      update.then((item) => {
+        if (item) recordUpdate(frameId, item.before, item.after, discrete, true)
+      }),
+    )
 }
 
 export function recordPages(
@@ -857,6 +900,27 @@ async function apply(e: Entry, direction: 'undo' | 'redo', guarded = false): Pro
       if (!pages.some((page) => page.id === patch.pageId)) patch.pageId = pages[0]!.id
     }
     const frame = canvas?.frames.find((frame) => frame.id === e.frameId)
+    if (e.runtimeHtml) {
+      const before = (forward ? e.before : e.after).html
+      if (!frame || before === undefined || patch.html === undefined) return null
+      if (frame.html === before) useStore.getState().patchFrameLocal(frame.id, patch)
+      try {
+        const saved = await writeFrameHtmlEdit(frame, before, patch.html)
+        if ('conflict' in saved) {
+          acceptFrameHtmlReply(saved.conflict)
+          useStore.getState().pushNotice(t('actions.frameChanged'))
+          return null
+        }
+        acceptFrameHtmlReply(saved.frame)
+        e.before = { html: forward ? saved.before.html : saved.frame.html }
+        e.after = { html: forward ? saved.frame.html : saved.before.html }
+        return e
+      } catch (error) {
+        acceptFrameHtmlReply(frame)
+        useStore.getState().pushNotice(t('inspector.saveFailed'))
+        throw error
+      }
+    }
     const rollback = frame
       ? (Object.fromEntries(Object.keys(patch).map((key) => [key, frame[key as keyof Frame]])) as Patch)
       : forward
@@ -978,10 +1042,25 @@ async function step(direction: 'undo' | 'redo') {
   }
 }
 
+function startStep(direction: 'undo' | 'redo') {
+  if (activeStep) return activeStep
+  const result = step(direction)
+  activeStep = result
+  void result.then(() => {
+    if (activeStep === result) activeStep = null
+  })
+  return result
+}
+
+/** A popover opened immediately after a shortcut can read after that step. */
+export function pendingHistoryStep() {
+  return activeStep
+}
+
 export function undo() {
-  return step('undo')
+  return startStep('undo')
 }
 
 export function redo() {
-  return step('redo')
+  return startStep('redo')
 }

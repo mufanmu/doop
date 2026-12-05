@@ -36,6 +36,7 @@ import {
 } from '../lib/frameBridge'
 import type { FrameRequests, RuntimePortMessage } from '../frame-runtime/protocol'
 import { api } from '../lib/api'
+import { acceptFrameHtmlReply, writeFrameHtmlEdit } from '../lib/frameHtmlEdit'
 import { resolveFrameLink } from '../lib/elementLink'
 import { sendWs } from '../lib/ws'
 import { throttle } from '../lib/throttle'
@@ -1214,6 +1215,12 @@ export const FrameView = memo(function FrameView({
   // A posted document is not ready for hit testing until the iframe has
   // acknowledged it. Inline edits already live there and set this on save.
   const htmlRequest = useRef(0)
+  const editSources = useRef(
+    new Map<number, { html: string; saved: Promise<{ frame: Frame; merged: boolean } | null> }>(),
+  )
+  const runtimeSaves = useRef<Promise<unknown>>(Promise.resolve())
+  const [savingRuntimeHtml, setSavingRuntimeHtml] = useState(false)
+  const [runtimeRefresh, setRuntimeRefresh] = useState(0)
   const [runtimeDocument, setRuntimeDocument] = useState<{ html: string; request: number } | null>(null)
   useArtboardFit(frame, runtimeDocument?.html === frame.html, readOnly || !!frame.locked || dragging)
   /* the markup the document last showed, superseded posts included */
@@ -1241,7 +1248,7 @@ export const FrameView = memo(function FrameView({
   /* Private to the bootstrap runtime, established before the first design renders. */
   const runtimePort = useRef<MessagePort | null>(null)
   /* saves a document the runtime serialized after an edit (set below) */
-  const saveEditedRef = useRef<(html: string, discrete: boolean, edit: number | null, batch?: string) => void>(() => {})
+  const saveEditedRef = useRef<(message: Extract<RuntimePortMessage, { event: 'edited' }>) => void>(() => {})
   /* the saved source of the runtime's last edit when the save changed it (a
      hosted font's link added), and which edit it was built from: sent back
      in, the runtime takes it only if it has made no edit since */
@@ -1284,13 +1291,7 @@ export const FrameView = memo(function FrameView({
       /* Inspector edits arrive while the panel holds focus. Only keys need
          the iframe to be focused. */
       if (relay?.event === 'edited') {
-        if (typeof relay.html === 'string')
-          saveEditedRef.current(
-            relay.html,
-            relay.discrete === true,
-            typeof relay.edit === 'number' ? relay.edit : null,
-            relay.batch,
-          )
+        if (typeof relay.html === 'string') saveEditedRef.current(relay)
         return
       }
       if (relay?.event === 'settled') {
@@ -1353,6 +1354,7 @@ export const FrameView = memo(function FrameView({
         /* and counts its edits from zero again: a save built from the last
            document's edit is no longer behind anything here */
         savedEdit.current = null
+        editSources.current.clear()
         window.requestAnimationFrame(() => syncCursorRef.current())
         /* once per document: the ready signal arrives before the design's
            HTML, so only the runtime can be listening for the port */
@@ -1392,7 +1394,7 @@ export const FrameView = memo(function FrameView({
     return () => unregisterFrameWindow(frame.id, win)
   }, [runtimeReady, frame.id])
   useEffect(() => {
-    if (!runtimeReady || editing || suspendPost || html !== frame.html) return
+    if (!runtimeReady || editing || suspendPost || savingRuntimeHtml || html !== frame.html) return
     /* This render is behind the frame: effects run in a later task than their render, and
        the runtime's next edit can be saved in between. `localHtml` is that newer edit's by
        now, so the check below would take this document for someone else's and post it,
@@ -1407,9 +1409,14 @@ export const FrameView = memo(function FrameView({
     localHtml.current = null
     shownShared.current = shared
     const request = ++htmlRequest.current
+    const sources = editSources.current
+    if (live) {
+      sources.set(request, { html, saved: Promise.resolve({ frame: live, merged: false }) })
+      if (sources.size > 4) sources.delete(sources.keys().next().value!)
+    }
     noteFrameDocument(frame.id, null)
     let cancelled = false
-    void requestFrame(frame.id, 'doop:html', { html: composed, basis }).then((reply) => {
+    void requestFrame(frame.id, 'doop:html', { html: composed, basis, sourceDocument: request }).then((reply) => {
       /* outdated: the runtime has edited since; that edit's save comes back instead */
       if (!reply || reply.outdated) return
       /* the runtime shows documents in the order they were posted: a crop
@@ -1423,7 +1430,18 @@ export const FrameView = memo(function FrameView({
     return () => {
       cancelled = true
     }
-  }, [runtimeReady, html, composed, shared, frame.html, frame.id, editing, suspendPost])
+  }, [
+    runtimeReady,
+    html,
+    composed,
+    shared,
+    frame.html,
+    frame.id,
+    editing,
+    suspendPost,
+    savingRuntimeHtml,
+    runtimeRefresh,
+  ])
 
   /* ---- element comments ---- */
   const frameComments = useStore((s) => s.comments).filter((c) => c.frameId === frame.id)
@@ -2308,8 +2326,18 @@ export const FrameView = memo(function FrameView({
 
   /* serialized edits stream out of the iframe; save through the human path */
   useEffect(() => {
-    function saveEdited(serialized: string, discrete: boolean, edit: number | null, batch?: string) {
+    function saveEdited({
+      html: serialized,
+      discrete,
+      edit,
+      batch,
+      sourceDocument,
+    }: Extract<RuntimePortMessage, { event: 'edited' }>) {
       if (ephemeralFrames.has(frame.id)) return
+      const store = useStore.getState()
+      const live = store.canvas?.frames.find((f) => f.id === frame.id)
+      const source = sourceDocument === undefined ? undefined : editSources.current.get(sourceDocument)
+      if (!live) return
       /* the runtime's document carries what was composed into it (component stylesheets,
          token values): the store, the undo history and the server get its source */
       const edited = frameSource(serialized)
@@ -2327,11 +2355,50 @@ export const FrameView = memo(function FrameView({
       /* the font scan reads the composed document, so a family named through a font
          token or a component's rules is seen; only the faces stay in the source */
       const html = frameSource(withWebFontLinks(withFontFaces(composeFrame(edited), library), library))
-      savedEdit.current = html !== edited && edit !== null ? { html, edit } : null
-      const before = useStore.getState().canvas?.frames.find((f) => f.id === frame.id)?.html
-      useStore.getState().patchFrameLocal(frame.id, { html })
-      trackSave(api.updateFrame(frame.id, { html }).catch(console.error))
-      if (before !== undefined) recordFrameStyle(frame.id, before, html, discrete, batch)
+      savedEdit.current = html !== edited && typeof edit === 'number' ? { html, edit } : null
+      if (!source) {
+        store.pushNotice(translate('actions.frameChanged'))
+        localHtml.current = null
+        setRuntimeRefresh((time) => time + 1)
+        return
+      }
+      const before = source.html
+      const previous = source.saved
+      source.html = edited
+      if (live.html === before) store.patchFrameLocal(frame.id, { html })
+
+      setSavingRuntimeHtml(true)
+      const save = runtimeSaves.current.then(async () => {
+        const saved = await previous
+        if (!saved || useStore.getState().canvas?.id !== live.canvasId) return undefined
+        try {
+          // A local undo may already have projected exactly this document
+          // before its new version arrived. Use that acknowledgement, but
+          // never a newer version that represents different content.
+          const base = live.updatedAt > saved.frame.updatedAt && live.html === before ? live : saved.frame
+          const result = await writeFrameHtmlEdit(base, saved.merged ? before : base.html, html)
+          if ('conflict' in result) {
+            acceptFrameHtmlReply(result.conflict)
+            if (useStore.getState().canvas?.id === live.canvasId)
+              useStore.getState().pushNotice(translate('actions.frameChanged'))
+            return undefined
+          }
+          acceptFrameHtmlReply(result.frame)
+          return result
+        } catch (error) {
+          acceptFrameHtmlReply(saved.frame)
+          if (useStore.getState().canvas?.id === live.canvasId)
+            useStore.getState().pushNotice(translate('inspector.saveFailed'))
+          console.error(error)
+          return undefined
+        }
+      })
+      runtimeSaves.current = save
+      source.saved = save.then((result) => result ?? null)
+      void save.then(() => {
+        if (runtimeSaves.current === save) setSavingRuntimeHtml(false)
+      })
+      recordFrameStyle(frame.id, save, discrete === true, batch)
     }
     saveEditedRef.current = saveEdited
     return onFrameMessage(

@@ -98,7 +98,7 @@ export interface FrameRequests {
     reply: { info: ElementInfo | null }
   }
   /** show this document; `basis` is the edit a document built from one of the runtime's own was made from */
-  'doop:html': { send: { html: string; basis?: number }; reply: { outdated?: true } }
+  'doop:html': { send: { html: string; basis?: number; sourceDocument?: number }; reply: { outdated?: true } }
   /** with `selectors`, whole layers (answered with their selectors afterwards); without, the edited text's selection */
   'doop:text-format': {
     send: { command: TextFormatCommand; selectors?: string[] }
@@ -275,7 +275,7 @@ export type RuntimePortMessage =
   /** Modeled out-of-viewport paint can take pointer input in the editor. */
   | { event: 'artboard-overflow'; paint: ArtboardOverflow }
   /** the edited document; `edit` counts the runtime's edits, `discrete` keeps it out of a typing run */
-  | { event: 'edited'; html: string; discrete?: boolean; edit?: number; batch?: string }
+  | { event: 'edited'; html: string; discrete?: boolean; edit?: number; batch?: string; sourceDocument?: number }
   /** a mouse's Back or Forward button let go over a playing screen: the player's step, not the browser's */
   | { event: 'side-button'; direction: SideButtonStep }
   /** `doop:settle` answered, after the saves it waited for */

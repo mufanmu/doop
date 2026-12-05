@@ -184,13 +184,25 @@ function hasRangeIn(el: Element): boolean {
 /** how many edited documents this runtime has sent: the editor names the one
  *  a document it sends back was built from (see doop:html in commands.ts) */
 export let editsSent = 0
+let sourceDocument: number | undefined
+
+export function setEditSource(document: number): void {
+  sourceDocument = document
+}
 
 /** the document goes to the editor's save path; discrete marks one undo step */
 export function postEdited(discrete?: boolean, batch?: string): void {
   if (compositionStartHtml !== null) return
   if (runtimePort) {
     editsSent++
-    sendToEditor({ event: 'edited', html: serialize(), discrete: discrete === true, edit: editsSent, batch })
+    sendToEditor({
+      event: 'edited',
+      html: serialize(),
+      discrete: discrete === true,
+      edit: editsSent,
+      batch,
+      sourceDocument,
+    })
   }
   /* typing can move/grow the element — keep the parent's toolbar anchored */
   if (editing && activeEl) postActive()
