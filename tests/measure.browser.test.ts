@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import type { Page } from 'puppeteer-core'
 import { findBrowserPath } from '../server/screenshot'
 import { pagePerTest } from './browser'
-import { canvasFrame, openCanvasPage } from './canvasPageFixture'
+import { canvasFrame, openCanvasPage, prepareCanvasPage, showCanvasPage } from './canvasPageFixture'
 
 const BOXES = `<!doctype html><html><head><style>
   body { margin: 0 }
@@ -30,7 +30,10 @@ describe.skipIf(!findBrowserPath())('⌥ distances', () => {
   })
 
   async function openCanvas(personalLocal = false) {
-    await openCanvasPage(page, [LEFT, RIGHT], personalLocal ? '?fixturePersonalLocal' : '')
+    if (personalLocal) {
+      await prepareCanvasPage(page, [LEFT, RIGHT])
+      await showCanvasPage(page, [LEFT, RIGHT], '?fixturePersonalLocal')
+    } else await openCanvasPage(page, [LEFT, RIGHT])
     // The default activity panel overlaps the point used to pick the left layer.
     const close = '[data-activity-dock] button[aria-label="Close panel"]'
     if (await page.$(close)) {

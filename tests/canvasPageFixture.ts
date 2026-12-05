@@ -48,7 +48,8 @@ export async function openCanvasPage(
 }
 
 /** The stubs alone, for a test that has something to do before the page loads. */
-export async function prepareCanvasPage(page: Page): Promise<void> {
+export async function prepareCanvasPage(page: Page, writableFrames: Frame[] = []): Promise<void> {
+  const savedFrames = new Map(writableFrames.map((frame) => [frame.id, frame]))
   await page.evaluateOnNewDocument(() => {
     Object.defineProperty(window, 'WebSocket', {
       value: class {
@@ -62,6 +63,22 @@ export async function prepareCanvasPage(page: Page): Promise<void> {
   page.on('request', (request) => {
     const path = new URL(request.url()).pathname
     if (!path.startsWith('/api/')) return void request.continue()
+    const saved = savedFrames.get(path.replace(/^\/api\/frames\//, ''))
+    if (saved && request.method() === 'PATCH') {
+      const { html, expectedUpdatedAt } = JSON.parse(request.postData()!)
+      if (expectedUpdatedAt !== saved.updatedAt) {
+        void request.respond({
+          status: 409,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: 'frame changed', frame: saved }),
+        })
+        return
+      }
+      const next = { ...saved, html, updatedAt: saved.updatedAt + 1 }
+      savedFrames.set(next.id, next)
+      void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(next) })
+      return
+    }
     const body =
       path === '/api/auth/get-session'
         ? { user: { id: 'u', name: 'Tester', email: 'tester@test.dev' }, session: { id: 's', userId: 'u' } }
