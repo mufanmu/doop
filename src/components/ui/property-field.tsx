@@ -514,6 +514,7 @@ export function SelectField<T extends string>({
  *  the text removes the colour. */
 export function ColorField({
   value,
+  fallbackValue,
   label,
   mixed = false,
   commitPickerOnChange = false,
@@ -525,6 +526,8 @@ export function ColorField({
   onCommit,
 }: {
   value: string | null
+  /** The effective color when the field has no override. Clearing restores it. */
+  fallbackValue?: string
   label?: string
   mixed?: boolean
   commitPickerOnChange?: boolean
@@ -539,7 +542,8 @@ export function ColorField({
   onCommit: (v: string | null) => void
 }) {
   const t = useT()
-  const shown = value ?? ''
+  const shown = value ?? fallbackValue ?? ''
+  const pickerValue = shown || '#ffffff'
   const input = useRef<HTMLInputElement>(null)
   const [draft, setDraft] = useState(shown)
   const [typed, setTyped] = useState(false)
@@ -557,12 +561,14 @@ export function ColorField({
     }
     const v = draft.trim().toLowerCase()
     if (v === '') {
+      setDraft(fallbackValue ?? '')
       if (value !== null || mixed) onCommit(null)
       return
     }
     const hex = v.startsWith('#') ? v : `#${v}`
     if (/^#[0-9a-f]{6}$/.test(hex)) {
-      if (hex !== value) onCommit(hex)
+      if (hex !== shown) onCommit(hex)
+      else setDraft(shown)
     } else setDraft(shown)
   }
   return (
@@ -570,7 +576,7 @@ export function ColorField({
       <span className="relative size-3 flex-none overflow-hidden rounded-[3px] border border-line">
         <span
           className="absolute inset-0"
-          style={{ background: token ? (token.swatch ?? 'transparent') : (value ?? 'transparent') }}
+          style={{ background: token ? (token.swatch ?? 'transparent') : shown || 'transparent' }}
         />
         {!token && (
           <input
@@ -578,14 +584,14 @@ export function ColorField({
             type="color"
             aria-label={label ? t('inspector.pickLabel', { label: label.toLowerCase() }) : t('inspector.pickColour')}
             className="absolute -inset-1 cursor-pointer opacity-0"
-            defaultValue={commitPickerOnChange ? (value ?? '#ffffff') : undefined}
-            value={commitPickerOnChange ? undefined : (value ?? '#ffffff')}
+            defaultValue={commitPickerOnChange ? pickerValue : undefined}
+            value={commitPickerOnChange ? undefined : pickerValue}
             onInput={onPickerPreview && ((e) => onPickerPreview(e.currentTarget.value))}
             onBlur={
               onPickerPreview &&
               ((e) => {
                 // The native picker can fire change after the input has blurred.
-                if (e.currentTarget.value === (value ?? '#ffffff')) onPickerPreview(null)
+                if (e.currentTarget.value === pickerValue) onPickerPreview(null)
               })
             }
             onChange={commitPickerOnChange ? undefined : (e) => onCommit(e.currentTarget.value)}

@@ -818,17 +818,21 @@ type EyeDropperCtor = new () => { open(): Promise<{ sRGBHex: string }> }
 
 export const canPickColor = () => typeof (window as { EyeDropper?: EyeDropperCtor }).EyeDropper === 'function'
 
+export async function sampleScreenColor(): Promise<string | null> {
+  const Dropper = (window as { EyeDropper?: EyeDropperCtor }).EyeDropper
+  if (!Dropper) return null
+  try {
+    return (await new Dropper().open()).sRGBHex
+  } catch {
+    return null
+  }
+}
+
 /** ⌃C: the eyedropper. The colour fills the picked layers (text layers take
  *  it as their ink) and lands on the clipboard either way. */
 export async function pickColor(): Promise<void> {
-  const Dropper = (window as { EyeDropper?: EyeDropperCtor }).EyeDropper
-  if (!Dropper) return
-  let hex: string
-  try {
-    hex = (await new Dropper().open()).sRGBHex
-  } catch {
-    return // Esc
-  }
+  const hex = await sampleScreenColor()
+  if (!hex) return
   void navigator.clipboard?.writeText(hex).catch(() => {})
   if (canEdit() && pickedLayers()) {
     styleEach((info): StylePatch => (info.hasText ? { color: hex } : { 'background-color': hex }))
