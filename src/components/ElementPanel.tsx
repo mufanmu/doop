@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Frame } from '../../shared/types'
 import { pickedSelectors, useStore } from '../lib/store'
 import {
@@ -1469,7 +1469,17 @@ function CanvasPickedDesign({ picks }: { picks: CanvasPick[] }) {
 function sizing(info: ElementInfo) {
   const ratio = aspectRatio(info.aspectRatio, info.naturalAspectRatio)
   const flexAxis = flexSizeAxis(info)
+  const positioned = info.position === 'absolute' || info.position === 'fixed'
+  const sides = (axis: 'width' | 'height') =>
+    axis === 'width' ? (['left', 'right'] as const) : (['top', 'bottom'] as const)
   function modeFor(axis: 'width' | 'height') {
+    const [start, end] = sides(axis)
+    if (
+      positioned &&
+      info[`${axis}Value`] === 'auto' &&
+      [start, end].every((side) => info.properties[side] && info.properties[side] !== 'auto')
+    )
+      return 'fill'
     return flexAxis === axis && (info.flexGrow ?? 0) > 0 ? 'fill' : sizeMode(info[`${axis}Value`])
   }
   function fixedSize(axis: 'width' | 'height', value: number): StylePatch {
@@ -1509,6 +1519,18 @@ function sizing(info: ElementInfo) {
           [`min-${axis}`]: '0px',
         }),
       }
+    } else if (mode === 'fill' && positioned) {
+      // Stretch between the existing anchors; percentages would include the leading offset twice.
+      const [start, end] = sides(axis)
+      const pinnedStart = info.properties[start] && info.properties[start] !== 'auto'
+      const pinnedEnd = info.properties[end] && info.properties[end] !== 'auto'
+      const offset = info.positionedOffset?.[axis === 'width' ? 'x' : 'y'] ?? 0
+      return {
+        ...paired,
+        [axis]: 'auto',
+        ...(!pinnedStart && { [start]: `${pinnedEnd ? 0 : offset}px` }),
+        ...(!pinnedEnd && { [end]: '0px' }),
+      }
     } else if (mode === 'fill') {
       // A 100% content box would overflow by its own padding and borders.
       const extra = info.boxSizing === 'border-box' ? 0 : info.boxExtras[axis]
@@ -1541,10 +1563,12 @@ function SizeConstraints({
   selection,
   apply,
   showMinWidth,
+  details,
 }: {
   selection: ElementInfo[]
   apply: (styles: LayerStyles) => void
   showMinWidth: boolean
+  details?: ReactNode
 }) {
   const t = useT()
   const label = t('inspector.sizingConstraints')
@@ -1592,6 +1616,7 @@ function SizeConstraints({
               </PropertyRow>
             )
           })}
+        {details}
       </PopoverContent>
     </Popover>
   )
@@ -1662,6 +1687,64 @@ function DesignTab({
             : 'right'
           : el.textAlign,
     ) ?? ''
+  const compactLayout = plainText && flexParent
+  const layoutDetails = (
+    <>
+      {!editCanvasBox && selection.every((el) => el.geometry.canAlign) && (
+        <div className="mt-1.5">
+          <div className="flex gap-1" role="group" aria-label={t('inspector.layerAlignment')}>
+            {LAYER_ALIGNS.map(({ axis, edge, label, Icon }) => (
+              <Button
+                key={`${axis}-${edge}`}
+                variant="bare"
+                size="icon-sm"
+                className="h-[26px] min-w-0 flex-1 rounded-row bg-sub text-ink-soft hover:bg-paper-deep"
+                aria-label={t(label)}
+                title={t('inspector.withinParent', { label: t(label) })}
+                disabled={!!editCanvasBox || !selection.every((el) => el.geometry.canAlign)}
+                onClick={() => editGeometry({ kind: 'align', axis, edge })}
+              >
+                <Icon size="rail" />
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
+      {!editCanvasBox && (
+        <PropertyRow label={t('inspector.rowType')}>
+          <SelectField
+            label={t('inspector.positionType')}
+            value={common((el) => el.position)}
+            placeholder={placeholder}
+            options={POSITIONS.map((p) => ({ value: p, label: p }))}
+            onChange={(v) => apply({ position: v })}
+          />
+        </PropertyRow>
+      )}
+      {!multiple && !editCanvasBox && (
+        <PropertyRow label={t('inspector.rowOrder')}>
+          <StaticField>
+            {info.index}
+            <FieldUnit>
+              {t('inspector.orderOf', { count: info.count })}
+              {parentLayout(info) && ` · ${parentLayout(info)}`}
+            </FieldUnit>
+          </StaticField>
+        </PropertyRow>
+      )}
+      {!editCanvasBox && (
+        <PropertyRow label={t('inspector.rowDisplay')}>
+          <SelectField
+            label={t('inspector.display')}
+            value={common(displayValue)}
+            placeholder={placeholder}
+            options={DISPLAYS}
+            onChange={(v) => apply({ display: v })}
+          />
+        </PropertyRow>
+      )}
+    </>
+  )
   return (
     <>
       {layout && (
@@ -1671,7 +1754,12 @@ function DesignTab({
             action={
               <div className="flex items-center gap-1">
                 {!editCanvasBox && (
-                  <SizeConstraints selection={selection} apply={apply} showMinWidth={minWidth === ''} />
+                  <SizeConstraints
+                    selection={selection}
+                    apply={apply}
+                    showMinWidth={minWidth === ''}
+                    details={compactLayout ? layoutDetails : undefined}
+                  />
                 )}
                 <Tooltip
                   label={
@@ -1736,7 +1824,7 @@ function DesignTab({
             </div>
             <div className="mt-1.5 grid grid-cols-3 gap-2">
               {(['width', 'height'] as const).map((axis) => (
-                <div key={axis} className="flex min-w-0 flex-col gap-1">
+                <div key={axis} className="flex min-w-0 self-start flex-col gap-1">
                   <NumberField
                     label={axis === 'width' ? t('inspector.width') : t('inspector.height')}
                     prefix={axis === 'width' ? 'W' : 'H'}
@@ -1808,48 +1896,7 @@ function DesignTab({
                 })}
               </div>
             </div>
-            {!editCanvasBox && selection.every((el) => el.geometry.canAlign) && (
-              <div className="mt-1.5">
-                <div className="flex gap-1" role="group" aria-label={t('inspector.layerAlignment')}>
-                  {LAYER_ALIGNS.map(({ axis, edge, label, Icon }) => (
-                    <Button
-                      key={`${axis}-${edge}`}
-                      variant="bare"
-                      size="icon-sm"
-                      className="h-[26px] min-w-0 flex-1 rounded-row bg-sub text-ink-soft hover:bg-paper-deep"
-                      aria-label={t(label)}
-                      title={t('inspector.withinParent', { label: t(label) })}
-                      disabled={!!editCanvasBox || !selection.every((el) => el.geometry.canAlign)}
-                      onClick={() => editGeometry({ kind: 'align', axis, edge })}
-                    >
-                      <Icon size="rail" />
-                    </Button>
-                  ))}
-                </div>
-              </div>
-            )}
-            {!editCanvasBox && (
-              <PropertyRow label={t('inspector.rowType')}>
-                <SelectField
-                  label={t('inspector.positionType')}
-                  value={common((el) => el.position)}
-                  placeholder={placeholder}
-                  options={POSITIONS.map((p) => ({ value: p, label: p }))}
-                  onChange={(v) => apply({ position: v })}
-                />
-              </PropertyRow>
-            )}
-            {!multiple && !editCanvasBox && (
-              <PropertyRow label={t('inspector.rowOrder')}>
-                <StaticField>
-                  {info.index}
-                  <FieldUnit>
-                    {t('inspector.orderOf', { count: info.count })}
-                    {parentLayout(info) && ` · ${parentLayout(info)}`}
-                  </FieldUnit>
-                </StaticField>
-              </PropertyRow>
-            )}
+            {!compactLayout && layoutDetails}
             {!editCanvasBox && (minWidth !== '' || selection.some((el) => el.inline['min-width'])) && (
               <PropertyRow label={t('inspector.rowMinWidth')}>
                 <LengthField
@@ -1862,17 +1909,6 @@ function DesignTab({
                     apply({ 'min-width': value })
                     return true
                   }}
-                />
-              </PropertyRow>
-            )}
-            {!editCanvasBox && (
-              <PropertyRow label={t('inspector.rowDisplay')}>
-                <SelectField
-                  label={t('inspector.display')}
-                  value={common(displayValue)}
-                  placeholder={placeholder}
-                  options={DISPLAYS}
-                  onChange={(v) => apply({ display: v })}
                 />
               </PropertyRow>
             )}
@@ -1955,6 +1991,20 @@ function DesignTab({
         />
       )}
       {!vectorShapes && <BlendControls selection={selection} apply={apply} />}
+      {!multiple && !!info.vector?.shapes.length && (
+        <PropertySection title={t('inspector.vectorShapes')}>
+          <SelectField
+            label={t('inspector.vectorShapeSelect')}
+            value={null}
+            placeholder={t('inspector.vectorShapeSelect')}
+            options={info.vector.shapes.map((shape, index) => ({
+              value: shape.selector,
+              label: shape.name || t('inspector.vectorShapeN', { n: index + 1 }),
+            }))}
+            onChange={(selector) => useStore.getState().pickElement({ frameId: frame.id, selector }, true)}
+          />
+        </PropertySection>
+      )}
       {paintMatches && (
         <FillSection frame={frame} selector={selector} info={info} selection={picked} apply={apply} applyEach={apply} />
       )}
@@ -2050,7 +2100,12 @@ function DesignTab({
               }}
             />
           </TextSpacing>
-          <PropertyRow label={t('inspector.rowAlign')}>
+          <div
+            className={cn(
+              'mt-1.5 grid gap-2',
+              plainText && selection.every((el) => el.display !== 'inline') && 'grid-cols-[4fr_3fr]',
+            )}
+          >
             <Segmented
               aria-label={t('inspector.textAlignment')}
               className="w-full gap-1 rounded-none bg-transparent p-0"
@@ -2069,12 +2124,10 @@ function DesignTab({
                 </SegmentedItem>
               ))}
             </Segmented>
-          </PropertyRow>
-          {plainText && selection.every((el) => el.display !== 'inline') && (
-            <PropertyRow label={t('inspector.textVerticalAlign')}>
+            {plainText && selection.every((el) => el.display !== 'inline') && (
               <VerticalTextAlign selection={selection} apply={apply} />
-            </PropertyRow>
-          )}
+            )}
+          </div>
         </PropertySection>
       )}
       {plainText && (

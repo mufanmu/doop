@@ -1,4 +1,5 @@
 import { px } from './cssValues'
+import { cssPath } from './geometry'
 import { patchStyle } from './styles'
 import type { StylePatch } from './types'
 import { DOOP_ATTR } from '../../shared/doopAttrs'
@@ -19,6 +20,7 @@ export interface VectorPaint {
   lineCap: string
   lineJoin: string
   dashArray: string
+  shapes: { selector: string; name: string }[]
   mixed: Partial<Record<keyof typeof PAINT_VALUES, boolean>>
   inline: Record<string, string>
 }
@@ -92,6 +94,16 @@ export function vectorInfo(el: Element): VectorPaint | null {
     lineCap: scs.strokeLinecap,
     lineJoin: scs.strokeLinejoin,
     dashArray: scs.strokeDasharray,
+    shapes: shapes.flatMap((shape) =>
+      shape === el
+        ? []
+        : [
+            {
+              selector: cssPath(shape),
+              name: shape.getAttribute(DOOP_ATTR.name) || shape.id,
+            },
+          ],
+    ),
     mixed,
     inline,
   }

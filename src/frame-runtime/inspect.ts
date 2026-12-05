@@ -14,14 +14,19 @@ import { holdStill, releaseStill } from './sheets'
 
 type BorderSide = 'Top' | 'Right' | 'Bottom' | 'Left'
 
-function dimensionValue(el: Element, axis: 'width' | 'height', cs: CSSStyleDeclaration): string {
+function layoutValue(
+  el: HTMLElement,
+  property: 'width' | 'height' | 'top' | 'right' | 'bottom' | 'left',
+  cs: CSSStyleDeclaration,
+): string {
   // Unlike getComputedStyle's used px size, Typed OM retains stylesheet percentages/auto.
   try {
-    if (el.computedStyleMap) return String(el.computedStyleMap().get(axis))
+    const value = el.computedStyleMap?.().get(property)
+    if (value) return String(value)
   } catch {
     /* an engine without Typed OM for this property */
   }
-  return (el as HTMLElement).style.getPropertyValue(axis) || cs[axis]
+  return el.style.getPropertyValue(property) || cs[property]
 }
 
 /* Chrome 158 computes flex-start and flex-end as flow-start and flow-end; the
@@ -91,6 +96,10 @@ function describeElement(el: HTMLElement): ElementInfo {
       cs.borderLeftWidth,
     ].every((value) => value === '0px')
   const properties = Object.fromEntries(OBJECT_CSS.map((name) => [name, cs.getPropertyValue(name)]))
+  const positioned = cs.position === 'absolute' || cs.position === 'fixed'
+  if (positioned) {
+    for (const side of ['left', 'right', 'top', 'bottom'] as const) properties[side] = layoutValue(el, side, cs)
+  }
   properties['letter-spacing'] = textValues.letterSpacing ?? cs.letterSpacing
   properties['line-height'] = textValues.lineHeight ?? cs.lineHeight
   let drawn: BorderSide = 'Top'
@@ -138,6 +147,14 @@ function describeElement(el: HTMLElement): ElementInfo {
     scale: renderScale(el, designRect(el)),
     box: renderedBox(el, designRect(el)),
     position: cs.position,
+    ...(positioned && typeof el.offsetLeft === 'number'
+      ? {
+          positionedOffset: {
+            x: el.offsetLeft - (parseFloat(cs.marginLeft) || 0),
+            y: el.offsetTop - (parseFloat(cs.marginTop) || 0),
+          },
+        }
+      : {}),
     display: cs.display,
     flexDirection: cs.flexDirection,
     flexWrap: cs.flexWrap,
@@ -146,8 +163,8 @@ function describeElement(el: HTMLElement): ElementInfo {
     writingMode: cs.writingMode,
     width: px(cs.width),
     height: px(cs.height),
-    widthValue: dimensionValue(el, 'width', cs),
-    heightValue: dimensionValue(el, 'height', cs),
+    widthValue: layoutValue(el, 'width', cs),
+    heightValue: layoutValue(el, 'height', cs),
     flexGrow: px(cs.flexGrow),
     boxSizing: cs.boxSizing,
     boxExtras: {

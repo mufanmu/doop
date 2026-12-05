@@ -236,13 +236,24 @@ try {
 
   await pick(first.name, '#sample-rectangle')
   await page.waitForFunction((sel) => globalThis.document.querySelector(sel)?.value === '93', {}, field('宽度'))
+  await page.waitForSelector(field('圆角半径'))
   await capture('04-rectangle', '04-rectangle')
   checks.rectangleWidth = await dimensions(field('宽度'))
   await page.waitForSelector(field('圆角半径'))
   checks.radius = await dimensions(field('圆角半径'))
+  await page.hover(field('宽度'))
+  checks.widthHover = await dimensions(field('宽度'))
+  await capture('04-width-hover')
   await page.click(field('宽度'), { count: 3 })
   checks.widthFocus = await dimensions(field('宽度'))
   await capture('04-width-focus')
+  await page.keyboard.press('Tab')
+  await page.keyboard.down('Shift')
+  await page.keyboard.press('Tab')
+  await page.keyboard.up('Shift')
+  await page.waitForFunction(() => globalThis.document.activeElement?.getAttribute('aria-label') === '宽度')
+  checks.widthKeyboardFocus = await dimensions(field('宽度'))
+  await capture('04-width-keyboard-focus')
   await input('宽度', 109)
   await persist(async () => (await live(first.id)).width === 109, 'Width did not persist to the frame')
   const rectangleBoxes = async () => {
@@ -338,6 +349,7 @@ try {
   await persist(async () => (await live(board.id)).html.includes('letter-spacing: 0em'), 'Undo did not persist')
   await page.reload()
   await dismissActivity()
+  await panToPaper()
   const reopened = await pick(board.name, '#heading', true)
   await page.waitForFunction((sel) => globalThis.document.querySelector(sel)?.value === '175%', {}, field('行高'))
   checks.spacingReopened = await reopened.$eval('#heading', (el) => [
@@ -355,7 +367,16 @@ try {
   )
 
   await pick(board.name, '#pair-path', true)
+  const svgSelect = 'select[aria-label="选择 SVG 形状"]'
+  await page.waitForSelector(svgSelect)
+  const pathSelector = await page.$eval(
+    svgSelect,
+    (el) => [...el.options].find((option) => option.text === 'pair-path')?.value,
+  )
+  assert(pathSelector)
+  await page.select(svgSelect, pathSelector)
   await page.waitForSelector(field('边框宽度'))
+  await page.waitForFunction((sel) => !globalThis.document.querySelector(sel), {}, field('宽度'))
   assert.equal(await page.$eval(field('边框宽度'), (el) => el.value), '2')
   assert.equal(await page.$(field('宽度')), null)
   await capture('16-vector-path', '16-icon-hit')
@@ -440,6 +461,7 @@ try {
   )
   await page.reload()
   await dismissActivity()
+  await panToPaper()
   const svgReopened = await pick(imported.name, selectedPath, true)
   await persist(async () => (await row()) === selected, 'Reopening changed the selected path ID')
   assert.deepEqual(await readPaint(svgReopened), changed)

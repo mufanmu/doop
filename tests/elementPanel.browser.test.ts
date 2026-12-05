@@ -643,6 +643,7 @@ describe.skipIf(!findBrowserPath())('element design controls', () => {
 
   async function number(label: string, value: number | string) {
     const selector = `input[aria-label="${label}"]`
+    await page.waitForSelector(selector)
     await page.click(selector, { count: 3 })
     await page.keyboard.press('Backspace')
     await page.type(selector, String(value))
@@ -971,6 +972,7 @@ describe.skipIf(!findBrowserPath())('element design controls', () => {
     await page.click('[aria-label="Add outline"]')
     await number('Outline offset', '-2px')
     await page.click('[aria-label="Add border"]')
+    await page.waitForSelector('[aria-label="Border style"]')
     await page.select('[aria-label="Border style"]', 'dashed')
     await page.select('[aria-label="Blend mode"]', 'multiply')
     await page.click('[aria-label="Add shadow"]')
@@ -980,6 +982,7 @@ describe.skipIf(!findBrowserPath())('element design controls', () => {
     await page.locator('::-p-text(Blur)').click()
     await page.click('[aria-label="Add filter"]')
     await page.locator('::-p-text(Brightness)').click()
+    await page.waitForSelector('[aria-label="Move Brightness up"]')
     await page.click('[aria-label="Move Brightness up"]')
     await frame.waitForFunction(() => {
       const css = getComputedStyle(document.querySelector('#effects')!)
@@ -992,7 +995,7 @@ describe.skipIf(!findBrowserPath())('element design controls', () => {
         css.filter.startsWith('brightness(')
       )
     })
-    await expect.poll(() => saved.html).toContain('filter: brightness(1.1) blur(4px)')
+    await expect.poll(() => saved.html).toMatch(/filter: brightness\((1\.1|110%)\) blur\(4px\)/)
     await page.evaluate(() => window.elementPanelHarness.undo())
     await frame.waitForFunction(() => getComputedStyle(document.querySelector('#effects')!).filter.startsWith('blur('))
   })
@@ -1024,6 +1027,27 @@ describe.skipIf(!findBrowserPath())('element design controls', () => {
     await frame.waitForFunction(() => document.querySelector<HTMLElement>('#sized')!.style.width === 'auto')
     await expect.poll(() => saved.html).toContain('width: auto')
   }, 20_000)
+
+  it('fills the remaining space of a positioned child without changing its insets', async () => {
+    const frame = await seedPanel(
+      '<body><div style="width:640px;height:180px;position:relative;overflow:hidden"><div id="pinned" style="position:absolute;left:42px;width:160px;height:80px"></div></div></body>',
+      '#pinned',
+      '160',
+    )
+    await page.select('[aria-label="Width sizing"]', 'fill')
+    await frame.waitForFunction(() => {
+      const child = document.querySelector('#pinned')!
+      const rectangle = child.getBoundingClientRect()
+      const parent = child.parentElement!.getBoundingClientRect()
+      return rectangle.left - parent.left === 42 && rectangle.width === 598 && rectangle.right === parent.right
+    })
+    await page.waitForFunction(
+      () => document.querySelector<HTMLSelectElement>('[aria-label="Width sizing"]')?.value === 'fill',
+    )
+    await expect.poll(() => saved.html).toContain('right: 0px')
+    await page.evaluate(() => window.elementPanelHarness.undo())
+    await frame.waitForFunction(() => document.querySelector('#pinned')!.getBoundingClientRect().width === 160)
+  })
   it.each(['stylesheet', 'inline'])(
     'settles position and alignment before restoring %s transitions',
     async (source) => {
