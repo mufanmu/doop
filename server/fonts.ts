@@ -42,7 +42,11 @@ function checkFamilyRoom(scope: FontScope, userId: string, family: string): void
 export async function hydrateFonts(): Promise<void> {
   const all = await db.select().from(t.fonts)
   rows.clear()
-  for (const row of all) rows.set(row.id, row)
+  rememberFonts(all)
+}
+
+export function rememberFonts(fonts: readonly FontRow[]) {
+  for (const row of fonts) rows.set(row.id, row)
 }
 
 function toFont(row: FontRow): CustomFont {

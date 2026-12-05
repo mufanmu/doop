@@ -39,8 +39,13 @@ function setPublished(canvasId: string, next: LibraryComponent[]) {
 }
 
 export async function hydrateLibraries(): Promise<void> {
+  const all = await persist.loadLibraryComponents()
   published.clear()
-  for (const snapshot of await persist.loadLibraryComponents()) {
+  rememberLibraryComponents(all)
+}
+
+export function rememberLibraryComponents(snapshots: readonly LibraryComponent[]) {
+  for (const snapshot of snapshots) {
     const list = published.get(snapshot.canvasId)
     if (list) list.push(snapshot)
     else published.set(snapshot.canvasId, [snapshot])

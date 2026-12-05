@@ -87,3 +87,51 @@ export async function getObject(key: string, signal?: AbortSignal): Promise<Buff
     throw e
   }
 }
+
+export class BackupObjectConflict extends Error {}
+
+/** Stage original bytes before taking the database transaction. Inside it, link each complete
+ * file into place without overwriting anything. A crash before the database commits can only
+ * leave unreferenced bytes. Retrying can reuse those exact bytes. */
+export async function withBackupObjects<T>(
+  objects: ReadonlyMap<string, Buffer>,
+  restore: (install: () => Promise<void>) => Promise<T>,
+): Promise<T> {
+  if (storageMode !== 'disk') throw new Error('project restore needs local asset storage')
+  if (!objects.size) return restore(async () => {})
+  await fs.mkdir(DISK_DIR, { recursive: true })
+  const staging = await fs.mkdtemp(path.join(DISK_DIR, '.restore-'))
+  const installed: string[] = []
+  const staged: { key: string; temp: string; bytes: Buffer }[] = []
+  try {
+    for (const [key, bytes] of objects) {
+      assertKey(key)
+      const temp = path.join(staging, String(staged.length))
+      await fs.writeFile(temp, bytes, { flag: 'wx', mode: 0o600, flush: true })
+      staged.push({ key, temp, bytes })
+    }
+    return await restore(async () => {
+      for (const { key, temp, bytes } of staged) {
+        const destination = path.join(DISK_DIR, key)
+        await fs.mkdir(path.dirname(destination), { recursive: true })
+        try {
+          await fs.link(temp, destination)
+          installed.push(destination)
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+          const stat = await fs.lstat(destination)
+          if (!stat.isFile() || stat.size !== bytes.length || !(await fs.readFile(destination)).equals(bytes))
+            throw new BackupObjectConflict(`A different file already uses ${key}. Restore into a fresh Doop folder.`)
+        }
+      }
+    })
+  } catch (error) {
+    for (const file of installed)
+      await fs.rm(file, { force: true }).catch((err: unknown) => console.error('[storage] backup rollback', err))
+    throw error
+  } finally {
+    await fs
+      .rm(staging, { recursive: true, force: true })
+      .catch((err: unknown) => console.error('[storage] backup staging', err))
+  }
+}

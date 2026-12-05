@@ -15,6 +15,7 @@ import { clipToFrame, cropRaster, frameSvg, rasterizeFrame, type ClipRect } from
 import { useSyncExternalStore } from 'react'
 import { useStore } from './store'
 import { t } from './i18n'
+import { saveBlob } from './download'
 
 export type FrameExportFormat = 'png' | 'jpg' | 'svg'
 /** the formats with a pixel density, which the server can render too */
@@ -28,10 +29,6 @@ export interface ElementTarget {
 }
 
 const FORMAT_LABEL: Record<FrameExportFormat, string> = { png: 'PNG', jpg: 'JPG', svg: 'SVG' }
-
-/* Blob URLs are revoked late: in the desktop shell the save panel opens
-   before WebKit reads the blob, and the person may take a while to pick. */
-const BLOB_URL_LIFETIME_MS = 10 * 60_000
 
 function frameExportUrl(frame: Frame, format: RasterFormat, scale = DEFAULT_EXPORT_SCALE): string {
   return `/i/${frame.id}.${format}?scale=${scale}&download`
@@ -55,21 +52,6 @@ async function failureOf(res: Response, label: string): Promise<string> {
   const body: unknown = await res.json().catch(() => null)
   const error = (body as { error?: unknown } | null)?.error
   return typeof error === 'string' ? error : t('panels.exportFailed', { label })
-}
-
-/* A `download` attribute is what makes this a download everywhere: the
-   desktop shell's webview ignores Content-Disposition for types it can
-   display (PNG and JPG) and would show the file
-   in the window instead; with the attribute it opens the native save panel. */
-function saveBlob(blob: Blob, fileName: string) {
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = fileName
-  document.body.append(link)
-  link.click()
-  link.remove()
-  setTimeout(() => URL.revokeObjectURL(url), BLOB_URL_LIFETIME_MS)
 }
 
 /** Starting a download can throw (a blocked blob URL, a sandboxed page);

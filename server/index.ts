@@ -194,6 +194,7 @@ import {
 import { canvasAppBanner } from '../shared/iosApp.ts'
 import { COMPOSES_HEADER } from '../shared/frameCompose.ts'
 import { rateLimiter } from './rateLimit.ts'
+import { projectBackupRouter } from './projectBackupRoutes.ts'
 
 const PORT = env.PORT
 const HOST = env.HOST
@@ -1383,6 +1384,7 @@ app.use('/api/comments/:id', loadFirst(commentRouteTarget))
 
 /* Home's push channel: tells an open dashboard its canvas list changed */
 app.get('/api/me/events', userEvents.subscribe)
+app.use('/api/project-backups', projectBackupRouter(HOST))
 
 app.get('/api/me', async (req, res) => {
   const { id, name, email, image } = req.user!

@@ -17,6 +17,10 @@ export interface FontFileInfo {
   family: string
   weight: string
   style: FontStyle
+  postScriptName: string | null
+  license: string | null
+  licenseUrl: string | null
+  axes: { tag: string; min: number; default: number; max: number }[]
 }
 
 const FORMATS = {
@@ -165,20 +169,32 @@ function nameRecords(name: Buffer): Map<number, string> {
   return new Map([...best].map(([id, { value }]) => [id, value]))
 }
 
-function weightOf(tables: Tables): string {
+function axesOf(tables: Tables): FontFileInfo['axes'] {
   const fvar = tables.get('fvar')
-  if (fvar && fvar.length >= 16) {
-    const axesAt = fvar.readUInt16BE(4)
-    const axisCount = fvar.readUInt16BE(8)
-    const axisSize = fvar.readUInt16BE(10)
-    for (let i = 0; i < axisCount; i++) {
-      const at = axesAt + i * axisSize
-      if (at + 20 > fvar.length) break
-      if (fvar.toString('latin1', at, at + 4) !== 'wght') continue
-      const min = Math.round(fvar.readInt32BE(at + 4) / 65536)
-      const max = Math.round(fvar.readInt32BE(at + 12) / 65536)
-      if (min >= 1 && max <= 1000 && min < max) return `${min} ${max}`
-    }
+  if (!fvar || fvar.length < 16) return []
+  const axesAt = fvar.readUInt16BE(4)
+  const axisCount = fvar.readUInt16BE(8)
+  const axisSize = fvar.readUInt16BE(10)
+  if (axisSize < 20) return []
+  const axes: FontFileInfo['axes'] = []
+  for (let i = 0; i < axisCount; i++) {
+    const at = axesAt + i * axisSize
+    if (at + 20 > fvar.length) break
+    const tag = fvar.toString('latin1', at, at + 4)
+    const min = fvar.readInt32BE(at + 4) / 65536
+    const value = fvar.readInt32BE(at + 8) / 65536
+    const max = fvar.readInt32BE(at + 12) / 65536
+    axes.push({ tag, min, default: value, max })
+  }
+  return axes
+}
+
+function weightOf(tables: Tables, axes: FontFileInfo['axes']): string {
+  for (const axis of axes) {
+    if (axis.tag !== 'wght') continue
+    const min = Math.round(axis.min)
+    const max = Math.round(axis.max)
+    if (min >= 1 && max <= 1000 && min < max) return `${min} ${max}`
   }
   const os2 = tables.get('OS/2')
   const weight = os2 && os2.length >= 6 ? os2.readUInt16BE(4) : 400
@@ -220,5 +236,16 @@ export function readFontFile(buf: Buffer): FontFileInfo {
   /* typographic family (16) groups weights that legacy family (1) splits */
   const family = (names.get(16) ?? names.get(1) ?? '').replace(/\s+/g, ' ').slice(0, 100)
   if (!family) fail('the font does not name its family')
-  return { format, ...FORMATS[format], family, weight: weightOf(tables), style: italicOf(tables) ? 'italic' : 'normal' }
+  const axes = axesOf(tables)
+  return {
+    format,
+    ...FORMATS[format],
+    family,
+    weight: weightOf(tables, axes),
+    style: italicOf(tables) ? 'italic' : 'normal',
+    postScriptName: names.get(6)?.slice(0, 255) ?? null,
+    license: names.get(13)?.slice(0, 1000) ?? null,
+    licenseUrl: names.get(14)?.slice(0, 400) ?? null,
+    axes,
+  }
 }

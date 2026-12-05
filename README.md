@@ -58,6 +58,8 @@ Doop Agent runs on **GPT, Claude, Gemini, DeepSeek, Kimi, Mistral or Qwen** mode
   or edit; agents inherit exactly their human's access.
 - **Self-host in one command** — `docker compose up`, or `bun run dev` with zero configuration
   (embedded Postgres, no external services required).
+- **Local project backups** — download an editable personal canvas and restore it in another local
+  Doop workspace. [Project backup guide](docs/project-backups.md)
 
 ## Works with any agent
 

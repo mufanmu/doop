@@ -226,21 +226,24 @@ function dropKey<K, V>(map: Map<K, V>, key: K) {
 const activityLog = new Map<string, ActivityItem[]>() // canvasId -> items (newest first)
 
 /** Fill the log maps from the database at boot. */
-export function hydrateLogs(data: {
-  tasks: Map<string, AgentTask[]>
-  feedback: Map<string, TaskFeedback[]>
-  comments: Map<string, ElementComment[]>
-  activity: Map<string, ActivityItem[]>
-  decisions: Map<string, DesignDecision[]>
-  proposals: Map<string, MemoryProposal[]>
-}) {
+export function hydrateLogs(
+  data: {
+    tasks: Map<string, AgentTask[]>
+    feedback: Map<string, TaskFeedback[]>
+    comments: Map<string, ElementComment[]>
+    activity: Map<string, ActivityItem[]>
+    decisions: Map<string, DesignDecision[]>
+    proposals: Map<string, MemoryProposal[]>
+  },
+  recoverInterrupted = true,
+) {
   for (const [canvasId, list] of data.tasks) taskLog.set(canvasId, list)
   for (const [canvasId, list] of data.feedback) feedbackLog.set(canvasId, list)
   for (const [canvasId, list] of data.comments) commentLog.set(canvasId, list)
   for (const [canvasId, list] of data.activity) activityLog.set(canvasId, list)
   for (const [canvasId, list] of data.decisions) decisionLog.set(canvasId, list)
   for (const [canvasId, list] of data.proposals) proposalLog.set(canvasId, list)
-  failInterruptedWork()
+  if (recoverInterrupted) failInterruptedWork()
 }
 
 /** Work that was mid-flight when the process last died (deploy, crash,
@@ -1295,10 +1298,10 @@ export function openThread(commentId: string): { root: ElementComment; frame?: F
   const parent = findComment(commentId)
   if (!parent) return undefined
   const root = parent.parentId ? findComment(parent.parentId) : parent
-  if (!root || root.resolvedAt) return undefined
+  if (!root || root.canvasId !== parent.canvasId || root.resolvedAt) return undefined
   if (isCanvasComment(root)) return { root }
   const frame = root.frameId ? store.getFrame(root.frameId) : undefined
-  if (!frame) return undefined
+  if (!frame || frame.canvasId !== root.canvasId) return undefined
   return { root, frame }
 }
 
