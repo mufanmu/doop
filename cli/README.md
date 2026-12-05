@@ -20,6 +20,7 @@ doop pull                           # frames -> designs/*.html, components -> de
 doop push                           # changed files -> the canvas, live for everyone watching
 doop screenshot designs/hero.html   # prints the path of a PNG
 doop wait                           # blocks until a person leaves feedback or a comment
+doop handoff export -o handoff-v1    # freeze ready frames for offline review and development
 ```
 
 `doop init` tells the coding agents that work in a repository about Doop, and `doop guide` explains the loop and

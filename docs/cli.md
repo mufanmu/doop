@@ -138,6 +138,7 @@ form.
 | `guide [topic]`                 | How to design in Doop                                               |
 | `frames [--ready]`              | The frames on the canvas                                            |
 | `pull`, `push`, `diff`          | Frames and components to and from local files                       |
+| `handoff`                       | Versioned ready frames, offline previews and generated-file updates |
 | `screenshot`, `inspect`         | A PNG of a frame or component; layout problems as data              |
 | `expand`                        | A frame as it renders, in a file a browser opens                    |
 | `export`                        | Frames as PNG, JPG or one PDF                                       |
@@ -160,6 +161,56 @@ doop call reply_to_comment comment_id=abc123 text="Done"
 doop call get_frame_screenshot frame_id=Wuszc9yhNj scale:=2
 ```
 
+## Developer handoff
+
+In the desktop or web canvas, select the artboards to deliver and use **Development → Mark as approved** in the
+Inspector or the frame's context menu. Copy the canvas ID from its `/c/<id>` address or from `doop canvases`.
+Use the CLI served by the same Doop instance at `/cli/doop.mjs`. In a source checkout, `bun run build:cli`
+writes it to `public/cli/doop.mjs`.
+
+```sh
+node public/cli/doop.mjs handoff export --server "$DOOP_LOCAL_ORIGIN" --canvas "$CANVAS_ID" -o v1
+node public/cli/doop.mjs handoff verify v1
+```
+
+Export uses the usual agent key and canvas access. A linked directory can supply the canvas ID. The command opens
+one read of the current ready artboards and their shared resources. Each artboard records its reviewed and current
+revision. The manifest includes the package revision, layout declarations, actual CSS breakpoints, tokens and theme
+values, component props/slots/overrides/code mapping, prototype declarations, and missing resources. Breakpoint
+references use the stylesheet and affected selectors with an occurrence for duplicate rules. Artboard elements
+use their existing Doop ID or authored HTML ID where present.
+
+Copy the directory and double-click `index.html`. The preview has artboard selection and widths of 375, 520, 521
+and 800 px, plus a custom width. Click, hover, key and delay interactions replay ready-frame navigation, back and
+scroll. The manifest retains the other actions and transitions. Artboard scripts and external resources are
+disabled in the preview. The raw design text is under `source/`. The generated stylesheet exposes the style
+blocks in order; inline declarations stay in the preview markup and layout inventory.
+
+Uploaded Doop image assets travel with their original bytes and hashes. Linked media remain listed with their
+source. A custom font can travel with its license using `--font-licenses licenses.json`, where the file maps
+`"/a/<font-asset-id>.woff2"` to a license text file path relative to the JSON. Provide licenses that permit
+redistribution. The manifest records omitted faces and the design's fallback stack. System-font availability
+depends on the device opening the package.
+
+After the design changes, approve the revised artboard again and export with the original package as `--base`.
+
+```sh
+doop handoff export --canvas "$CANVAS_ID" --base v1 -o v2
+doop handoff diff v1 v2
+doop handoff apply v1 -o generated/doop
+doop handoff apply v2 --base v1 -o generated/doop
+doop handoff rollback v1 --base v2 -o generated/doop
+```
+
+Open `v2/changes.html` for the object and file changes. Keep both packages and store handwritten code outside the
+generated directory. Install, compare and roll back using the package files alone. When a file has changes on both
+sides, exit code 3 leaves the installed directory in place and prints a sibling directory containing the base,
+local and incoming copies. Review those copies before retrying. Package hashes detect accidental changes to files.
+
+Developer handoff directories are design references and generated files. Restore an editable Doop project from
+its project backup. The canvas's frame history restores earlier artboard content separately from the generated
+files and shared token values.
+
 ### Exit codes
 
 | Code | Meaning                               |
@@ -167,7 +218,7 @@ doop call get_frame_screenshot frame_id=Wuszc9yhNj scale:=2
 | 0    | Done                                  |
 | 1    | Failed                                |
 | 2    | Wrong usage                           |
-| 3    | Conflict with the canvas              |
+| 3    | Conflict with the canvas or handoff   |
 | 4    | Not signed in, or the key was refused |
 | 5    | Not found                             |
 | 6    | `doop wait` timed out                 |

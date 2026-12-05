@@ -12,6 +12,8 @@ export const OPTIONS = {
   agent: { type: 'string' },
   key: { type: 'string' },
   out: { type: 'string', short: 'o' },
+  base: { type: 'string' },
+  'font-licenses': { type: 'string' },
   dir: { type: 'string' },
   force: { type: 'boolean' },
   all: { type: 'boolean' },
@@ -47,6 +49,8 @@ export interface Flags {
   agent?: string
   key?: string
   out?: string
+  base?: string
+  'font-licenses'?: string
   dir?: string
   force?: boolean
   all?: boolean

@@ -1,4 +1,5 @@
 import type { Connection } from './client.ts'
+import type { HandoffSnapshot } from '../../shared/developerHandoff.ts'
 import { CliError, EXIT } from './errors.ts'
 
 /**
@@ -100,6 +101,7 @@ async function request(
   }
   const { code, message = `the server answered ${response.status}`, frame } = body.error
   if (code === 'conflict' && frame) throw new FrameConflict(message, frame)
+  if (code === 'conflict') throw new CliError(message, EXIT.conflict)
   if (code === 'unauthorized')
     throw new CliError(
       `${connection.server} refused the agent key`,
@@ -116,6 +118,11 @@ async function request(
 
 function metaOf(response: Response): FrameMeta {
   return JSON.parse(decodeURIComponent(response.headers.get('doop-frame') ?? '{}')) as FrameMeta
+}
+
+export async function readHandoffSnapshot(connection: Connection, canvasId: string): Promise<HandoffSnapshot> {
+  const response = await request(connection, 'GET', `/canvases/${encodeURIComponent(canvasId)}/handoff`)
+  return (await response.json()) as HandoffSnapshot
 }
 
 /** A frame's HTML as agents edit it (component instances as `<doop-use>`), or `rendered`: the

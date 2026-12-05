@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { comparableMarkup } from '../../shared/attrAngles.ts'
+import { HANDOFF_MARKER } from '../../shared/developerHandoff.ts'
 import { FrameConflict, createFrame, readFrameHtml, writeFrameHtml, type FrameMeta, type Written } from './api.ts'
 import { numberFlag, type Context, type Outcome } from './context.ts'
 import { CliError, EXIT, usage } from './errors.ts'
@@ -191,6 +192,8 @@ async function pushOne(context: Context, project: Project, file: string): Promis
   const path = join(project.root, file)
   if (!existsSync(path)) throw new CliError(`${file} does not exist`, EXIT.notFound)
   const html = readFileSync(path, 'utf8')
+  if (html.includes(HANDOFF_MARKER))
+    throw usage('this file comes from a Doop developer handoff', 'pull the canvas source with `doop pull` to edit it')
   const tracked = project.frames[file]
   let written: Written
   if (tracked) {

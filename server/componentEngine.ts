@@ -36,6 +36,7 @@ import {
 } from '../shared/components.ts'
 import { isElementId, newElementId } from '../shared/elementId.ts'
 import { DOOP_ATTR } from '../shared/doopAttrs.ts'
+import type { HandoffPropSource } from '../shared/developerHandoff.ts'
 
 /**
  * The component engine: pure string-and-tree work with no store behind it.
@@ -999,6 +1000,26 @@ function templateValueOf(prop: string, parts: Map<string, PartInfo>): string | u
       if (name === prop) return parseStyle(attrOf(info.el, 'style')).get(target)
   }
   return undefined
+}
+
+/** The component interface values a developer inherits from the exact rendered revision. */
+export function describeInstanceProps(def: Revision | undefined, overrides: InstanceOverrides) {
+  const values = new Map<string, { value: string; source: HandoffPropSource }>()
+  const parts = def && partsOfShared(def.template)
+  for (const prop of def?.props ?? []) {
+    const value = prop.default ?? (parts && templateValueOf(prop.name, parts))
+    if (value !== undefined)
+      values.set(prop.name, {
+        value,
+        source: prop.default !== undefined ? 'component-prop-default' : 'template-binding',
+      })
+  }
+  for (const [name, value] of Object.entries(overrides.props ?? {}))
+    values.set(name, { value, source: 'instance-override' })
+  return {
+    props: Object.fromEntries([...values].map(([name, entry]) => [name, entry.value])),
+    propSources: Object.fromEntries([...values].map(([name, entry]) => [name, entry.source])),
+  }
 }
 
 /** The state that explains this instance's markup: its marker, plus whatever

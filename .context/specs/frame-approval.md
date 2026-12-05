@@ -39,6 +39,13 @@ Agent guidance says to re-read before implementation and treat only `ready_for_d
 as current approval. This feature exposes human sign-off; it does not queue or start
 implementation jobs.
 
+`doop handoff export` uses the same ready, visible artboards as `pull --ready --expand`.
+The agent API captures both HTML forms and the current shared resources together.
+The manifest records the reviewed frame revision and hashes the captured package.
+A token or component update can change the package revision while a frame's approval
+stays in place. `tests/developerHandoff.server.test.ts` covers the ready set and the
+offline package update and rollback. See [the CLI instructions](../../docs/cli.md#developer-handoff).
+
 Agents set approval only when a person asks: MCP `set_frame_approval` (`frame_id`,
 `status: ready_for_dev | draft`) and the resident tool of the same name both run `actions.agentSetFrameApproval`.
 The approval stays the person's (`approvedBy` / `approvedByUserId`: the MCP connection's

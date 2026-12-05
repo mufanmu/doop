@@ -22,7 +22,10 @@ export async function bundleCli(outfile) {
     platform: 'node',
     format: 'esm',
     target: 'node20',
-    banner: { js: '#!/usr/bin/env node' },
+    // The bundled CSS parser's CommonJS code loads only Node builtins at runtime.
+    banner: {
+      js: '#!/usr/bin/env node\nimport { createRequire } from "node:module";\nconst require = createRequire(import.meta.url);',
+    },
     define: { DOOP_CLI_VERSION: JSON.stringify(version) },
     minify: false,
   })

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>交接清单 · 开发实现</title>
+    <link id="design-css" rel="stylesheet" />
+  </head>
+  <body>
+    <main id="handoff">
+      <header><h1>交接清单</h1></header>
+      <div class="list"></div>
+    </main>
+    <script src="generated/instances.js"></script>
+    <script src="TaskRow.js"></script>
+    <script>
+      const frame = globalThis.doopHandoffFrames.find((item) => item.instances.length === 2)
+      document.querySelector('#design-css').href = `generated/${frame.stylesheet}`
+      const list = document.querySelector('.list')
+      for (const instance of frame.instances) globalThis.addTaskRow(list, instance.values.props)
+    </script>
+  </body>
+</html>

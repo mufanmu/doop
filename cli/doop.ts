@@ -90,6 +90,17 @@ const COMMANDS: Record<string, Command> = {
     ],
   },
   diff: { run: diff, summary: 'local files against the canvas', usage: ['doop diff [file…]'] },
+  handoff: {
+    run: async (context) => (await import('./doop/handoff.ts')).handoff(context),
+    summary: 'freeze ready frames for offline development and update generated files',
+    usage: [
+      'doop handoff export --canvas <id> -o <new-dir> [--base <package>] [--font-licenses <json>]',
+      'doop handoff verify <package>',
+      'doop handoff diff <old-package> <new-package> [-o changes.json]',
+      'doop handoff apply <package> -o <generated-dir> [--base <installed-package>]',
+      'doop handoff rollback <previous-package> -o <generated-dir> --base <installed-package>',
+    ],
+  },
   screenshot: {
     run: screenshot,
     summary: 'render a frame to a PNG and print its path',
