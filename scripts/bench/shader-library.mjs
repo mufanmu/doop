@@ -300,7 +300,10 @@ try {
           { timeout: 12000 },
           layerSelector(id),
         )
-        await page.locator(`${inspector} button[aria-label="从着色器提取色板"]`).click()
+        await page.locator(`${inspector} [data-shader-palette-trigger]`).click()
+        await page.waitForSelector('[data-shader-palette-picker]', { visible: true })
+        const sample = await (await frame.$(layerSelector(id))).clickablePoint()
+        await page.mouse.click(sample.x, sample.y)
         await frame.waitForFunction(
           (selector, length) =>
             JSON.parse(globalThis.document.querySelector(selector)?.getAttribute('data-doop-shader-settings') ?? '{}')

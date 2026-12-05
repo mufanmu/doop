@@ -184,6 +184,12 @@ async function enter(page, selector, value) {
   await page.keyboard.press('Enter')
 }
 
+async function closePicker(page) {
+  await page.keyboard.press('Escape')
+  await page.waitForSelector(popover, { hidden: true })
+  await page.waitForFunction((selector) => document.activeElement?.matches(selector), {}, picker)
+}
+
 try {
   const page = await editorPage()
   await page.goto(origin)
@@ -231,14 +237,14 @@ try {
     await enter(page, `${popover} input[aria-label="${label}"]`, value)
   await readsSettled(frame, before.settings.length, 'display-p3', css)
   await page.screenshot({ path: path.join(run, 'editor-p3-input.png') })
-  await page.keyboard.press('Escape')
+  await closePicker(page)
   frame = await openEditor(page, url)
   await readsSettled(frame, before.settings.length, 'display-p3', css)
   await page.locator(picker).click()
   await page.waitForSelector(`${popover} input[aria-label="P3 Red"]`)
   await (await page.$$(tabs))[0].click()
   await page.waitForSelector(`${popover} input[aria-label="Hex color"]`)
-  await page.keyboard.press('Escape')
+  await closePicker(page)
   await readsSettled(frame, before.settings.length, 'display-p3', css)
   const inline = '[data-shader-inspector="mesh-gradient"] input[aria-label="Colors 1 · Display P3"]'
   const changed = 'color(display-p3 0.08 1 0 / 0.65)'
