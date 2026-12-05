@@ -155,7 +155,7 @@ export function ElementPanel({
 }: {
   frame: Frame
   selector: string
-  surface?: Exclude<PanelSurface, 'inline'>
+  surface?: PanelSurface
   className?: string
   /** carries the right edge in either canvas layout */
   style?: CSSProperties
@@ -289,8 +289,8 @@ export function ElementPanel({
     <Panel
       surface={surface}
       className={cn(
-        'w-[244px]',
-        surface === 'floating' ? 'top-2.5 max-h-[calc(100%-24px)] transition-[right] duration-150' : 'border-l',
+        surface === 'floating' && 'top-2.5 max-h-[calc(100%-24px)] w-[244px] transition-[right] duration-150',
+        surface === 'docked' && 'w-[244px] border-l',
         className,
       )}
       style={style}

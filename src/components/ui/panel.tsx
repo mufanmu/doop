@@ -222,10 +222,15 @@ const PanelIconTab = React.forwardRef<
       )}
       {...props}
     >
-      <span className="grid size-3.5 shrink-0 place-items-center [&>svg]:size-3.5">{icon}</span>
+      <span data-slot="panel-tab-icon" className="grid size-3.5 shrink-0 place-items-center [&>svg]:size-3.5">
+        {icon}
+      </span>
       {/* a 0fr → 1fr grid track is the one width animation CSS can run without
           knowing the label's width */}
-      <span className="grid grid-cols-[0fr] opacity-0 transition-[grid-template-columns,opacity] duration-200 ease-out group-data-[state=active]:grid-cols-[1fr] group-data-[state=active]:opacity-100 motion-reduce:transition-none">
+      <span
+        data-slot="panel-tab-label"
+        className="grid grid-cols-[0fr] opacity-0 transition-[grid-template-columns,opacity] duration-200 ease-out group-data-[state=active]:grid-cols-[1fr] group-data-[state=active]:opacity-100 motion-reduce:transition-none"
+      >
         <span className="min-w-0 overflow-hidden">
           <span className="block whitespace-nowrap pl-[7px]">{children}</span>
         </span>

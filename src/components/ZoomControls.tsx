@@ -15,7 +15,7 @@ import {
 } from './ui/dropdown-menu'
 import { Toolbar, ToolbarButton } from './ui/toolbar'
 import { Input } from './ui/input'
-import { MinusIcon, PlusIcon } from './ui/icons'
+import { ChevronDownIcon, MinusIcon, PlusIcon } from './ui/icons'
 import { useT } from '../lib/i18n'
 
 /* The zoom pill at the bottom right of the open canvas: step out, the current
@@ -25,6 +25,7 @@ import { useT } from '../lib/i18n'
    from its viewport subscription, so pan/zoom never re-renders this. */
 export function ZoomControls({
   labelRef,
+  inInspector = false,
   hidden,
   onZoomIn,
   onZoomOut,
@@ -33,6 +34,7 @@ export function ZoomControls({
   onFitSelection,
 }: {
   labelRef: RefObject<HTMLSpanElement | null>
+  inInspector?: boolean
   /** ⌘. has hidden the chrome: display:none, so the label ref stays mounted */
   hidden: boolean
   onZoomIn: () => void
@@ -67,6 +69,7 @@ export function ZoomControls({
 
   return (
     <Toolbar
+      data-canvas-zoom={inInspector ? 'inspector' : 'floating'}
       className={cn(
         'absolute bottom-[calc(50px+env(safe-area-inset-bottom))] z-[35] h-9 gap-0.5 px-0.5 py-0 md:px-1 md:py-0 transition-[right] duration-150 ease-[ease] md:bottom-3.5',
         /* on phones the tool strip runs along the bottom, with its drawing hint above it */
@@ -77,19 +80,25 @@ export function ZoomControls({
         hidden && 'hidden',
       )}
     >
-      <ToolbarButton aria-label={t('canvas.zoomOut')} onClick={onZoomOut}>
-        <MinusIcon />
-      </ToolbarButton>
+      {!inInspector && (
+        <ToolbarButton aria-label={t('canvas.zoomOut')} onClick={onZoomOut}>
+          <MinusIcon />
+        </ToolbarButton>
+      )}
       <DropdownMenu open={open} onOpenChange={onOpenChange}>
         <DropdownMenuTrigger asChild>
           <ToolbarButton
             aria-label={t('canvas.zoomLevel')}
-            className="w-auto min-w-[48px] px-1.5 font-mono text-label text-ink md:w-auto md:px-1.5"
+            className={cn(
+              'w-auto min-w-[48px] px-1.5 font-mono text-label text-ink md:w-auto md:px-1.5',
+              inInspector && 'flex items-center gap-1 [&_svg]:size-3',
+            )}
           >
             <span ref={labelRef}>100%</span>
+            {inInspector && <ChevronDownIcon aria-hidden />}
           </ToolbarButton>
         </DropdownMenuTrigger>
-        <DropdownMenuContent side="top" align="end" width="md">
+        <DropdownMenuContent side={inInspector ? 'bottom' : 'top'} align="end" width="md">
           <div className="p-1.5">
             <Input
               variant="mono"
@@ -156,9 +165,11 @@ export function ZoomControls({
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <ToolbarButton aria-label={t('canvas.zoomIn')} onClick={onZoomIn}>
-        <PlusIcon />
-      </ToolbarButton>
+      {!inInspector && (
+        <ToolbarButton aria-label={t('canvas.zoomIn')} onClick={onZoomIn}>
+          <PlusIcon />
+        </ToolbarButton>
+      )}
     </Toolbar>
   )
 }

@@ -63,7 +63,11 @@ export const PropertyScrubContext = createContext<{
 
 /** A read-only field in the same shell, for values the rail reports but does not edit. */
 export function StaticField({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={cn(fieldCls, 'text-ink-soft', className)}>{children}</div>
+  return (
+    <div data-property-field className={cn(fieldCls, 'text-ink-soft', className)}>
+      {children}
+    </div>
+  )
 }
 
 export function FieldUnit({ children }: { children: ReactNode }) {
@@ -80,7 +84,7 @@ export function PropertySection({
   children: ReactNode
 }) {
   return (
-    <section className="border-b border-line-soft px-3 pt-[7px] pb-2.5 last:border-b-0">
+    <section data-property-section className="border-b border-line-soft px-3 pt-[7px] pb-2.5 last:border-b-0">
       <div className="mb-[5px] flex min-h-5 items-center justify-between">
         <h3 className="text-[12px] font-normal text-ink-soft">{title}</h3>
         {action}
@@ -92,7 +96,7 @@ export function PropertySection({
 
 export function PropertyRow({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="mt-1.5 grid min-h-[26px] grid-cols-[58px_1fr] items-center gap-1.5">
+    <div data-property-row className="mt-1.5 grid min-h-[26px] grid-cols-[58px_1fr] items-center gap-1.5">
       <span className="truncate text-[11.5px] text-ink-faint" title={label}>
         {label}
       </span>
@@ -234,6 +238,7 @@ export function NumberField({
   const iconHandle = !!prefix && !token
   return (
     <label
+      data-property-field
       className={cn(
         fieldCls,
         /* the whole field slides until it is being typed into */
@@ -380,7 +385,7 @@ export function TextField({
     else setDraft(value)
   }
   return (
-    <label className={cn(fieldCls, className)}>
+    <label data-property-field className={cn(fieldCls, className)}>
       <input
         ref={input}
         aria-label={label}
@@ -476,7 +481,7 @@ export function SelectField<T extends string>({
       </option>
     ))
   return (
-    <span className={cn(fieldCls, 'relative font-sans text-[11.5px]', className)}>
+    <span data-property-field className={cn(fieldCls, 'relative font-sans text-[11.5px]', className)}>
       <select
         aria-label={label}
         className="w-full min-w-0 appearance-none bg-transparent pr-3 text-ink outline-none disabled:opacity-50"
@@ -561,7 +566,7 @@ export function ColorField({
     } else setDraft(shown)
   }
   return (
-    <label className={cn(fieldCls, 'gap-1.5', className)}>
+    <label data-property-field className={cn(fieldCls, 'gap-1.5', className)}>
       <span className="relative size-3 flex-none overflow-hidden rounded-[3px] border border-line">
         <span
           className="absolute inset-0"

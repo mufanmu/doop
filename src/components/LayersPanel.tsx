@@ -241,6 +241,7 @@ export function LayersPanel({
   surface = 'floating',
   onClose,
   resize,
+  collapseInTitle = false,
 }: {
   onAddFrame: () => void
   /* 'inline' when the panel is filling a mobile Sheet rather than floating */
@@ -248,6 +249,7 @@ export function LayersPanel({
   /** inline only: the sheet's close, in the collapse control's place */
   onClose?: () => void
   resize?: PanelResize
+  collapseInTitle?: boolean
 }) {
   /* a row's pointerleave never fires if the panel goes away under it */
   useEffect(() => () => useStore.getState().setHoveredLayer(null), [])
@@ -764,6 +766,7 @@ export function LayersPanel({
     <Panel
       surface={surface}
       resize={resize}
+      data-editor-layers
       className={cn(
         surface === 'floating' && 'top-2.5 bottom-3.5 left-3.5 w-[264px]',
         surface === 'docked' && 'left-0 w-[264px] border-r',
@@ -794,7 +797,7 @@ export function LayersPanel({
           </PanelTabs>
           {surface === 'inline' ? (
             <PanelClose label={t('common.close')} onClick={onClose} />
-          ) : (
+          ) : !collapseInTitle ? (
             <Tooltip label={t('panels.layersCollapsePanel')} side="bottom" align="end">
               <Button
                 variant="bare"
@@ -806,7 +809,7 @@ export function LayersPanel({
                 <PanelCollapseIcon className="size-3.5" />
               </Button>
             </Tooltip>
-          )}
+          ) : null}
         </PanelHeader>
       </PanelTabsRoot>
       {tab === 'components' && <ComponentsPanel />}
@@ -922,6 +925,7 @@ export function LayersRailToggle({ docked = false }: { docked?: boolean }) {
     <Toolbar
       aria-label={t('panels.layersRailAria')}
       orientation="vertical"
+      data-editor-layers-collapsed
       className={cn(
         'pointer-events-auto absolute z-[35]',
         docked
