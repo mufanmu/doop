@@ -40,6 +40,8 @@ import {
 } from './hit'
 import { imageCropTarget, replaceImage, setCropEditing } from './images'
 import { fitContentSize, inspect, rootFill } from './inspect'
+import { observeArtboardShadows } from './artboardShadows'
+import { selectionColors } from './selectionColors'
 import { flexSpacing } from './flexSpacing'
 import { render } from './morph'
 import { editGeometry } from './move'
@@ -255,12 +257,17 @@ const handlers: { [T in CommandType]: (d: EditorMessageOf<T>, ev: MessageEvent) 
     })
     answer('doop:design-selection-result', d.reqId, { layers })
   },
+  'doop:selection-colors': (d) =>
+    answer('doop:selection-colors-result', d.reqId, {
+      colors: selectionColors(d.selectors, d.multiple, d.edit, d.batch),
+    }),
   'doop:root-fill': (d) => answer('doop:root-fill-result', d.reqId, { fill: rootFill() }),
   'doop:fit-content': (d) => answer('doop:fit-content-result', d.reqId, { size: fitContentSize(d.axis) }),
   'doop:outlines': (d) => setOutlines(d.on === true),
   'doop:bleed': (d) => {
     if (typeof d.px === 'number') setBleed(d.px)
   },
+  'doop:observe-artboard-shadows': () => observeArtboardShadows(),
   'doop:computed': (d) => {
     if (!Array.isArray(d.properties)) return
     answer('doop:computed-result', d.reqId, {

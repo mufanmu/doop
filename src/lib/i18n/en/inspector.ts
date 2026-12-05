@@ -29,6 +29,9 @@ export const inspector = {
   blendLuminosity: 'Luminosity',
   blendPlus: 'Plus lighter',
   addFill: 'Add fill',
+  selectionColors: 'Selection colors',
+  selectionColorLabel: 'Selection color {color}',
+  selectionColorOpacity: 'Selection color {color} opacity',
   removeFill: 'Remove fill',
   solidFill: 'Solid fill',
   removeLayer: 'Remove {label}',
@@ -122,6 +125,8 @@ export const inspector = {
   fitArtboard: 'Fit artboard to content',
   fitWidth: 'Fit width to content',
   fitHeight: 'Fit height to content',
+  fixWidth: 'Use fixed width',
+  fixHeight: 'Use fixed height',
   // frame inspector
   frameName: 'Frame name',
   lockedTitle: 'Locked — can’t be moved, resized or deleted on the canvas',

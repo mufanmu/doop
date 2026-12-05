@@ -15,6 +15,7 @@
    Types only: nothing here is in the runtime's bundle. */
 
 import type { Interaction, SideButtonStep } from '../../shared/prototype'
+import type { ArtboardShadow } from '../../shared/artboardShadows'
 import type {
   ElementInfo,
   ElementMeasure,
@@ -31,6 +32,7 @@ import type {
 } from '../lib/frameBridge'
 import type { DropTarget, FlowPlacement } from '../lib/layers'
 import type { TextFormatCommand, TextFormatState } from '../lib/richText'
+import type { SelectionColor, SelectionColorEdit } from './selectionColors'
 import type { DrawingHit, HitInfo, HoverHit } from './hit'
 import type { ImageCropQuery, ImageCropTarget } from './images'
 import type { PathInfo, PathQuery } from './paths'
@@ -73,6 +75,10 @@ export interface FrameRequests {
   'doop:design-selection': {
     send: { targets: PickedLayerEdit[]; phase: PanelEditPhase; batch?: string }
     reply: { layers?: InspectedLayer[] }
+  }
+  'doop:selection-colors': {
+    send: { selectors: string[]; multiple: boolean; edit?: SelectionColorEdit; batch?: string }
+    reply: { colors: SelectionColor[] }
   }
   'doop:geometry': { send: { selector: string; edit: GeometryEdit }; reply: { ok: boolean; info: ElementInfo | null } }
   /** a scrub previewed locally, then saved once or put back */
@@ -155,6 +161,8 @@ interface FrameCommands {
   'doop:outlines': { on: boolean }
   /** the margin the iframe grew by, which the body is inset by */
   'doop:bleed': { px: number }
+  /** Observe CSS shadows whose paint crosses the frame viewport. */
+  'doop:observe-artboard-shadows': NoFields
   /** the canvas tool's cursor, worn over the document */
   'doop:cursor': { cursor: string }
   /** text editing on or off; on at a point starts there with its text selected */
@@ -186,6 +194,7 @@ interface FrameEvents {
   'doop:context-menu': { x: number; y: number }
   /** the margin the document wants drawn outside its box */
   'doop:bleed-want': { px: number }
+  'doop:artboard-shadows': { shadows: ArtboardShadow[] }
   /** a prototype trigger fired; `press` reverts on release */
   'doop:proto-action': { interaction: Interaction; press: boolean; rect: Rect }
   'doop:proto-release': NoFields

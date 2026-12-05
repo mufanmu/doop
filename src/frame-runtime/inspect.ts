@@ -254,7 +254,7 @@ export function rootFill(): FrameFill {
  * authored box before the outer frame takes the new viewport size. */
 export function fitContentSize(axis: 'width' | 'height'): number | null {
   const body = document.body
-  if (!body || isLocked(body) || !body.childElementCount) return null
+  if (!body || isLocked(body)) return null
   const before = body.getAttribute('style')
   const horizontal = axis === 'width'
   holdStill()
@@ -269,11 +269,13 @@ export function fitContentSize(axis: 'width' | 'height'): number | null {
     const start = horizontal ? bounds.x : bounds.y
     const end = Math.max(start, 0) + bounds[axis]
     const childEdges = Array.from(body.children).flatMap((child) => {
-      if (getComputedStyle(child).display === 'none') return []
+      const childStyle = getComputedStyle(child)
+      if (childStyle.display === 'none' || childStyle.position === 'fixed') return []
+      if (cs.display.includes('flex') && childStyle.position === 'absolute') return []
       const rect = designRect(child)
       return [(horizontal ? rect.x : rect.y) + rect[axis] + padding]
     })
-    return Math.ceil(Math.max(end, ...childEdges) + Math.max(0, margin)) || null
+    return Math.ceil(Math.max(end, ...childEdges) + Math.max(0, margin))
   } finally {
     if (before === null) body.removeAttribute('style')
     else body.setAttribute('style', before)

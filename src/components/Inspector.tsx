@@ -34,15 +34,17 @@ import {
   measureFrameContent,
   onFrameChange,
   readFrameFill,
+  requestFrame,
   styleElement,
   styleGesture,
   type FrameFill,
 } from '../lib/frameBridge'
 import { isCanvasElement } from '../lib/drawing'
 import { isPersonalLocal } from '../lib/personalLocal'
-import { patchFrames } from '../lib/actions/edits'
+import { artboardFitAxes, FIT_AXES, fixedOnResize, withArtboardFit, type FitAxis } from '../lib/artboardFit'
 import { FillSection, StrokeSection } from './ElementPanel'
 import { FlexLayoutControls } from './FlexLayoutControls'
+import { SelectionColors, type SelectionColorTarget } from './SelectionColors'
 import {
   BlendControls,
   FilterControls,
@@ -72,11 +74,13 @@ const HTML_PULL_MS = 250
 
 export function Inspector({
   frame,
+  palettePicks,
   surface = 'floating',
   className,
   style,
 }: {
   frame: Frame
+  palettePicks?: SelectionColorTarget[]
   /* 'inline' when the inspector is filling a mobile Sheet */
   surface?: PanelSurface
   className?: string
@@ -221,7 +225,10 @@ export function Inspector({
     if (scrub?.key === key) {
       scrub.value = patch[key]
       useStore.getState().patchFrameLocal(scrub.id, { [key]: patch[key] })
-    } else commitMeta(patch)
+    } else {
+      const html = fixedOnResize(frame.html, frame, patch)
+      commitMeta(html === frame.html ? patch : { ...patch, html })
+    }
   }
   const boxScrub = {
     onStart: () => {
@@ -244,10 +251,13 @@ export function Inspector({
       const to = scrub.value
       if (to === undefined || to === from) return
       /* a frame a teammate deleted mid-drag has nothing to commit to */
-      if (!store.canvas?.frames.some((f) => f.id === id)) return
-      store.patchFrameLocal(id, { [key]: to })
-      recordUpdate(id, { [key]: from }, { [key]: to }, true)
-      const save = api.updateFrame(id, { [key]: to })
+      const live = store.canvas?.frames.find((f) => f.id === id)
+      if (!live) return
+      const html = fixedOnResize(live.html, scrub.box, { [key]: to })
+      const patch = html === live.html ? { [key]: to } : { [key]: to, html }
+      store.patchFrameLocal(id, patch)
+      recordUpdate(id, { html: live.html, [key]: from }, patch, true)
+      const save = api.updateFrame(id, patch)
       trackSave(save)
       save.catch(console.error)
     },
@@ -353,7 +363,8 @@ export function Inspector({
             </div>
           </InspectorGroup>
         </PropertyScrubContext.Provider>
-        {!frame.locked && !isCanvasElement(frame.html) && <FrameFillSection frame={frame} />}
+        {!frame.locked && !isCanvasElement(frame.html) && <FrameFillSection frame={frame} showColors={!palettePicks} />}
+        {palettePicks && <SelectionColors picks={palettePicks} />}
         {personal && approval}
         <InspectorGroup title={t('inspector.groupExport')}>
           <div className="grid grid-cols-2 gap-1.5">
@@ -519,7 +530,7 @@ function readFillInto(latest: { current: number }, frameId: string, setRead: (re
  *  element that paints the frame, edited with the element panel's own Fill
  *  section (colour, opacity, tokens, an image fill) through the live frame,
  *  so the edit is saved and undone like any style edit. */
-function FrameFillSection({ frame }: { frame: Frame }) {
+function FrameFillSection({ frame, showColors }: { frame: Frame; showColors: boolean }) {
   const t = useT()
   const [read, setRead] = useState<FillRead | null>(null)
   const latest = useRef(0)
@@ -586,19 +597,45 @@ function FrameFillSection({ frame }: { frame: Frame }) {
         <ShadowControls selection={[fill.paint]} apply={apply} inset />
         <FilterControls selection={[fill.paint]} apply={apply} />
       </PropertyScrubContext.Provider>
+      {showColors && fill.layout?.hasChildren && <SelectionColors picks={[{ frameId: frame.id, selector: 'html' }]} />}
     </>
   )
 }
 
+const frameFitLabels = {
+  width: { fit: 'inspector.fitWidth', fixed: 'inspector.fixWidth' },
+  height: { fit: 'inspector.fitHeight', fixed: 'inspector.fixHeight' },
+} as const
+
 function FrameFit({ frame }: { frame: Frame }) {
   const t = useT()
+  const axes = artboardFitAxes(frame.html)
+
+  async function change(axis: FitAxis, fit: boolean) {
+    await requestFrame(frame.id, 'doop:settle', {})
+    const store = useStore.getState()
+    const live = store.canvas?.frames.find((candidate) => candidate.id === frame.id)
+    if (!live || live.locked) return
+    const size = fit ? await measureFrameContent(frame.id, axis) : null
+    const current = useStore.getState().canvas?.frames.find((candidate) => candidate.id === frame.id)
+    if (!current || current.locked || current.html !== live.html) return
+    const html = withArtboardFit(current.html, [axis], fit)
+    if (html === current.html) return
+    const patch = { html, ...(size !== null && { [axis]: Math.max(MIN_FRAME_SIZE, size) }) }
+    recordUpdate(frame.id, current, patch, true)
+    store.patchFrameLocal(frame.id, patch)
+    const save = api.updateFrame(frame.id, patch)
+    trackSave(save)
+    await save
+  }
+
   return (
     <Popover>
       <PopoverTrigger asChild>
         <Button
           variant="bare"
           size="sm"
-          className="h-6 bg-sub text-ink-faint"
+          className={cn('h-6 bg-sub', axes.length ? 'text-ink' : 'text-ink-faint')}
           aria-label={t('inspector.fitArtboard')}
           title={t('inspector.fitArtboard')}
         >
@@ -606,22 +643,20 @@ function FrameFit({ frame }: { frame: Frame }) {
         </Button>
       </PopoverTrigger>
       <PopoverContent side="left" align="start" className="grid w-fit p-1.5">
-        {(['width', 'height'] as const).map((axis) => (
-          <Button
-            key={axis}
-            variant="bare"
-            size="sm"
-            className="justify-start"
-            onClick={async () => {
-              const size = await measureFrameContent(frame.id, axis)
-              const live = useStore.getState().canvas?.frames.find((candidate) => candidate.id === frame.id)
-              if (size && live && !live.locked && size !== live[axis])
-                patchFrames([{ frame: live, patch: { [axis]: Math.max(MIN_FRAME_SIZE, size) } }])
-            }}
-          >
-            {t(axis === 'width' ? 'inspector.fitWidth' : 'inspector.fitHeight')}
-          </Button>
-        ))}
+        {FIT_AXES.map((axis) => {
+          const fitted = axes.includes(axis)
+          return (
+            <Button
+              key={axis}
+              variant="bare"
+              size="sm"
+              className="justify-start"
+              onClick={() => change(axis, !fitted).catch(console.error)}
+            >
+              {t(frameFitLabels[axis][fitted ? 'fixed' : 'fit'])}
+            </Button>
+          )
+        })}
       </PopoverContent>
     </Popover>
   )
