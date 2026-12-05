@@ -42,7 +42,6 @@ import {
   Component as LucideComponent,
   Diamond,
   Calendar,
-  CaseSensitive,
   BookOpen,
   Brain,
   Building2,
@@ -312,7 +311,6 @@ export const PageIcon = icon(File)
 export const PdfIcon = icon(FileText)
 export const BoxIcon = icon(Square)
 export const TextIcon = icon(Type)
-export const TypeSampleIcon = icon(CaseSensitive)
 export const AddCommentIcon = icon(MessageCirclePlus)
 export const ImageIcon = icon(Image)
 export const VectorIcon = icon(PenTool)
@@ -327,10 +325,21 @@ export const CanvasFrameIcon = icon((props) => (
     <path d="M4.5 9.5v-5h5m5 0h5v5m0 5v5h-5m-5 0h-5v-5" />
   </svg>
 ))
+export const CanvasHandIcon = icon((props) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" {...props}>
+    <path d="M7.2 12.55v-7a1.4 1.4 0 0 1 2.8 0V4.1a1.55 1.55 0 0 1 3.1 0v.85a1.55 1.55 0 0 1 3.1 0v1.6a1.6 1.6 0 0 1 3.2 0v6.1c0 2.72-.64 5.28-1.72 7.34-.3.5-.72.74-1.28.74H9.62c-.58 0-1.01-.24-1.28-.7l-3.63-6.05a1.47 1.47 0 0 1 2.49-1.43ZM10 5.55v5.15m3.1-5.75v5.75m3.1-4.15v4.15M7.2 12.55l.9 1.4" />
+  </svg>
+))
 export const CanvasNibIcon = icon((props) => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinejoin="round" {...props}>
-    <path d="m5 2.5 13 8.25 1.25 6.15L13 20.55l-6.9-5.85L5 2.5Zm0 0 6.4 10.1m1.6 7.95 1.4 1.6 6.6-4.1-1.75-1.15" />
-    <circle cx="12.25" cy="14.1" r="1.5" />
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" {...props}>
+    <path d="M4.8 1.45 17.65 9.15l.85 8.3-5.8 3.6-7.7-5.3-.2-14.3Zm7.9 19.6 1.05 1.5 6.1-3.8-1.35-1.3M4.8 1.45l6.4 9.8" />
+    <circle cx="12.25" cy="12.55" r="1.55" />
+  </svg>
+))
+export const CanvasTypeIcon = icon((props) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" {...props}>
+    <path d="m3.25 17.6 4.45-11.2 4.68 11.2m-7.55-3.8h5.87" />
+    <path d="M14.5 11.2c.85-1 1.93-1.65 3.23-1.65 1.86 0 2.94 1.12 2.94 2.9v5.15m-.07-4.39h-3.4c-1.84 0-3 .91-3 2.52 0 1.33 1.01 1.92 2.53 1.92 1.47 0 2.81-.62 3.87-1.56" />
   </svg>
 ))
 export const PlayIcon = icon(Play)
