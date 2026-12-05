@@ -9,7 +9,7 @@ import { ApiError } from '../lib/api'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
 import { Pressable } from './ui/pressable'
-import { PageIcon, PlusIcon } from './ui/icons'
+import { CheckIcon, PageIcon, PlusIcon } from './ui/icons'
 import { cn } from '../lib/utils'
 import {
   clampPagesPx,
@@ -23,6 +23,7 @@ import {
 import { ContextMenu, ContextMenuTrigger, ContextMenuContent, ContextMenuItem } from './ui/context-menu'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select'
 import { useT } from '@/lib/i18n'
+import { isPersonalLocal } from '../lib/personalLocal'
 
 /** The small grey sub-heading over a section of the Layers panel, shared with
  *  its "Layers" row: the two must read as one family (a browser test checks
@@ -30,8 +31,10 @@ import { useT } from '@/lib/i18n'
 export const sectionHeading = 'text-caption font-normal text-ink-faint'
 const sectionBtn = 'size-5 rounded-tag text-ink-faint hover:bg-paper-deep hover:text-ink'
 
-export function PagesPanel({ canvasId }: { canvasId: string }) {
+export function PagesPanel({ canvasId, defaultPct = null }: { canvasId: string; defaultPct?: number | null }) {
   const [pagesPct, setPagesPct] = usePagesPct(canvasId)
+  const heightPct = pagesPct ?? defaultPct
+  const personal = isPersonalLocal()
   const canvas = useStore((s) => s.canvas)
   const activePageId = useStore((s) => s.activePageId)
   const selectedIds = useStore((s) => s.selectedIds)
@@ -206,7 +209,7 @@ export function PagesPanel({ canvasId }: { canvasId: string }) {
       disabled={busy}
       onClick={() => {
         const id = nanoid(10)
-        void save((current) => [...current, { id, name: `Page ${current.length + 1}` }], id)
+        void save((current) => [...current, { id, name: t('panels.pagesNumbered', { count: current.length + 1 }) }], id)
       }}
     >
       <PlusIcon className="size-3.5" />
@@ -293,6 +296,7 @@ export function PagesPanel({ canvasId }: { canvasId: string }) {
                   {page.name}
                 </Pressable>
               )}
+              {personal && page.id === activePageId && <CheckIcon className="size-3 shrink-0" aria-hidden />}
             </div>
           </ContextMenuTrigger>
           <ContextMenuContent
@@ -336,7 +340,7 @@ export function PagesPanel({ canvasId }: { canvasId: string }) {
       data-slot="pages-panel"
       className="relative flex flex-none flex-col border-b border-line-soft"
       style={
-        pagesPct === null ? { maxHeight: pagesHeightCss(100, minPx) } : { height: pagesHeightCss(pagesPct, minPx) }
+        heightPct === null ? { maxHeight: pagesHeightCss(100, minPx) } : { height: pagesHeightCss(heightPct, minPx) }
       }
     >
       <div className={cn('mt-1.5 flex h-6 flex-none items-center justify-between pr-2.5 pl-3.5', sectionHeading)}>
@@ -345,7 +349,7 @@ export function PagesPanel({ canvasId }: { canvasId: string }) {
         </span>
         {!readOnly && addPage}
       </div>
-      <div className={cn('min-h-0 overflow-y-auto px-2 pb-1', pagesPct === null && 'max-h-[30vh]')}>{list}</div>
+      <div className={cn('min-h-0 overflow-y-auto px-2 pb-1', heightPct === null && 'max-h-[30vh]')}>{list}</div>
       {showMovePicker && (
         /* the canvas shortcuts listen on window: ⌫ would delete the frames
            being moved and typed letters would switch tools, so the picker's

@@ -14,10 +14,10 @@
 }
 
 .dark [data-personal-canvas] {
-  --personal-stage: #212126;
-  --personal-panel: #29282f;
-  --personal-divider: #3e3b48;
-  --personal-field: #34323e;
+  --personal-stage: #242424;
+  --personal-panel: #252525;
+  --personal-divider: #36353b;
+  --personal-field: #323138;
   --personal-active: #463b64;
   --personal-active-ink: #eee5ff;
   --personal-focus: #b8a6f4;
@@ -126,6 +126,10 @@
   font-size: 12px;
 }
 
+[data-personal-canvas='docked'] [data-editor-layers] [data-page-id]:has([aria-current='page']):not(:hover) {
+  background: transparent;
+}
+
 [data-personal-canvas='docked'] [data-editor-layers] [role='treeitem'] {
   height: 26px;
 }
@@ -159,8 +163,12 @@
   stroke-width: 1.45;
 }
 
-[data-personal-canvas='docked'] [data-canvas-tool-rail] [data-slot='toolbar-button']:hover {
+[data-personal-canvas='docked'] [data-canvas-tool-rail] [data-slot='toolbar-button']:hover:not(:disabled) {
   background: var(--personal-field);
+}
+
+[data-personal-inspector-bar] [data-slot='toolbar-button']:disabled {
+  opacity: 0.42;
 }
 
 [data-personal-canvas='docked'] [data-canvas-tool-rail] [data-slot='toolbar-button'][aria-pressed='true'] {
@@ -238,7 +246,7 @@
   border: 1px solid transparent;
   border-radius: 5px;
   background: var(--personal-field);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .personal-properties [data-property-field]:hover {
@@ -318,6 +326,36 @@
 
 [data-personal-canvas='compact'] [data-activity-dock] {
   bottom: calc(98px + env(safe-area-inset-bottom));
+}
+
+/* The compact editor includes 900px, where the shared md utilities begin. */
+@media (width: 900px) {
+  [data-personal-canvas='compact'] [data-canvas-tool-rail] {
+    top: auto;
+    bottom: calc(8px + env(safe-area-inset-bottom));
+    left: 50%;
+    translate: -50% 0;
+  }
+
+  [data-personal-canvas='compact'] [data-canvas-tool-rail] > [data-slot='toolbar'] {
+    width: auto;
+    flex-direction: row;
+    padding: 2px;
+  }
+
+  [data-personal-canvas='compact'] [data-canvas-tool-rail] [role='radiogroup'] {
+    flex-direction: row;
+  }
+
+  [data-personal-canvas='compact'] [data-canvas-tool-rail] [data-slot='toolbar-divider'] {
+    width: 1px;
+    height: 18px;
+    margin-inline: 2px;
+  }
+
+  [data-personal-canvas='compact'] [data-canvas-zoom='floating'] {
+    bottom: calc(50px + env(safe-area-inset-bottom));
+  }
 }
 
 @media (width <= 430px) {

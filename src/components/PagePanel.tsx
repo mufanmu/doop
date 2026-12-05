@@ -54,13 +54,15 @@ export function PagePanel({
       )}
       style={style}
     >
-      <PanelHeader className="pl-2.5">
-        <span className="flex min-w-0 flex-1 items-center gap-1.5 text-label text-ink">
-          <PageIcon size="rail" className="flex-none text-ink-faint" />
-          <span className="truncate">{page.name}</span>
-        </span>
-        {!persistent && <PanelClose onClick={() => setOpen(false)} />}
-      </PanelHeader>
+      {!persistent && (
+        <PanelHeader className="pl-2.5">
+          <span className="flex min-w-0 flex-1 items-center gap-1.5 text-label text-ink">
+            <PageIcon size="rail" className="flex-none text-ink-faint" />
+            <span className="truncate">{page.name}</span>
+          </span>
+          <PanelClose onClick={() => setOpen(false)} />
+        </PanelHeader>
+      )}
       <section data-property-section className="border-b border-line-soft px-3 py-2">
         <h3 className="mb-1.5 flex h-5 items-center text-label font-normal text-ink-soft">
           {t('inspector.pageBackground')}

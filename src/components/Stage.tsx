@@ -9,6 +9,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react'
+import { Scan } from 'lucide-react'
 import { pickedSelectors, roleOf, toolAllowed, useStore, type Viewport } from '../lib/store'
 import { usePaper, type Paper } from '../lib/paper'
 import { roleAllows } from '../../shared/canvasRole'
@@ -91,6 +92,7 @@ const MIN_ZOOM = 0.08
    iframe undoes the zoom). Mirrored by FOLLOW_MAX_ZOOM. */
 const MAX_ZOOM = 16
 const MAX_PAGE_CAMERAS = 64
+const PERSONAL_DESKTOP_TOOLS = [...TOOLS].sort((a, b) => Number(a.id === 'circle') - Number(b.id === 'circle'))
 
 /* The Comment tool's cursor wins over everything under the stage — frames
    included, like the Hand tool's grab — except inside the comment UI itself
@@ -1446,25 +1448,29 @@ export function Stage({
             {/* one fill slides between tools; the buttons themselves stay
                 transparent so the pill is the only thing that moves */}
             <ToolbarHighlight activeKey={tool} />
-            {TOOLS.filter(
-              (entry) =>
-                entry.id !== 'zoom' && (personalDesktop || entry.id !== 'comment') && toolAllowed(entry.id, role),
-            ).map((entry) => (
-              <Fragment key={entry.id}>
-                {personalDesktop && entry.id === 'frame' && <ToolbarDivider className="personal-tool-divider" />}
-                <Tooltip label={t('stage.toolTooltip', { label: t(entry.label), key: entry.key })} side="right">
-                  <ToolbarButton
-                    aria-label={t(entry.label)}
-                    aria-pressed={tool === entry.id}
-                    data-tool={entry.id}
-                    className="relative z-[1] hover:bg-transparent aria-pressed:text-ink"
-                    onClick={() => setTool(entry.id)}
-                  >
-                    {TOOL_ICONS[entry.id]}
-                  </ToolbarButton>
-                </Tooltip>
-              </Fragment>
-            ))}
+            {(personalDesktop ? PERSONAL_DESKTOP_TOOLS : TOOLS)
+              .filter(
+                (entry) =>
+                  entry.id !== 'zoom' && (personalDesktop || entry.id !== 'comment') && toolAllowed(entry.id, role),
+              )
+              .map((entry) => (
+                <Fragment key={entry.id}>
+                  {personalDesktop && (entry.id === 'frame' || entry.id === 'circle') && (
+                    <ToolbarDivider className="personal-tool-divider" />
+                  )}
+                  <Tooltip label={t('stage.toolTooltip', { label: t(entry.label), key: entry.key })} side="right">
+                    <ToolbarButton
+                      aria-label={t(entry.label)}
+                      aria-pressed={tool === entry.id}
+                      data-tool={entry.id}
+                      className="relative z-[1] hover:bg-transparent aria-pressed:text-ink"
+                      onClick={() => setTool(entry.id)}
+                    >
+                      {personalDesktop && entry.id === 'frame' ? <Scan /> : TOOL_ICONS[entry.id]}
+                    </ToolbarButton>
+                  </Tooltip>
+                </Fragment>
+              ))}
             <ToolbarDivider className="md:mx-0 md:my-1 md:h-px md:w-[18px]" />
             {extraTools}
             <ModeSwitch canComment={!personalDesktop && toolAllowed('comment', role)} />

@@ -1,6 +1,7 @@
 /** The canvas side panels and modals: Layers, Pages, Memory, Activity, the
  *  prompt bar, Share, Export, frame history, imports and the prototype player. */
 export const panels = {
+  pagesNumbered: 'Page {count}',
   layersTitle: 'Layers',
   layersCollapsePanel: 'Collapse panel',
   layersExpandPanel: 'Expand panel',

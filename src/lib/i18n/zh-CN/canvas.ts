@@ -112,7 +112,7 @@ export const canvas = {
   zoomLevel: '缩放级别',
   zoomToFit: '适合画布',
   zoomToSelection: '缩放至选区',
-  zoomTo: '缩小至 {percent}%',
+  zoomTo: '缩放至 {percent}%',
   showRulers: '显示标尺',
   hideRulers: '隐藏标尺',
   showPixelGrid: '显示像素网格',

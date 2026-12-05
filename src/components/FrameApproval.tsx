@@ -4,6 +4,7 @@ import { setFramesApproval } from '../lib/frameApproval'
 import { useStore } from '../lib/store'
 import { getLocale, useT, type Translate } from '../lib/i18n'
 import { useFrameSaves } from '../lib/frameSaves'
+import { isPersonalLocal } from '../lib/personalLocal'
 import { Badge } from './ui/badge'
 import { Button } from './ui/button'
 import { CheckIcon, ClockIcon } from './ui/icons'
@@ -82,7 +83,11 @@ export function FrameApprovalControl({
         </div>
       )}
       <p className="text-caption text-ink-faint">
-        {ready ? t('stage.approvalReady') : frame.approval ? t('stage.approvalChanged') : t('stage.approvalPrompt')}
+        {ready
+          ? t('stage.approvalReady')
+          : frame.approval
+            ? t('stage.approvalChanged')
+            : t(isPersonalLocal() ? 'personal.handoffPrompt' : 'stage.approvalPrompt')}
       </p>
       {saving && (
         <p role="status" className="text-caption text-ink-faint">

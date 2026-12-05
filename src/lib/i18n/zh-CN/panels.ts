@@ -1,4 +1,5 @@
 export const panels = {
+  pagesNumbered: '第 {count} 页',
   layersTitle: '图层',
   layersCollapsePanel: '收起图层面板',
   layersExpandPanel: '展开图层面板',
