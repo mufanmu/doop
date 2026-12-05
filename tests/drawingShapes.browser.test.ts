@@ -469,6 +469,8 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
     const handle = await page.waitForSelector('iframe[title="Copy"]')
     const iframe = (await handle!.contentFrame())!
     await iframe.waitForSelector('#b')
+    await page.click('[data-frame-title]')
+    await page.waitForFunction(() => window.drawingHarness.state().selectedIds[0] === 'copy')
     /* the runtime reports the element being text-edited when editing starts,
        and again after every save while it stays active */
     const reportActive = () =>
