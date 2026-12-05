@@ -154,6 +154,49 @@ describe.skipIf(!findBrowserPath())('⌥ distances', () => {
     await page.mouse.click(absolute.x, absolute.y)
     await page.keyboard.up('Shift')
     await page.waitForSelector(outline, { hidden: true })
-    await page.waitForSelector(badge, { hidden: true })
+    await expect
+      .poll(() => page.$$eval(badge, (labels) => labels.map((label) => label.textContent).sort()))
+      .toEqual(['100 × 50', '80 × 24'])
+  })
+
+  it('resizes both selected siblings by their common grip and undoes the gesture as one edit', async () => {
+    await openCanvas(true)
+    const html = () => page.evaluate(() => window.canvasPageHarness.frameHtml('left'))
+    const original = await html()
+    const first = await pointIn(0, 80, 65)
+    const second = await pointIn(0, 220, 65)
+    await page.mouse.click(first.x, first.y)
+    await page.waitForSelector('[data-element-outline]')
+    await page.keyboard.down('Shift')
+    await page.mouse.click(second.x, second.y)
+    await page.keyboard.up('Shift')
+
+    const grip = '[data-selection-group][data-selection-count="2"] [data-resize-handle="se"]'
+    await page.waitForSelector(grip, { visible: true })
+    const from = await page.$eval(grip, (el) => {
+      const r = el.getBoundingClientRect()
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+    })
+    await page.mouse.move(from.x, from.y)
+    await page.mouse.down()
+    await page.mouse.move(from.x + 24, from.y + 16, { steps: 5 })
+    await page.mouse.up()
+    await expect.poll(html).not.toBe(original)
+    const resized = await page.evaluate(() => {
+      const saved = new DOMParser().parseFromString(window.canvasPageHarness.frameHtml('left'), 'text/html')
+      return ['a', 'b'].map((id) => {
+        const node = saved.getElementById(id)
+        return node && { width: parseFloat(node.style.width), height: parseFloat(node.style.height) }
+      })
+    })
+    expect(resized[0]?.width).toBeGreaterThan(100)
+    expect(resized[1]?.width).toBeGreaterThan(60)
+    expect(resized[0]?.height).toBeGreaterThan(50)
+    expect(resized[0]?.height).toBe(resized[1]?.height)
+
+    await page.keyboard.down('Meta')
+    await page.keyboard.press('z')
+    await page.keyboard.up('Meta')
+    await expect.poll(html).toBe(original)
   })
 })

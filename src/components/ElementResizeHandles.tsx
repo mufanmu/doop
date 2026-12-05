@@ -51,7 +51,7 @@ const ROTATE_ZONE_INSET = `calc(${ROTATE_ZONE_INSET_PX}px / var(--zoom, 1))`
    the outline's own rgb(60,130,246) (FrameView). Tailwind only emits classes
    it finds spelled out, so these stay literal strings. */
 const CORNER_CLASS =
-  'pointer-events-auto absolute touch-none bg-white shadow-[0_0_0_calc(1px/var(--zoom,1))_rgb(60,130,246)]'
+  'pointer-events-auto absolute touch-none bg-white shadow-[0_0_0_calc(1px/var(--zoom,1))_var(--element-grip-ink,rgb(60,130,246))]'
 /* a press that travels less than this is a click, not a resize */
 const MOVE_THRESHOLD_PX = 2
 
@@ -100,7 +100,6 @@ export function ElementResizeHandles({
      size in the live document */
   const stop = useRef<(() => void) | null>(null)
   useEffect(() => () => stop.current?.(), [])
-  const t = useT()
   const furniture = useRef<HTMLDivElement>(null)
   const { rect, rotation, box } = geometry
   /* how the element's axes sit on screen: its own turn plus its frame's */
@@ -418,29 +417,49 @@ export function ElementResizeHandles({
       className="pointer-events-none absolute z-[4]"
       style={place}
     >
-      {ROTATE_CORNERS.map((corner) => {
-        const side = rotateZoneSide(corner)
-        return (
-          <div
-            key={corner}
-            data-rotate-handle={corner}
-            aria-label={t('stage.rotate')}
-            className="pointer-events-auto absolute touch-none"
-            style={{
-              left: side.x < 0 ? 0 : '100%',
-              top: side.y < 0 ? 0 : '100%',
-              width: ROTATE_ZONE_SIZE,
-              height: ROTATE_ZONE_SIZE,
-              /* the zone's near corner sits a little past the box's corner,
+      <ElementTransformGrips screenTurn={screenTurn} onRotate={startRotate} onResize={sizable ? start : undefined} />
+      <SelectionSizeBadge size={box} x="50%" y="100%" rotation={rotation} />
+    </div>
+  )
+}
+
+/** Invisible edge and rotation hit zones and visible corner grips. */
+export function ElementTransformGrips({
+  screenTurn,
+  onResize,
+  onRotate,
+}: {
+  screenTurn: number
+  onResize?: (e: React.PointerEvent, handle: ResizeHandle) => void
+  onRotate?: (e: React.PointerEvent) => void
+}) {
+  const t = useT()
+  return (
+    <>
+      {onRotate &&
+        ROTATE_CORNERS.map((corner) => {
+          const side = rotateZoneSide(corner)
+          return (
+            <div
+              key={corner}
+              data-rotate-handle={corner}
+              aria-label={t('stage.rotate')}
+              className="pointer-events-auto absolute touch-none"
+              style={{
+                left: side.x < 0 ? 0 : '100%',
+                top: side.y < 0 ? 0 : '100%',
+                width: ROTATE_ZONE_SIZE,
+                height: ROTATE_ZONE_SIZE,
+                /* the zone's near corner sits a little past the box's corner,
                  clear of the corner grip, and the rest extends away from it */
-              transform: `translate(${side.x < 0 ? '-100%' : '0'}, ${side.y < 0 ? '-100%' : '0'}) translate(calc(${side.x} * ${ROTATE_ZONE_INSET}), calc(${side.y} * ${ROTATE_ZONE_INSET}))`,
-              cursor: rotateCursor(corner, screenTurn),
-            }}
-            onPointerDown={startRotate}
-          />
-        )
-      })}
-      {sizable &&
+                transform: `translate(${side.x < 0 ? '-100%' : '0'}, ${side.y < 0 ? '-100%' : '0'}) translate(calc(${side.x} * ${ROTATE_ZONE_INSET}), calc(${side.y} * ${ROTATE_ZONE_INSET}))`,
+                cursor: rotateCursor(corner, screenTurn),
+              }}
+              onPointerDown={onRotate}
+            />
+          )
+        })}
+      {onResize &&
         RESIZE_EDGES.map((handle) => {
           const anchor = handleAnchor(handle)
           const horizontal = !movesWidth(handle)
@@ -459,11 +478,11 @@ export function ElementResizeHandles({
                 transform: 'translate(-50%, -50%)',
                 cursor: handleCursor(handle),
               }}
-              onPointerDown={(e) => start(e, handle)}
+              onPointerDown={(e) => onResize(e, handle)}
             />
           )
         })}
-      {sizable &&
+      {onResize &&
         RESIZE_CORNERS.map((handle) => {
           const anchor = handleAnchor(handle)
           return (
@@ -480,11 +499,10 @@ export function ElementResizeHandles({
                 transform: 'translate(-50%, -50%)',
                 cursor: handleCursor(handle),
               }}
-              onPointerDown={(e) => start(e, handle)}
+              onPointerDown={(e) => onResize(e, handle)}
             />
           )
         })}
-      <SelectionSizeBadge size={box} x="50%" y="100%" rotation={rotation} />
-    </div>
+    </>
   )
 }

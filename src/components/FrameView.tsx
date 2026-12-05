@@ -26,6 +26,7 @@ import { loadPathEdit, type PathEditSource } from '../lib/pathEditing'
 import { currentPageCanvas } from '../lib/pages'
 import {
   askFrameWindow,
+  editPickedLayers,
   finishFrameSettle,
   noteFrameDocument,
   onFrameMessage,
@@ -33,6 +34,7 @@ import {
   registerFrameWindow,
   requestFrame,
   unregisterFrameWindow,
+  type InspectedLayer,
 } from '../lib/frameBridge'
 import type { FrameRequests, RuntimePortMessage } from '../frame-runtime/protocol'
 import { api } from '../lib/api'
@@ -117,6 +119,8 @@ import { GradientCanvasHandles } from './GradientCanvasHandles'
 import { useCanvasGradientTarget } from '../lib/canvasGradientTarget'
 import { FlexCanvasHandles } from './FlexCanvasHandles'
 import { SelectionSizeBadge } from './SelectionSizeBadge'
+import { LayerSelectionOverlay } from './LayerSelectionOverlay'
+import { canTransformSelection, layerSelectionGroups } from '../lib/selectionTransforms'
 
 /** ?comment=<rootId> — the link in a comment email. The thread opens once
  *  Stage has selected the linked frame (deselection closes popovers, and on
@@ -608,6 +612,7 @@ export const FrameView = memo(function FrameView({
           clearHover()
           setProbe(hit)
         },
+        selectionMove,
       )
     )
       return
@@ -1931,6 +1936,31 @@ export const FrameView = memo(function FrameView({
   )
   const picked = JSON.parse(pickedKey) as string[]
   const multiPick = picked.length > 1
+  const [inspectedPick, setInspectedPick] = useState<{ key: string; layers: InspectedLayer[] } | null>(null)
+  useEffect(() => {
+    if (!runtimeReady || !multiPick || !isPersonalLocal()) return
+    let current = true
+    const targets = (JSON.parse(pickedKey) as string[]).map((selector) => ({ selector }))
+    void editPickedLayers(frame.id, targets, 'read').then((layers) => {
+      if (current) setInspectedPick(layers ? { key: pickedKey, layers } : null)
+    })
+    return () => {
+      current = false
+    }
+  }, [runtimeReady, multiPick, pickedKey, html, frame.id, frame.width, frame.height])
+  const inspectedLayers =
+    inspectedPick?.key === pickedKey && inspectedPick.layers.length === picked.length ? inspectedPick.layers : null
+  const selectionGroups = multiPick && inspectedLayers ? layerSelectionGroups(inspectedLayers) : null
+  const selectionOverlay =
+    selected &&
+    !editing &&
+    !pathEdit &&
+    !cropEdit &&
+    !dragging &&
+    !elementMove.moving &&
+    !stream &&
+    tool === 'select' &&
+    selectionGroups
   const gradientTarget = useCanvasGradientTarget((state) => (state.target?.frameId === frame.id ? state.target : null))
   const gradientShown =
     gradientTarget &&
@@ -2011,7 +2041,7 @@ export const FrameView = memo(function FrameView({
     !cropEdit &&
     !gradientShown &&
     !dragging &&
-    !resizing &&
+    (!resizing || multiPick) &&
     !stream &&
     tool === 'select' &&
     (!elementMove.moving || elementMove.reorderingInParent) &&
@@ -2020,7 +2050,7 @@ export const FrameView = memo(function FrameView({
     )
   const flowParentHover = flowParentShown && hover?.selector === flowParent.selector ? '' : undefined
   const flowSelectionBounds =
-    flowParentShown && multiPick && !elementMove.moving
+    !selectionOverlay && flowParentShown && multiPick && !elementMove.moving
       ? boundsOf(
           picked.flatMap((selector) => {
             const rect = selector === probe?.selector ? probe.rect : pickLocations[selector]?.rect
@@ -2028,6 +2058,29 @@ export const FrameView = memo(function FrameView({
           }),
         )
       : null
+  const singleParentGroup = selectionGroups?.length === 1 ? selectionGroups[0] : null
+  const absoluteGroup = singleParentGroup?.layers.every(({ info }) => info.position === 'absolute')
+  const completeFlexGroup =
+    flowParent &&
+    singleParentGroup?.layers.length === picked.length &&
+    singleParentGroup.layers.every(
+      ({ selector, info }) =>
+        info.position === 'static' &&
+        info.count === picked.length &&
+        (selector === wantedSel || pickLocations[selector]?.flowParent?.selector === flowParent.selector),
+    )
+  const selectionMove =
+    singleParentGroup &&
+    wantedSel &&
+    (absoluteGroup || completeFlexGroup) &&
+    canTransformSelection(singleParentGroup.layers)
+      ? {
+          parent: singleParentGroup.parent,
+          rect: singleParentGroup.bounds,
+          primary: wantedSel,
+          completeFlexGroup: !!completeFlexGroup,
+        }
+      : undefined
   const selectReq = useRef(0)
   const selectSel = useRef<string | null>(null)
   /* a frame that is gone (a page switch) takes no answer still on its way:
@@ -3080,6 +3133,7 @@ export const FrameView = memo(function FrameView({
                   </>
                 )}
               {probe &&
+                !selectionOverlay &&
                 probe.selector !== FRAME_COMMENT_SELECTOR &&
                 probe.selector !== shellSel &&
                 selected &&
@@ -3110,7 +3164,8 @@ export const FrameView = memo(function FrameView({
                   }}
                 />
               )}
-              {selected &&
+              {!selectionOverlay &&
+                selected &&
                 !editing &&
                 !pathEdit &&
                 !cropEdit &&
@@ -3131,17 +3186,31 @@ export const FrameView = memo(function FrameView({
                       )
                     )
                   })}
-              {flowSelectionBounds && (
-                <SelectionSizeBadge
-                  size={flowSelectionBounds}
-                  x={flowSelectionBounds.x + flowSelectionBounds.width / 2}
-                  y={flowSelectionBounds.y + flowSelectionBounds.height}
-                  className="z-[3]"
+              {selectionOverlay ? (
+                <LayerSelectionOverlay
+                  key={pickedKey}
+                  frame={frame}
+                  groups={selectionOverlay}
+                  editable={!frame.locked && !readOnly}
+                  onGeometry={(layers) =>
+                    setInspectedPick((current) => (current?.key === pickedKey ? { key: pickedKey, layers } : current))
+                  }
+                  onResizing={(on) => {
+                    if (on) clearHover()
+                    setResizing(on)
+                  }}
                 />
+              ) : (
+                flowSelectionBounds && (
+                  <SelectionSizeBadge
+                    size={flowSelectionBounds}
+                    x={flowSelectionBounds.x + flowSelectionBounds.width / 2}
+                    y={flowSelectionBounds.y + flowSelectionBounds.height}
+                    className="z-[3]"
+                  />
+                )
               )}
-              {/* the grips: only where a drag can change the box, and never on
-              a locked layer or frame, or under the Comment tool — nor on a
-              multi-element pick, where a drag would size only one */}
+              {/* The single-layer grips own single picks. */}
               {furnitureShown && probe && (
                 <ElementResizeHandles
                   frame={frame}

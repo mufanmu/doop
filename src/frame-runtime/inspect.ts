@@ -1,7 +1,7 @@
 import type { ElementInfo, FrameFill } from '../lib/frameBridge'
 import { isLocked, styleTarget } from './dom'
 import { colorAlphaOf, px } from './cssValues'
-import { designRect, elementGeometry, renderedBox, renderScale } from './geometry'
+import { cssPath, designRect, elementGeometry, renderedBox, renderScale } from './geometry'
 import { imageFill } from './images'
 import { isTextBlock, textStyleSummary } from './text'
 import { vectorInfo } from './vector'
@@ -117,6 +117,7 @@ function describeElement(el: HTMLElement): ElementInfo {
     parent:
       parentEl && parentEl !== document.documentElement
         ? {
+            selector: cssPath(parentEl),
             tag: parentEl.tagName.toLowerCase(),
             id: parentEl.id || '',
             className: (parentEl.getAttribute('class') || '').trim().split(/[ ]+/)[0] || '',
