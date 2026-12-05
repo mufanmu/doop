@@ -34,6 +34,7 @@ import {
   parseLibraryDrag,
 } from '../lib/components'
 import { Inspector } from '../components/Inspector'
+import { FramePresetsPanel } from '../components/FramePresetsPanel'
 import { PagePanel } from '../components/PagePanel'
 import { ElementPanel } from '../components/ElementPanel'
 import { ConnectModal } from '../components/ConnectModal'
@@ -89,6 +90,7 @@ import {
   CheckIcon,
   CopyIcon,
   ExportIcon,
+  FrameIcon,
   GearIcon,
   ImportIcon,
   LayersIcon,
@@ -339,6 +341,7 @@ export function CanvasPage({
   const [exporting, setExporting] = useState<{ frames: Frame[]; selected: string[] } | null>(null)
   const [showMobileActions, setShowMobileActions] = useState(false)
   const [showMobileLayers, setShowMobileLayers] = useState(false)
+  const [showMobilePresets, setShowMobilePresets] = useState(false)
   const [renaming, setRenaming] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
   /* the action registry's surfaces: ⌘K, the shortcuts sheet, the find bar,
@@ -795,11 +798,15 @@ export function CanvasPage({
   const pagePanelOpen = useStore((s) => s.pagePanelOpen)
   const propertiesClosed = useStore((s) => s.propertiesClosed)
   const personalDesktop = personal && !isMobile
+  const frameTool = useStore((s) => s.tool === 'frame')
+  const presetsShown = personal && editorReady && frameTool
   const pageShown = !readOnly && !selectedFrame && (personalDesktop || pagePanelOpen) && !deferPanel
   const frameInspectorShown = inspectorOpen || (personalDesktop && !propertiesClosed)
   /* the frame Inspector, the element panel or the Page panel, whichever has the slot */
   const propertiesShown =
-    (!readOnly && !!selectedFrame && !deferPanel && (!!panelElement || frameInspectorShown)) || pageShown
+    (!readOnly && !!selectedFrame && !deferPanel && (!!panelElement || frameInspectorShown)) ||
+    pageShown ||
+    presetsShown
   /* ⇧R docks the rulers on the canvas's top and left edges; the bar and the
      floating chrome step in past them (the same test Stage draws them by) */
   const rulers = useStore((s) => s.rulers)
@@ -946,6 +953,11 @@ export function CanvasPage({
           )}
           {!personalDesktop && (
             <>
+              {presetsShown && (
+                <ToolbarButton aria-label={t('personal.framePresets')} onClick={() => setShowMobilePresets(true)}>
+                  <FrameIcon />
+                </ToolbarButton>
+              )}
               <ToolbarButton aria-label={t('canvas.layers')} onClick={() => setShowMobileLayers(true)}>
                 <LayersIcon />
               </ToolbarButton>
@@ -1230,7 +1242,8 @@ export function CanvasPage({
                 )}
               </header>
             )}
-            {!isMobile && !readOnly && selectedFrame && panelElement && !deferPanel && (
+            {personalDesktop && presetsShown && <FramePresetsPanel surface="docked" />}
+            {!isMobile && !presetsShown && !readOnly && selectedFrame && panelElement && !deferPanel && (
               <ElementPanel
                 /* never keyed: picking the next element, in this frame or
                    another, swaps the values in place instead of remounting */
@@ -1241,15 +1254,21 @@ export function CanvasPage({
                 className={personalDesktop ? 'personal-properties' : undefined}
               />
             )}
-            {!isMobile && !readOnly && selectedFrame && frameInspectorShown && !panelElement && !deferPanel && (
-              <Inspector
-                frame={selectedFrame}
-                surface={panelSurface}
-                style={{ right: chrome.properties }}
-                className={personalDesktop ? 'personal-properties' : undefined}
-              />
-            )}
-            {!isMobile && pageShown && (
+            {!isMobile &&
+              !presetsShown &&
+              !readOnly &&
+              selectedFrame &&
+              frameInspectorShown &&
+              !panelElement &&
+              !deferPanel && (
+                <Inspector
+                  frame={selectedFrame}
+                  surface={panelSurface}
+                  style={{ right: chrome.properties }}
+                  className={personalDesktop ? 'personal-properties' : undefined}
+                />
+              )}
+            {!isMobile && !presetsShown && pageShown && (
               <PagePanel
                 surface={panelSurface}
                 style={{ right: chrome.properties }}
@@ -1281,6 +1300,18 @@ export function CanvasPage({
       )}
       {isMobile && (
         <>
+          {personal && (
+            <Sheet open={showMobilePresets && presetsShown && !uiHidden} onOpenChange={setShowMobilePresets}>
+              <SheetContent
+                side="bottom"
+                showCloseButton={false}
+                className="h-[min(70svh,560px)] gap-0 overflow-hidden rounded-t-panel p-0"
+              >
+                <SheetTitle className="sr-only">{t('personal.framePresets')}</SheetTitle>
+                <FramePresetsPanel surface="inline" onClose={() => setShowMobilePresets(false)} />
+              </SheetContent>
+            </Sheet>
+          )}
           <Sheet open={showMobileActions} onOpenChange={setShowMobileActions}>
             <SheetContent
               side="bottom"
@@ -1398,6 +1429,7 @@ export function CanvasPage({
           <Sheet
             open={
               !readOnly &&
+              !presetsShown &&
               !deferPanel &&
               !uiHidden &&
               (selectedFrame ? inspectorOpen || (personal && !!panelElement) : personal && pageShown)

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { isDeleted, type ComponentProp } from '../../shared/components'
+import { isDeleted, type ComponentProp, type WireComponentDef } from '../../shared/components'
 import type { Frame } from '../../shared/types'
 import { api } from '../lib/api'
 import {
@@ -14,12 +14,15 @@ import { useT } from '../lib/i18n'
 import { isLayerLocked } from '../lib/layerEdits'
 import { canEditOpenCanvas, useStore } from '../lib/store'
 import { Button } from './ui/button'
+import { Field } from './ui/field'
 import { ComponentIcon, InstanceIcon } from './ui/icons'
 import { ImagePicker } from './ImageFill'
+import { Input } from './ui/input'
 import { PropertyRow, SelectField, TextField } from './ui/property-field'
 import { Switch } from './ui/switch'
 import { Textarea } from './ui/textarea'
 import { DOOP_ATTR } from '../../shared/doopAttrs'
+import { isPersonalLocal } from '../lib/personalLocal'
 
 /** The Design panel's head when the selection belongs to a component. */
 export function ComponentSection({ frame, selector }: { frame: Frame; selector: string }) {
@@ -248,6 +251,17 @@ function MainControls({ frame, context }: { frame: Frame; context: Extract<Compo
           <span className="font-mono text-ink">{def.props.map((prop) => prop.name).join(', ')}</span>
         </p>
       )}
+      {isPersonalLocal() && isRoot && (
+        <>
+          {def.slots.length > 0 && (
+            <p className="text-caption text-ink-soft">
+              {t('personal.componentSlots')}{' '}
+              <span className="font-mono text-ink">{def.slots.map((slot) => slot.name).join(', ')}</span>
+            </p>
+          )}
+          <ComponentCodeControls canvasId={frame.canvasId} def={def} disabled={locked} />
+        </>
+      )}
       {!isRoot && (
         <div className="flex flex-wrap gap-1.5">
           <Button size="sm" disabled={locked} onClick={() => exposeOnMain(frame, selector, DOOP_ATTR.prop)}>
@@ -259,5 +273,89 @@ function MainControls({ frame, context }: { frame: Frame; context: Extract<Compo
         </div>
       )}
     </div>
+  )
+}
+
+function ComponentCodeControls({
+  canvasId,
+  def,
+  disabled,
+}: {
+  canvasId: string
+  def: WireComponentDef
+  disabled: boolean
+}) {
+  const t = useT()
+  const [saving, setSaving] = useState(false)
+
+  async function save(fields: FormData) {
+    const path = String(fields.get('path') ?? '').trim()
+    const name = String(fields.get('name') ?? '').trim()
+    const snippet = String(fields.get('snippet') ?? '').trim()
+    const code =
+      path || name || snippet
+        ? { path: path || undefined, name: name || undefined, snippet: snippet || undefined }
+        : null
+    setSaving(true)
+    try {
+      const { component } = await api.updateComponent(canvasId, def.id, { code })
+      const store = useStore.getState()
+      if (store.canvas?.id !== canvasId) return
+      store.setComponentLocal(component.id, component)
+      store.pushNotice(t('personal.mappingSaved'))
+    } catch {
+      if (useStore.getState().canvas?.id === canvasId) useStore.getState().pushNotice(t('personal.mappingFailed'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <details className="border-t border-line-soft pt-2">
+      <summary className="cursor-pointer text-label font-medium text-ink">{t('personal.codeMapping')}</summary>
+      <form
+        key={JSON.stringify(def.code)}
+        data-component-code-mapping
+        className="mt-2 flex flex-col gap-2"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (!saving && !disabled) void save(new FormData(e.currentTarget))
+        }}
+      >
+        <Field label={t('personal.mappingPath')} htmlFor="component-code-path">
+          <Input
+            id="component-code-path"
+            name="path"
+            inputSize="sm"
+            maxLength={500}
+            defaultValue={def.code?.path}
+            disabled={disabled || saving}
+          />
+        </Field>
+        <Field label={t('personal.mappingName')} htmlFor="component-code-name">
+          <Input
+            id="component-code-name"
+            name="name"
+            inputSize="sm"
+            maxLength={200}
+            defaultValue={def.code?.name}
+            disabled={disabled || saving}
+          />
+        </Field>
+        <Field label={t('personal.mappingUsage')} htmlFor="component-code-usage">
+          <Textarea
+            id="component-code-usage"
+            name="snippet"
+            rows={2}
+            maxLength={4000}
+            defaultValue={def.code?.snippet}
+            disabled={disabled || saving}
+          />
+        </Field>
+        <Button type="submit" size="sm" className="self-start" disabled={disabled || saving}>
+          {t('common.save')}
+        </Button>
+      </form>
+    </details>
   )
 }

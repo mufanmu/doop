@@ -1,6 +1,7 @@
 import type { Catalog } from '..'
 
 export const panels: Catalog['panels'] = {
+  pagesNumbered: 'Página {count}',
   layersTitle: 'Camadas',
   layersCollapsePanel: 'Recolher painel',
   layersExpandPanel: 'Expandir painel',

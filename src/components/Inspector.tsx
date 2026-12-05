@@ -70,6 +70,7 @@ export function Inspector({
   className?: string
   style?: CSSProperties
 }) {
+  const personal = isPersonalLocal()
   const t = useT()
   const [draft, setDraft] = useState(frame.html)
   const [saveState, setSaveState] = useState<'idle' | 'dirty' | 'saved'>('idle')
@@ -239,6 +240,12 @@ export function Inspector({
     },
   }
 
+  const approval = (
+    <InspectorGroup title={t('inspector.groupDevelopment')}>
+      <FrameApprovalControl key={frame.id} frame={frame} hasUnsavedChanges={saveState === 'dirty'} />
+    </InspectorGroup>
+  )
+
   return (
     <Panel
       surface={surface}
@@ -278,11 +285,7 @@ export function Inspector({
         </div>
       )}
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        {!isPersonalLocal() && (
-          <InspectorGroup title={t('inspector.groupDevelopment')}>
-            <FrameApprovalControl key={frame.id} frame={frame} hasUnsavedChanges={saveState === 'dirty'} />
-          </InspectorGroup>
-        )}
+        {!personal && approval}
         <PropertyScrubContext.Provider value={boxScrub}>
           {/* keyed by frame: a value typed for one frame is never committed to the next */}
           <InspectorGroup title={t('inspector.sectionPosition')}>
@@ -345,11 +348,7 @@ export function Inspector({
           </InspectorGroup>
         </PropertyScrubContext.Provider>
         {!frame.locked && !isCanvasElement(frame.html) && <FrameFillSection frame={frame} />}
-        {isPersonalLocal() && (
-          <InspectorGroup title={t('inspector.groupDevelopment')}>
-            <FrameApprovalControl key={frame.id} frame={frame} hasUnsavedChanges={saveState === 'dirty'} />
-          </InspectorGroup>
-        )}
+        {personal && approval}
         <InspectorGroup title={t('inspector.groupExport')}>
           <div className="grid grid-cols-2 gap-1.5">
             <div className="col-span-2">
@@ -406,11 +405,16 @@ export function Inspector({
             {t('inspector.pinReference')}
           </Button>
         </InspectorGroup>
-        {/* a frame is its HTML: the editor is always there, last in the panel,
-            so nobody has to find a toggle to see or change the code */}
-        <section className="flex min-h-0 flex-col">
+        <details open={personal ? undefined : true} className="min-h-0">
+          <summary className={cn('cursor-pointer px-3 py-2 text-label font-medium text-ink', !personal && 'hidden')}>
+            {t('inspector.code')}
+          </summary>
           <div className="border-b border-line-soft px-3 py-2">
-            <h3 className="mb-1.5 flex h-5 items-center text-label font-normal text-ink-soft">{t('inspector.code')}</h3>
+            {!personal && (
+              <h3 className="mb-1.5 flex h-5 items-center text-label font-normal text-ink-soft">
+                {t('inspector.code')}
+              </h3>
+            )}
             <div className="grid grid-cols-2 gap-1.5">
               <Button
                 variant="bare"
@@ -451,7 +455,7 @@ export function Inspector({
               onBlur={() => setEditing(false)}
             />
           </div>
-        </section>
+        </details>
       </div>
       <footer className="flex flex-none items-center justify-between gap-2 border-t border-line-soft py-2 pr-2 pl-3">
         <span className="min-w-0 truncate text-caption text-ink-faint">

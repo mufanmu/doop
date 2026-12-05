@@ -95,6 +95,7 @@ import {
   PlusIcon,
 } from './ui/icons'
 import { useT } from '@/lib/i18n'
+import { isPersonalLocal } from '../lib/personalLocal'
 import { libraryAttention, useLibraryStatus } from '../lib/library'
 import { Dot } from './ui/dot'
 
@@ -791,8 +792,12 @@ export function LayersPanel({
             >
               {t('components.title')}
             </PanelIconTab>
-            <PanelIconTab value="tokens" icon={<BracesIcon />} title={t('panels.layersTabTokens')}>
-              {t('panels.layersTabTokens')}
+            <PanelIconTab
+              value="tokens"
+              icon={<BracesIcon />}
+              title={t(isPersonalLocal() ? 'personal.variables' : 'panels.layersTabTokens')}
+            >
+              {t(isPersonalLocal() ? 'personal.variables' : 'panels.layersTabTokens')}
             </PanelIconTab>
           </PanelTabs>
           {surface === 'inline' ? (
@@ -822,7 +827,9 @@ export function LayersPanel({
         <>
           {/* Figma's order: the pages at the top, the frames of the active page
           under them, the search at the bottom within thumb's reach */}
-          {pageCanvas && <PagesPanel key={pageCanvas.id} canvasId={pageCanvas.id} />}
+          {pageCanvas && (
+            <PagesPanel key={pageCanvas.id} canvasId={pageCanvas.id} defaultPct={collapseInTitle ? 17 : null} />
+          )}
           <div className={cn('mt-1.5 flex h-6 flex-none items-center justify-between pr-2.5 pl-3.5', sectionHeading)}>
             <span data-slot="frame-section-heading" className={sectionHeading}>
               {t('panels.layersTitle')}

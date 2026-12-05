@@ -553,7 +553,7 @@ export function AppRail({
         {children}
       </div>
 
-      <DashSectionLabel density="rail">{t('rail.agents')}</DashSectionLabel>
+      {!personal && <DashSectionLabel density="rail">{t('rail.agents')}</DashSectionLabel>}
       <div className="flex flex-col gap-0.5">
         {!personal &&
           agents.map((a) => (
@@ -583,7 +583,7 @@ export function AppRail({
           }
           onClick={connect}
         >
-          {t('rail.connectAgent')}
+          {t(personal ? 'personal.connectTitle' : 'rail.connectAgent')}
         </DashNavItem>
       </div>
 
