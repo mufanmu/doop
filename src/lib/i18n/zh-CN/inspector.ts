@@ -219,6 +219,7 @@ export const inspector = {
   cornerRadius: '圆角半径',
   clipContent: '裁剪溢出内容',
   fillColor: '填充颜色',
+  colorSpace: '色彩空间',
   gradientAdd: '添加渐变',
   gradientEditor: '编辑渐变填充',
   gradientLinear: '线性渐变',

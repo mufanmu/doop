@@ -1,15 +1,11 @@
 import { convert, parseColor } from '@orshot/colorshot'
 import { getShaderColorFromString } from '@paper-design/shaders'
+import { parseDisplayP3 } from '../cssValues'
 
-export function parseShaderDisplayP3(css: string) {
-  if (!/^\s*color\(\s*display-p3\s/i.test(css)) return null
-  const parsed = parseColor(css)
-  if (parsed?.format !== 'display-p3' || !parsed.color.coords.every(Number.isFinite)) return null
-  return parsed.color
-}
+export { parseDisplayP3 as parseShaderDisplayP3 }
 
 export function shaderColorInSpace(value: string, space: 'srgb' | 'display-p3'): [number, number, number, number] {
-  const wide = parseShaderDisplayP3(value)
+  const wide = parseDisplayP3(value)
   if (!wide && space === 'srgb') return getShaderColorFromString(value)
   const color = wide ?? parseColor(value)?.color
   if (!color) return getShaderColorFromString(value)

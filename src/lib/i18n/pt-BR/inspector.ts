@@ -225,6 +225,7 @@ export const inspector: Catalog['inspector'] = {
   cornerRadius: 'Raio dos cantos',
   clipContent: 'Recortar conteúdo',
   fillColor: 'Cor do preenchimento',
+  colorSpace: 'Espaço de cores',
   gradientAdd: 'Adicionar degradê',
   gradientEditor: 'Editar preenchimento em degradê',
   gradientLinear: 'Degradê linear',
