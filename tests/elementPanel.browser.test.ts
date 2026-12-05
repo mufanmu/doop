@@ -1031,6 +1031,8 @@ describe.skipIf(!findBrowserPath())('element design controls', () => {
     await page.click('[aria-label="Add shadow"]')
     await number('Shadow blur', '1rem')
     await page.click('[aria-label="Add inner shadow"]')
+    // Mounting the inner shadow fields moves the filter button below them.
+    await page.waitForSelector('section:has([aria-label="Add inner shadow"]) input[aria-label="Shadow blur"]')
     await page.click('[aria-label="Add filter"]')
     await page.locator('::-p-text(Blur)').click()
     await page.click('[aria-label="Add filter"]')
