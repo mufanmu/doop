@@ -68,6 +68,7 @@ mod fonts;
 mod host_env;
 #[cfg(target_os = "macos")]
 mod personal_service;
+mod screen_color;
 mod server;
 mod updates;
 mod view_menu;
@@ -397,6 +398,7 @@ fn main() {
             codex::codex_add_mcp,
             vibe::vibe_add_mcp,
             external::open_external,
+            screen_color::pick_screen_color,
             fonts::fonts_choose_local,
             fonts::fonts_read_local,
             server::server_status,
@@ -523,9 +525,10 @@ fn main() {
                 serde_json::json!(cli_agents::ids())
             );
             let desktop_marker = format!(
-                "{desktop_marker} window.__DOOP_CODEX_CHAT__ = {}; window.__DOOP_PERSONAL_DESKTOP__ = {};",
+                "{desktop_marker} window.__DOOP_CODEX_CHAT__ = {}; window.__DOOP_PERSONAL_DESKTOP__ = {}; window.__DOOP_SCREEN_COLOR__ = {};",
                 !PERSONAL_DESKTOP && cfg!(target_os = "macos"),
-                PERSONAL_DESKTOP
+                PERSONAL_DESKTOP,
+                PERSONAL_DESKTOP && cfg!(target_os = "macos"),
             );
             // macOS never reports the saved path on `Finished`, so remember
             // the destinations chosen on `Requested`, keyed by URL. The same

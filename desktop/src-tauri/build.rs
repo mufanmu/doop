@@ -30,6 +30,7 @@ fn main() {
             "codex_add_mcp",
             "vibe_add_mcp",
             "open_external",
+            "pick_screen_color",
             "fonts_choose_local",
             "fonts_read_local",
             "server_status",

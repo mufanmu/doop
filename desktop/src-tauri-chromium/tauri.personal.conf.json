@@ -22,6 +22,7 @@
             "core:window:allow-minimize",
             "core:window:allow-toggle-maximize",
             "allow-open-external",
+            "allow-pick-screen-color",
             "allow-fonts-choose-local",
             "allow-fonts-read-local",
             "allow-view-menu-state",

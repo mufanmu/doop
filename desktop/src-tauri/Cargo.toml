@@ -28,7 +28,7 @@ rfd = "0.18"
 # Self-update from the signed feed in tauri.conf.json (src/updates.rs); tokio
 # only for the timer between scheduled checks.
 tauri-plugin-updater = "2"
-tokio = { version = "1", features = ["time"] }
+tokio = { version = "1", features = ["sync", "time"] }
 # The check that a server picked in the app is a Doop server (src/server.rs);
 # the same reqwest and ring-backed rustls the updater already links.
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"] }
@@ -39,7 +39,8 @@ rustls = { version = "0.23", default-features = false, features = ["ring"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 # MainThreadMarker, to read the event behind a menu pick (src/app_menu.rs)
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSButton", "NSControl", "NSEvent", "NSResponder", "NSView", "NSWindow"] }
+block2 = "0.6"
+objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSButton", "NSColor", "NSColorSampler", "NSColorSpace", "NSControl", "NSEvent", "NSResponder", "NSView", "NSWindow", "block2"] }
 
 [profile.release]
 strip = true

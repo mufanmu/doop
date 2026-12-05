@@ -882,14 +882,26 @@ export function pasteProperties(): boolean {
 /* ---- pick a colour from anywhere on screen ---- */
 
 type EyeDropperCtor = new () => { open(): Promise<{ sRGBHex: string }> }
+type ScreenColorWindow = Window & {
+  EyeDropper?: EyeDropperCtor
+  __DOOP_SCREEN_COLOR__?: boolean
+  __TAURI__?: { core?: { invoke?: (command: string) => Promise<string | null> } }
+}
 
-export const canPickColor = () => typeof (window as { EyeDropper?: EyeDropperCtor }).EyeDropper === 'function'
+function nativeScreenColor(shell: ScreenColorWindow) {
+  return shell.__DOOP_SCREEN_COLOR__ ? shell.__TAURI__?.core?.invoke : undefined
+}
+
+export function canPickColor() {
+  const shell = window as ScreenColorWindow
+  return typeof shell.EyeDropper === 'function' || typeof nativeScreenColor(shell) === 'function'
+}
 
 export async function sampleScreenColor(): Promise<string | null> {
-  const Dropper = (window as { EyeDropper?: EyeDropperCtor }).EyeDropper
-  if (!Dropper) return null
+  const shell = window as ScreenColorWindow
   try {
-    return (await new Dropper().open()).sRGBHex
+    if (shell.EyeDropper) return (await new shell.EyeDropper().open()).sRGBHex
+    return (await nativeScreenColor(shell)?.('pick_screen_color')) ?? null
   } catch {
     return null
   }
