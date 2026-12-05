@@ -212,6 +212,29 @@ describe('components edge cases', () => {
     expect(store.getFrame(page.id)!.html).toContain('<p>Custom</p>')
   })
 
+  it('keeps an inherited slot live across a compact round trip, alongside an overridden slot', async () => {
+    const { def, frame } = makeComponent(
+      canvasId,
+      'Checklist',
+      (id) => `<article ${DOOP_ATTR.component}="${id}"><h3 data-doop-prop="title">交接清单</h3>
+        <aside data-doop-slot="actions"><b>待交接</b></aside></article>`,
+    )
+    const page = makeFrame(
+      `<doop-use component="${def.id}"></doop-use>
+       <doop-use component="${def.id}" title="图标归档"><template slot="actions"><b>已完成</b></template></doop-use>`,
+    )
+    const compact = compactFrameHtml(store.getFrame(page)!)
+    expect(compact.match(/<template slot="actions">/g)).toHaveLength(1)
+    actions.updateFrame(page, { html: compact }, actor)
+    actions.updateFrame(frame.id, { html: renderedHtml(frame.id).replace('待交接', '等待复核') }, actor)
+    await propagation.whenIdle()
+    const shown = renderedHtml(page)
+    expect(shown).toContain('等待复核')
+    expect(shown).toContain('图标归档')
+    expect(shown).toContain('已完成')
+    expect(shown).not.toContain('待交接')
+  })
+
   const revOf = (id: string) => store.getComponents(canvasId).find((candidate) => candidate.id === id)!.rev
   const html = renderedHtml
 

@@ -685,8 +685,8 @@ function partsBelow(root: Element | undefined): Map<string, PartInfo> {
 }
 
 /** Read an instance's whole state from its markup: the marker's props and overrides,
- *  plus slot content and nested instances found in place. Nothing is diffed here, except that a
- *  nested instance matching the template's own `<doop-use>` is no override. */
+ *  plus edited slot content and nested instances found in place. Defaults that
+ *  still follow the template stay implicit, including in compact markup. */
 export function readInstance(el: Element, def: Revision | undefined, ctx: EngineContext): InstanceState | undefined {
   const state = readMarker(el)
   if (!state) return undefined
@@ -695,8 +695,9 @@ export function readInstance(el: Element, def: Revision | undefined, ctx: Engine
   const merged: Record<string, PartOverride> = { ...state.overrides.parts }
   /* by the template's key: a nested root wears the outer component's on it */
   const rootKey = attrOf(templateRootShared(def.template) ?? el, DOOP_ATTR.part)
-  if (rootKey && parts.get(rootKey)?.isSlot) {
-    merged[rootKey] = { ...merged[rootKey], slot: compactChildren(el, ctx) }
+  const root = rootKey ? parts.get(rootKey) : undefined
+  if (rootKey && root?.isSlot) {
+    mergeInto({ parts: merged }, rootKey, {}, { slot: slotOverride(el, root.el, def, state, ctx) })
     return { ...state, overrides: clean({ ...state.overrides, parts: merged }) }
   }
   const stack = elementKids(el)
@@ -719,12 +720,37 @@ export function readInstance(el: Element, def: Revision | undefined, ctx: Engine
     }
     if (attrOf(child, DOOP_ATTR.instance)) continue
     if (key && info?.isSlot) {
-      merged[key] = { ...merged[key], slot: compactChildren(child, ctx) }
+      mergeInto({ parts: merged }, key, {}, { slot: slotOverride(child, info.el, def, state, ctx) })
       continue
     }
     stack.push(...elementKids(child))
   }
   return { ...state, overrides: clean({ ...state.overrides, parts: merged }) }
+}
+
+/** Compare to the original slot, rendering its default when its content
+ *  depends on a binding or nested component. The instance id makes the
+ *  nested default render with the same generated ids. */
+function slotOverride(el: Element, template: Element, def: Revision, state: InstanceState, ctx: EngineContext) {
+  const content = compactChildren(el, ctx)
+  const source = serialize(template)
+  if (sameMarkup(content, source)) return undefined
+  if (
+    !attrOf(template, DOOP_ATTR.prop) &&
+    !source.includes(`<${USE_TAG}`) &&
+    !source.includes(DOOP_ATTR.prop) &&
+    !source.includes(DOOP_ATTR.if)
+  )
+    return content
+  const expected = parseTemplateRoot(serializeOuter(template))
+  if (!expected) return content
+  renderPart(expected, def, state.overrides, undefined, {
+    ctx: { ...ctx, issues: [] },
+    stack: [def.id],
+    depth: 1,
+    ownerId: state.instanceId,
+  })
+  return sameMarkup(content, compactChildren(expected, ctx)) ? undefined : content
 }
 
 /* ------------------------------------------------------------------ */
@@ -817,11 +843,9 @@ function diffPart(
 
   const existing = state.parts?.[key]
   if (info?.isSlot && existing?.html === undefined) {
-    /* the slot's own attributes were diffed above; its content is the instance's */
-    const inner = compactChildren(incoming, ctx)
-    const defaultInner = compactChildren(info.el, ctx)
-    const same = inner.replace(/\s+/g, ' ') === defaultInner.replace(/\s+/g, ' ')
-    mergeInto(state, key, into, { slot: same ? undefined : inner })
+    /* readInstance already captured the slot's content. The slot's own
+       attributes and styles were diffed above. */
+    mergeInto(state, key, into)
     return
   }
   if (existing?.html !== undefined) {
