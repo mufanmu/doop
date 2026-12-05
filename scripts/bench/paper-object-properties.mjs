@@ -87,6 +87,7 @@ try {
   const errors = []
   page.on('pageerror', (error) => errors.push(error.message))
   await page.evaluateOnNewDocument(() => {
+    if (globalThis.top !== globalThis.self) return
     globalThis.localStorage.setItem('doop-locale', 'zh-CN')
     globalThis.localStorage.setItem('doop-theme', 'dark')
   })
@@ -391,7 +392,7 @@ try {
   const row = () =>
     page.evaluate(
       () =>
-        [...document.querySelectorAll('[data-row-key][aria-selected="true"]')].find((el) =>
+        [...globalThis.document.querySelectorAll('[data-row-key][aria-selected="true"]')].find((el) =>
           el.innerText.includes('sample-right'),
         )?.dataset.rowKey,
     )
@@ -433,6 +434,12 @@ try {
   )
   const undone = await readPaint(svg)
   assert.deepEqual(undone, original)
+  checks.importedSvg = { selected, original, changed, undone }
+  await page.waitForFunction(
+    (selector) => globalThis.document.querySelector(selector)?.value === '',
+    {},
+    field('填充颜色'),
+  )
   await input('填充颜色', '#cc0033')
   await svg.waitForFunction(
     (selector) => globalThis.getComputedStyle(globalThis.document.querySelector(selector)).fill === 'rgb(204, 0, 51)',
@@ -467,6 +474,77 @@ try {
   )
   checks.importedSvg = { selected, original, changed, undone, reopened: await readPaint(svgReopened) }
   assert.deepEqual(checks.importedSvg.reopened, changed)
+
+  const constraint = await create({
+    name: '绝对定位与填满',
+    x: -320,
+    y: -103,
+    width: 760,
+    height: 220,
+    html: `<!doctype html><html><body style="margin:0">
+      <main id="holder" style="position:relative;width:640px;height:220px;overflow:hidden;background:#e8edf7">
+        <div id="pinned" style="position:absolute;left:42px;top:46px;width:160px;height:36px;background:#234ed7"></div>
+        <div id="both" style="position:absolute;left:42px;right:18px;top:96px;width:160px;height:36px;background:#554bcc"></div>
+        <div id="normal" style="width:160px;height:30px;background:#202a42"></div>
+      </main></body></html>`,
+  })
+  await page.reload()
+  await dismissActivity()
+  await panToPaper()
+  const constraintFrame = await pick(constraint.name, '#pinned', true)
+  const widthMode = 'select[aria-label="宽度模式"]'
+  const ownBox = (frame, selector) =>
+    frame.$eval(selector, (el) => {
+      const child = el.getBoundingClientRect()
+      const parent = el.parentElement.getBoundingClientRect()
+      return [child.left - parent.left, child.width, child.right - parent.left]
+    })
+  const waitBox = (frame, selector, expected) =>
+    persist(async () => {
+      const box = await ownBox(frame, selector)
+      return box.every((value, i) => value === expected[i])
+    }, `Unexpected bounds for ${selector}. Expected ${expected}`)
+  await page.waitForSelector(widthMode)
+  const pinnedBefore = await ownBox(constraintFrame, '#pinned')
+  assert.deepEqual(pinnedBefore, [42, 160, 202])
+  await page.select(widthMode, 'fill')
+  await waitBox(constraintFrame, '#pinned', [42, 598, 640])
+  await capture('absolute-fill-640')
+  await shortcut('z')
+  await waitBox(constraintFrame, '#pinned', pinnedBefore)
+  await page.waitForFunction((sel) => globalThis.document.querySelector(sel)?.value === 'fixed', {}, widthMode)
+  await page.select(widthMode, 'fill')
+  await waitBox(constraintFrame, '#pinned', [42, 598, 640])
+  await persist(async () => (await live(constraint.id)).html.includes('right: 0px'), 'The right anchor did not persist')
+  await page.reload()
+  await dismissActivity()
+  await panToPaper()
+  const constraintReopened = await pick(constraint.name, '#pinned', true)
+  await page.waitForFunction((sel) => globalThis.document.querySelector(sel)?.value === 'fill', {}, widthMode)
+  await waitBox(constraintReopened, '#pinned', [42, 598, 640])
+  await pick(constraint.name, '#holder', true)
+  await page.waitForFunction((sel) => globalThis.document.querySelector(sel)?.value === '640', {}, field('宽度'))
+  await input('宽度', 720)
+  await waitBox(constraintReopened, '#pinned', [42, 678, 720])
+  await pick(constraint.name, '#both', true)
+  await page.waitForFunction((sel) => globalThis.document.querySelector(sel)?.value === '160', {}, field('宽度'))
+  await page.select(widthMode, 'fill')
+  await waitBox(constraintReopened, '#both', [42, 660, 702])
+  await pick(constraint.name, '#normal', true)
+  await page.waitForFunction((sel) => globalThis.document.querySelector(sel)?.value === '160', {}, field('宽度'))
+  await page.select(widthMode, 'fill')
+  await waitBox(constraintReopened, '#normal', [0, 720, 720])
+  await capture('absolute-fill-720')
+  checks.fillConstraints = {
+    fields: ['left', 'width', 'right'],
+    before: pinnedBefore,
+    fill640: [42, 598, 640],
+    afterUndo: pinnedBefore,
+    reopened: [42, 598, 640],
+    resized: await ownBox(constraintReopened, '#pinned'),
+    bothAnchors: await ownBox(constraintReopened, '#both'),
+    normalFlow: await ownBox(constraintReopened, '#normal'),
+  }
   assert.deepEqual(errors, [])
 } catch (error) {
   await page.screenshot({ path: join(output, 'failure.png') })

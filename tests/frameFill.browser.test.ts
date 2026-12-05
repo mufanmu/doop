@@ -171,6 +171,18 @@ describe.skipIf(!findBrowserPath())('frame fill', () => {
     await page.waitForSelector('button[aria-label="Image fill"]')
   }, 30_000)
 
+  it('fits the outer width to rendered artboard content as one frame edit', async () => {
+    await open(
+      '<!doctype html><html><body style="margin:0;padding:12px"><div id="content" style="width:200px;height:64px"></div></body></html>',
+    )
+    const before = saved.width
+    await page.click('[aria-label="Fit artboard to content"]')
+    await page.locator('::-p-text(Fit width to content)').click()
+    await expect.poll(() => saved.width).toBe(224)
+    await page.evaluate(() => (window as unknown as FillWindow).elementPanelHarness.undo())
+    await expect.poll(() => saved.width).toBe(before)
+  })
+
   it('shows a token set through the background shorthand, and a colour replaces it', async () => {
     const frame = await open(
       '<!doctype html><html><head><style>:root { --surface: #abcdef }</style></head><body style="background: var(--surface)"><p id="content">Hi</p></body></html>',
