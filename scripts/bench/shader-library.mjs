@@ -363,7 +363,7 @@ try {
       if (saved && !item.error) {
         const element = /data-doop-id="([a-z0-9]{6})"/.exec(saved.html)?.[1]
         const query = new URLSearchParams({ frame: saved.id, ...(element ? { element } : {}) })
-        await page.goto(`${url}?${query}`, { waitUntil: 'domcontentloaded' })
+        await page.goto(`${url}?${query.toString()}`, { waitUntil: 'domcontentloaded' })
         await page.waitForSelector(library)
         const loaded = await artboard(page, id)
         const persistedSettings = await loaded.evaluate(
