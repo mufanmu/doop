@@ -23,6 +23,8 @@ function cleanClone(root: HTMLElement): HTMLElement {
   if (es && es.parentNode) es.parentNode.removeChild(es)
   for (const ran of root.querySelectorAll('[data-v-ran]')) ran.removeAttribute('data-v-ran')
   for (const shader of root.querySelectorAll('[data-v-shader-status]')) shader.removeAttribute('data-v-shader-status')
+  for (const shader of root.querySelectorAll('[data-v-shader-color-space]'))
+    shader.removeAttribute('data-v-shader-color-space')
   for (const shader of root.querySelectorAll('[data-v-shader-size]')) {
     const original = shader.getAttribute('data-v-shader-size')
     shader.removeAttribute('data-v-shader-size')

@@ -1,6 +1,6 @@
 import { shadersForDocument } from '../../shared/shaderRuntime'
 import { DOOP_ATTR } from '../../shared/doopAttrs'
-import { GLSL_TYPE } from '../../shared/shaderDefinition'
+import { GLSL_TYPE, type ShaderPreviewParameters } from '../../shared/shaderDefinition'
 import { syncCropVisibility } from './images'
 import { syncPathVisibility } from './paths'
 import { replayScript } from './replay'
@@ -13,7 +13,7 @@ import { rebaseStyleEdits } from './styles'
 
 const shaders = shadersForDocument(document, URL.parse(document.referrer)?.origin, false, true)
 
-export function shaderPreview(canvas: HTMLCanvasElement, edit?: { uniforms: string; speed: string; time: string }) {
+export function shaderPreview(canvas: HTMLCanvasElement, edit?: ShaderPreviewParameters) {
   if (edit) void shaders.refresh(canvas, edit)
   return { phase: shaders.phase(canvas), status: canvas.getAttribute('data-v-shader-status') }
 }
@@ -24,7 +24,7 @@ function syncAttrs(from: Element, to: Element): void {
     from.setAttribute('data-v-shader-size', JSON.stringify([to.getAttribute('width'), to.getAttribute('height')]))
   for (let i = from.attributes.length - 1; i >= 0; i--) {
     const name = from.attributes[i]!.name
-    if (name === 'data-v-ran' || name === 'data-v-shader-status') continue
+    if (['data-v-ran', 'data-v-shader-status', 'data-v-shader-color-space'].includes(name)) continue
     if (sized && ['width', 'height', 'data-v-shader-size'].includes(name)) continue
     if (!to.hasAttribute(name)) from.removeAttribute(name)
   }

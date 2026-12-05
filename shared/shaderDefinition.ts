@@ -4,6 +4,7 @@ interface ShaderAttributes {
   source: string
   vertex?: string | null
   uniforms?: string | null
+  p3Uniforms?: string | null
   textures?: string | null
   time?: string | null
   speed?: string | null
@@ -11,6 +12,15 @@ interface ShaderAttributes {
 }
 
 type ShaderUniform = number | boolean | number[] | number[][]
+type Rgba = [number, number, number, number]
+type ShaderColorUniform = Rgba | Rgba[]
+
+export interface ShaderPreviewParameters {
+  uniforms: string
+  p3Uniforms?: string
+  speed: string
+  time: string
+}
 
 export interface ShaderDefinition {
   entry: string
@@ -19,6 +29,7 @@ export interface ShaderDefinition {
   vertex?: string
   modules: Record<string, string>
   uniforms: Record<string, ShaderUniform>
+  p3Uniforms?: Record<string, ShaderColorUniform>
   textures: Record<string, string>
   time: number
   speed: number
@@ -69,6 +80,8 @@ export function readShaderDefinition(attributes: ShaderAttributes, lookup: (id: 
   const float = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(Math.fround(value))
   const vector = (value: unknown): value is number[] =>
     Array.isArray(value) && value.length >= 2 && value.length <= 4 && value.every(float)
+  const rgba = (value: unknown): value is Rgba =>
+    vector(value) && value.length === 4 && value.every((channel) => channel >= 0 && channel <= 1)
   const entry = attributes.source.trim()
   const vertexEntry = attributes.vertex?.trim()
   try {
@@ -86,6 +99,21 @@ export function readShaderDefinition(attributes: ShaderAttributes, lookup: (id: 
         )
           return [key, value]
         throw new Error(`invalid-shader-uniform:${key}`)
+      }),
+    )
+    const p3Uniforms = Object.fromEntries(
+      entries(attributes.p3Uniforms, vertex ? 64 : 32).map(([key, value]): [string, ShaderColorUniform] => {
+        const base = uniforms[key]
+        if (vector(base) && base.length === 4 && rgba(value)) return [key, value]
+        if (
+          Array.isArray(base) &&
+          Array.isArray(value) &&
+          base.length === value.length &&
+          base.every((item) => vector(item) && item.length === 4) &&
+          value.every(rgba)
+        )
+          return [key, value]
+        throw new Error(`invalid-shader-p3-uniform:${key}`)
       }),
     )
     const textures = Object.fromEntries(
@@ -106,6 +134,7 @@ export function readShaderDefinition(attributes: ShaderAttributes, lookup: (id: 
       ...(vertex ? { vertexEntry, vertex } : {}),
       modules: Object.fromEntries(modules),
       uniforms,
+      ...(Object.keys(p3Uniforms).length ? { p3Uniforms } : {}),
       textures,
       time,
       speed,

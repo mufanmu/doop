@@ -567,6 +567,7 @@ export function ColorField({
   trailing,
   token,
   swatch,
+  parseText,
   onPickerPreview,
   onCommit,
 }: {
@@ -584,6 +585,8 @@ export function ColorField({
   token?: FieldToken
   /** A caller with a custom color picker can supply its swatch trigger. */
   swatch?: ReactNode
+  /** Accept the custom picker's text syntax alongside the default hex field. */
+  parseText?: (value: string) => string | null
   /** live picker color in commit-on-change mode, or null when the preview ends */
   onPickerPreview?: (color: string | null) => void
   onCommit: (v: string | null) => void
@@ -613,10 +616,9 @@ export function ColorField({
       return
     }
     const hex = v.startsWith('#') ? v : `#${v}`
-    if (/^#[0-9a-f]{6}$/.test(hex)) {
-      if (hex !== shown) onCommit(hex)
-      else setDraft(shown)
-    } else setDraft(shown)
+    const color = parseText?.(v) ?? (/^#[0-9a-f]{6}$/.test(hex) ? hex : null)
+    if (color && color !== shown) onCommit(color)
+    else setDraft(shown)
   }
   const Field = swatch ? 'div' : 'label'
   return (

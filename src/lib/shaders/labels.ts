@@ -101,6 +101,7 @@ const chinese: Record<string, string> = {
   'Move color up': '向上移动颜色',
   'Move color down': '向下移动颜色',
   'Color opacity': '颜色不透明度',
+  'Color space': '色彩空间',
   'Shader preview unavailable': '着色器预览不可用',
   'Could not insert the shader': '无法插入着色器',
   'Could not save the shader': '无法保存着色器',

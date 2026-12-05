@@ -16,6 +16,7 @@
 
 import type { Interaction, SideButtonStep } from '../../shared/prototype'
 import type { ArtboardPaint } from '../../shared/artboardShadows'
+import type { ShaderPreviewParameters } from '../../shared/shaderDefinition'
 import type {
   ElementInfo,
   ElementMeasure,
@@ -53,7 +54,7 @@ export interface FrameRequests {
   'doop:inspect': { send: { selector: string }; reply: { info: ElementInfo | null } }
   'doop:flex-spacing': { send: { selector: string }; reply: { spacing: FlexSpacing | null } }
   'doop:shader-preview': {
-    send: { selector: string; edit?: { uniforms: string; speed: string; time: string } }
+    send: { selector: string; edit?: ShaderPreviewParameters }
     reply: { phase?: number; status: string | null }
   }
   /** the frame's own fill: what its root paints */
