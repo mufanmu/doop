@@ -50,6 +50,7 @@ import {
 import {
   BuildingIcon,
   CopyIcon,
+  DownloadIcon,
   EditIcon,
   GridIcon,
   ListIcon,
@@ -64,6 +65,12 @@ import { Toast } from '../components/ui/toast'
 import { DashContent, DashHeader, DashLayout, DashMain } from '../components/ui/dash'
 import { useT, type PlainMessageKey } from '../lib/i18n'
 import { prefetchWorkspace } from '../lib/workspaceCache'
+import {
+  ProjectBackupDialog,
+  useProjectBackupLabels,
+  type ProjectBackupSelection,
+} from '../components/ProjectBackupDialog'
+import { backupCapabilities } from '../lib/projectBackup'
 
 /** the three fixed views, or one workspace (`ws:<id>`) */
 type Scope = 'all' | 'mine' | 'shared' | `ws:${string}`
@@ -113,6 +120,15 @@ export function Home() {
   const [composerFocusAt, setComposerFocusAt] = useState(0)
   const { data: session } = authClient.useSession()
   const t = useT()
+  const backupLabels = useProjectBackupLabels()
+  const [backup, setBackup] = useState<ProjectBackupSelection | null>(null)
+  const [backupAccess, setBackupAccess] = useState({ canExport: false, canRestore: false })
+
+  useEffect(() => {
+    void backupCapabilities()
+      .then(setBackupAccess)
+      .catch(() => {})
+  }, [])
 
   useEffect(() => {
     /* the rail on another page sends people here with a scope or a request
@@ -237,6 +253,11 @@ export function Home() {
     return !!ws && ws.role !== 'member'
   }
 
+  function backupAction(c: CanvasMeta) {
+    if (backupAccess.canExport && c.ownerId && !c.shared && !c.workspaceId)
+      return () => setBackup({ mode: 'download', canvas: c })
+  }
+
   async function duplicate(canvas: CanvasMeta) {
     if (duplicatingId) return
     setDuplicatingId(canvas.id)
@@ -354,6 +375,11 @@ export function Home() {
       <DashMain className="[background:var(--paper)]">
         <DashHeader variant="bare">
           <span className="flex-1" />
+          {backupAccess.canRestore && (
+            <Button variant="default" size="bar" onClick={() => setBackup({ mode: 'restore' })}>
+              {backupLabels.restore}
+            </Button>
+          )}
           {!personal && (
             <Button variant="default" size="bar" disabled={starting} onClick={() => setImporting(true)}>
               <UploadIcon width={15} height={15} className="text-ink-soft" /> {t('home.import')}
@@ -493,6 +519,7 @@ export function Home() {
                       duplicating={duplicatingId === c.id}
                       onShare={personal ? undefined : () => share(c)}
                       onDuplicate={() => duplicate(c)}
+                      onBackup={backupAction(c)}
                       onRename={() => setRenameCanvas(c)}
                       onMove={workspaces.length && canManage(c) ? () => setMoveCanvas(c) : undefined}
                       onDelete={canManage(c) ? () => setDeleteCanvas(c) : undefined}
@@ -547,6 +574,7 @@ export function Home() {
                         duplicating={duplicatingId === c.id}
                         onShare={personal ? undefined : () => share(c)}
                         onDuplicate={() => duplicate(c)}
+                        onBackup={backupAction(c)}
                         onRename={() => setRenameCanvas(c)}
                         onMove={workspaces.length && canManage(c) ? () => setMoveCanvas(c) : undefined}
                         onDelete={canManage(c) ? () => setDeleteCanvas(c) : undefined}
@@ -560,6 +588,17 @@ export function Home() {
         </DashContent>
       </DashMain>
       {showConnect && <ConnectModal onClose={() => setShowConnect(false)} />}
+      {backup && (
+        <ProjectBackupDialog
+          selection={backup}
+          onClose={() => setBackup(null)}
+          onRestored={(canvas) => {
+            setBackup(null)
+            reload()
+            open(canvas.id, canvas.name)
+          }}
+        />
+      )}
       {importing && (
         <Modal size="lg" showClose onClose={() => setImporting(false)}>
           <SourcePicker sources={importSources()} onPick={(id) => void importInto(id)} />
@@ -738,6 +777,7 @@ function CanvasActions({
   duplicating,
   onShare,
   onDuplicate,
+  onBackup,
   onRename,
   onMove,
   onDelete,
@@ -747,11 +787,13 @@ function CanvasActions({
   duplicating: boolean
   onShare?: () => void
   onDuplicate: () => void
+  onBackup?: () => void
   onRename: () => void
   onMove?: () => void
   onDelete?: () => void
 }) {
   const t = useT()
+  const backupLabels = useProjectBackupLabels()
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -778,6 +820,11 @@ function CanvasActions({
         <DropdownMenuItem disabled={duplicating} onSelect={onDuplicate}>
           <CopyIcon className="size-4" /> {duplicating ? t('home.duplicating') : t('home.duplicate')}
         </DropdownMenuItem>
+        {onBackup && (
+          <DropdownMenuItem onSelect={onBackup}>
+            <DownloadIcon className="size-4" /> {backupLabels.download}
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem onSelect={onRename}>
           <EditIcon className="size-4" /> {t('home.rename')}
         </DropdownMenuItem>

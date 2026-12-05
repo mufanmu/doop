@@ -8,6 +8,7 @@
 - [@RELEASE.md](RELEASE.md) - Docker self-host path and the Tauri desktop DMG release pipeline
   (auto-imported).
 - [@CODESTYLE.md](CODESTYLE.md) - oxlint/Prettier/commitlint crib sheet (auto-imported).
+- [Project backups](../docs/project-backups.md) - personal canvas backups, offline recovery and the archive format.
 
 ## Subfolders
 

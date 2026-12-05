@@ -56,7 +56,8 @@ function leaveGhost(node: HTMLElement | null) {
   const inputs = node.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')
   ghost.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea').forEach((el, i) => {
     const source = inputs[i]
-    if (source) el.value = source.value
+    /* The browser owns a file picker's value. Its clone cannot be filled programmatically. */
+    if (source && el.type !== 'file') el.value = source.value
   })
   /* same tree shape on both sides, so the i-th element of one is the i-th
      of the other; copy scroll offsets once the ghost is in the document */

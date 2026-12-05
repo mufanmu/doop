@@ -3,8 +3,8 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { nanoid } from 'nanoid'
-import { and, desc, eq, getTableColumns, inArray, lt, sql } from 'drizzle-orm'
-import { db } from './index.ts'
+import { and, desc, eq, getTableColumns, inArray, lt, sql, type Column } from 'drizzle-orm'
+import { db, type Db } from './index.ts'
 import { dataDir } from '../dataDir.ts'
 import { env } from '../env.ts'
 import * as t from './schema.ts'
@@ -46,9 +46,15 @@ import type {
 
 /* the writes nobody awaits, while they run: what `settleWrites` waits for */
 const unawaitedWrites = new Set<Promise<unknown>>()
+let writesStarted = 0
+let writesFailed = 0
 
 function swallow(p: Promise<unknown>) {
-  const write = p.catch((err) => console.error('[db] write failed', err))
+  writesStarted++
+  const write = p.catch((err) => {
+    writesFailed++
+    console.error('[db] write failed', err)
+  })
   unawaitedWrites.add(write)
   void write.finally(() => unawaitedWrites.delete(write))
 }
@@ -59,6 +65,7 @@ function swallow(p: Promise<unknown>) {
 const awaitedWrites = new Set<Promise<unknown>>()
 
 function awaited<T>(p: Promise<T>): Promise<T> {
+  writesStarted++
   const settled = p.then(
     () => undefined,
     () => undefined,
@@ -474,8 +481,15 @@ export function deleteLibraryComponent(canvasId: string, id: string) {
   )
 }
 
-export async function loadLibraryComponents(): Promise<LibraryComponent[]> {
-  const rows = await db.select().from(t.libraryComponents).orderBy(t.libraryComponents.name)
+export async function loadLibraryComponents(
+  canvasId?: string,
+  reader: Pick<Db, 'select'> = db,
+): Promise<LibraryComponent[]> {
+  const rows = await reader
+    .select()
+    .from(t.libraryComponents)
+    .where(canvasId === undefined ? undefined : eq(t.libraryComponents.canvasId, canvasId))
+    .orderBy(t.libraryComponents.name)
   return rows.map(({ code, nested, ...row }) => ({ ...row, ...(code ? { code } : {}), ...(nested ? { nested } : {}) }))
 }
 
@@ -1359,6 +1373,11 @@ export function pendingWrites() {
   }
 }
 
+/** A backup can detect a write arriving between the save barrier and its database snapshot. */
+export function writeProgress() {
+  return { started: writesStarted, failed: writesFailed }
+}
+
 /** Shutdown: every write this module has waiting, landed, and what was waiting when it began.
  *  A component write waiting out a retry gets its last try at once, every dirty frame is written
  *  (a failed one included, not only the debounced ones), then `settleWrites` waits for the rest,
@@ -1433,7 +1452,8 @@ const LOG_CAP = 100
 /* every column but the retired inline history, which is most of the table's bytes */
 const { legacyHistory: _legacyHistory, ...componentColumns } = getTableColumns(t.components)
 
-export async function hydrate(): Promise<Hydrated> {
+export async function hydrate(canvasId?: string, reader: Pick<Db, 'select'> = db): Promise<Hydrated> {
+  const onCanvas = (column: Column) => (canvasId === undefined ? undefined : eq(column, canvasId))
   const [
     canvasRows,
     frameRows,
@@ -1450,22 +1470,42 @@ export async function hydrate(): Promise<Hydrated> {
     proposalRows,
     memberRows,
   ] = await Promise.all([
-    db.select().from(t.canvases),
+    reader.select().from(t.canvases).where(onCanvas(t.canvases.id)),
     /* every column but html: frame HTML is most of the database and loads
        per canvas when something needs it (store.load) */
-    db.select(frameMetaColumns).from(t.frames),
-    db.select().from(t.tasks).orderBy(desc(t.tasks.startedAt)),
-    db.select().from(t.feedback).orderBy(desc(t.feedback.at)),
-    db.select().from(t.comments).orderBy(desc(t.comments.at)),
-    db.select().from(t.activity).orderBy(desc(t.activity.at)),
-    db.select().from(t.guidelines).orderBy(t.guidelines.name),
-    db.select(componentColumns).from(t.components).orderBy(t.components.name),
-    db.select().from(t.componentRevisions).orderBy(t.componentRevisions.rev),
-    db.select().from(t.designTokens).orderBy(t.designTokens.order, t.designTokens.name),
-    db.select().from(t.memoryReferences).orderBy(desc(t.memoryReferences.pinnedAt)),
-    db.select().from(t.decisions).orderBy(desc(t.decisions.at)),
-    db.select().from(t.memoryProposals).orderBy(desc(t.memoryProposals.at)),
-    db.select().from(t.canvasMembers).orderBy(t.canvasMembers.addedAt),
+    reader.select(frameMetaColumns).from(t.frames).where(onCanvas(t.frames.canvasId)),
+    reader.select().from(t.tasks).where(onCanvas(t.tasks.canvasId)).orderBy(desc(t.tasks.startedAt)),
+    reader.select().from(t.feedback).where(onCanvas(t.feedback.canvasId)).orderBy(desc(t.feedback.at)),
+    reader.select().from(t.comments).where(onCanvas(t.comments.canvasId)).orderBy(desc(t.comments.at)),
+    reader.select().from(t.activity).where(onCanvas(t.activity.canvasId)).orderBy(desc(t.activity.at)),
+    reader.select().from(t.guidelines).where(onCanvas(t.guidelines.canvasId)).orderBy(t.guidelines.name),
+    reader
+      .select(componentColumns)
+      .from(t.components)
+      .where(onCanvas(t.components.canvasId))
+      .orderBy(t.components.name),
+    reader
+      .select()
+      .from(t.componentRevisions)
+      .where(onCanvas(t.componentRevisions.canvasId))
+      .orderBy(t.componentRevisions.rev),
+    reader
+      .select()
+      .from(t.designTokens)
+      .where(onCanvas(t.designTokens.canvasId))
+      .orderBy(t.designTokens.order, t.designTokens.name),
+    reader
+      .select()
+      .from(t.memoryReferences)
+      .where(onCanvas(t.memoryReferences.canvasId))
+      .orderBy(desc(t.memoryReferences.pinnedAt)),
+    reader.select().from(t.decisions).where(onCanvas(t.decisions.canvasId)).orderBy(desc(t.decisions.at)),
+    reader
+      .select()
+      .from(t.memoryProposals)
+      .where(onCanvas(t.memoryProposals.canvasId))
+      .orderBy(desc(t.memoryProposals.at)),
+    reader.select().from(t.canvasMembers).where(onCanvas(t.canvasMembers.canvasId)).orderBy(t.canvasMembers.addedAt),
   ])
 
   const canvases: Canvas[] = canvasRows.map((c) => ({
@@ -1528,7 +1568,7 @@ export async function hydrate(): Promise<Hydrated> {
     if (history) history.push(entry)
     else histories.set(key, [entry])
   }
-  revisionsFiled.clear()
+  if (canvasId === undefined) revisionsFiled.clear()
   for (const row of componentRows) {
     const c = byId.get(row.canvasId)
     if (!c) continue

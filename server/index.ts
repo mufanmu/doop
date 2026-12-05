@@ -206,6 +206,7 @@ import {
   permitsPersonalRequest,
   validatePersonalConfig,
 } from './localPersonal.ts'
+import { projectBackupRouter } from './projectBackupRoutes.ts'
 
 const PORT = env.PORT
 const HOST = personalLocal ? personalHost : env.HOST
@@ -1435,6 +1436,7 @@ app.use('/api/comments/:id', loadFirst(commentRouteTarget))
 
 /* Home's push channel: tells an open dashboard its canvas list changed */
 app.get('/api/me/events', userEvents.subscribe)
+app.use('/api/project-backups', projectBackupRouter(HOST))
 
 app.get('/api/me', async (req, res) => {
   const { id, name, email, image } = req.user!
